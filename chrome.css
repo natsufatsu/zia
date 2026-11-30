@@ -8727,134 +8727,6 @@ zen-folder .tab-reset-button {
     }
   }
 
-  /* The last downloads that fan out above the Library button, as tab rows:
-     a tab's height, corners and hover, the file's icon at a favicon's size,
-     and its size or state beside the name rather than under it (Zen's were
-     52px tall, half as tall again as a tab) */
-  :root:not(#zia-none) #zen-library-download-list {
-    gap: var(--zia-tab-gap) !important;
-
-    & .zen-library-download-list-download {
-      height: var(--zia-tab-height) !important;
-      border-radius: var(--zia-tab-radius) !important;
-      padding: 0 !important;
-
-      &:hover {
-        background: var(--zia-tab-hover-bg) !important;
-      }
-
-      & .zen-library-download-badge {
-        margin: auto var(--zia-lib-icon-gap, 8px) auto var(--zia-lib-row-pad, 10px) !important;
-      }
-
-      & .zen-library-download-badge:not([downloading]) {
-        width: 16px !important;
-        height: 16px !important;
-        border-radius: calc(4px * var(--zia-squircle-grow)) !important;
-        scale: 1 !important;
-      }
-
-      /* in progress: Zia's ring in its loading blue */
-      & .zen-library-download-badge[downloading] {
-        align-self: center !important;
-        transform: none !important;
-        width: 18px !important;
-        height: 18px !important;
-        border-width: 2px !important;
-        margin-inline: calc(var(--zia-lib-row-pad, 10px) - 1px) calc(var(--zia-lib-icon-gap, 8px) - 1px) !important;
-        background-color: transparent !important;
-        box-shadow: none !important;
-
-        & .zen-library-download-progress {
-          --thickness: 2px;
-          --progress: var(--zia-loading-color);
-
-          /* (set here: Zen 1.23.4 draws the track in the badge's colour, now the
-             progress colour, where 1.23.3 went by --border-color) */
-          & .zen-library-download-progress-track {
-            stroke: color-mix(in srgb, var(--zia-sidebar-ink, rgb(255, 255, 255)) 18%, transparent) !important;
-          }
-        }
-      }
-
-      & .zen-library-download-list-title-container {
-        flex-direction: row !important;
-        align-items: center !important;
-        gap: 8px !important;
-      }
-
-      & .zen-library-download-list-title {
-        flex: 0 1 auto;
-        min-width: 0;
-        font-size: var(--zia-text-size) !important;
-        font-weight: var(--zia-tab-weight) !important;
-        opacity: 1 !important;
-      }
-
-      & .zen-library-download-list-subtitle {
-        flex: 0 1 auto;
-        max-width: 55%;
-        margin-inline-start: auto;
-        padding-inline-end: 10px;
-        font-size: 11.5px !important;
-        opacity: 0.5 !important;
-      }
-
-      & .zen-library-download-action {
-        margin: auto 6px auto 0 !important;
-      }
-    }
-  }
-
-  /* ...and the badge that flies there from the Library button as they fan
-     out the same 16px all the way: Zen grows it to twice its 20px on the
-     way, for its own list's big icons, so it landed huge over the name and
-     then snapped small. (Zen 1.23 sizes it with scale and a growing
-     transform and moves it with left and top; newer Zen moves it with the
-     transform, so that's kept, and is nothing on 1.23.) */
-  :root:not(#zia-none) #library-button-badge:not([downloading]) {
-    width: 16px !important;
-    height: 16px !important;
-    border-radius: calc(4px * var(--zia-squircle-grow)) !important;
-    scale: none !important;
-    transform: translate(var(--zen-library-badge-tx, 0px), var(--zen-library-badge-ty, 0px)) !important;
-  }
-
-  /* The same for a download still going: Zen's ring, 25px, thick and filled,
-     landed over the row's and snapped to Zia's thin 18px one. It's the
-     row's ring all the way, its fill and shadow (kept on the Library button,
-     over the icon) fading as it flies. */
-  :root:not(#zia-none) #library-button-badge[downloading] {
-    width: 18px !important;
-    height: 18px !important;
-    border-width: 2px !important;
-    scale: none !important;
-    transform: translate(var(--zen-library-badge-tx, 0px), var(--zen-library-badge-ty, 0px)) !important;
-    transition:
-      --zen-library-progress var(--zen-library-open-duration) var(--zen-library-open-easing),
-      background-color var(--zen-library-open-duration) ease,
-      box-shadow var(--zen-library-open-duration) ease !important;
-
-    & .zen-library-download-progress {
-      --thickness: 2px;
-      --progress: var(--zia-loading-color);
-
-      & .zen-library-download-progress-track {
-        stroke: color-mix(in srgb, var(--zia-sidebar-ink, rgb(255, 255, 255)) 18%, transparent) !important;
-      }
-    }
-  }
-
-  :root:not(#zia-none) #zen-sidebar-foot-buttons[zen-library-stack-open] #library-button-badge[downloading] {
-    background-color: transparent !important;
-    box-shadow: none !important;
-    transition:
-      visibility 0s var(--zen-library-open-duration),
-      --zen-library-progress var(--zen-library-open-duration) var(--zen-library-open-easing),
-      background-color var(--zen-library-open-duration) ease,
-      box-shadow var(--zen-library-open-duration) ease !important;
-  }
-
   /* Clear, beside the downloads' filter (zia.uc.js): as the filter is drawn */
   /* With Clear beside it, Filter's name squeezed the search field until its
      placeholder was cut off: both are square icon buttons, named on hover */
@@ -9491,14 +9363,9 @@ zen-workspace-creation {
   object-fit: cover;
 }
 
-/* the file's picture here and in the Library button's corner, in Zia's
-   squircle (with an id, to beat the rule that rounds every corner) */
-:root:not(#zia-none) :is(#zia-rename-card .zia-rc-icon, #library-button-badge:not([downloading]), #zen-library-download-list .zen-library-download-badge:not([downloading])) {
+/* the file's picture here, in Zia's squircle */
+:root:not(#zia-none) #zia-rename-card .zia-rc-icon {
   corner-shape: var(--zia-squircle) !important;
-}
-
-:root:not(#zia-none) #library-button-badge:not([downloading]) {
-  border-radius: calc(4px * var(--zia-squircle-grow)) !important;
 }
 
 .zia-rc-name {
