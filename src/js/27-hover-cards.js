@@ -543,16 +543,6 @@
     const addLabel = document.createElementNS(XHTML_NS, "span");
     addLabel.className = "zia-folder-card-label";
     addLabel.textContent = "New Tab";
-
-    const newTabButton = document.querySelector("#vertical-tabs-newtab-button, #tabs-newtab-button");
-    const newTabText = newTabButton?.querySelector(".toolbarbutton-text");
-    if (newTabText) {
-      const textStyle = getComputedStyle(newTabText);
-      addLabel.style.color = textStyle.color;
-      addLabel.style.opacity = String(
-        (parseFloat(textStyle.opacity) || 1) * (parseFloat(getComputedStyle(newTabButton).opacity) || 1)
-      );
-    }
     add.append(addLabel);
 
     const list = card.querySelector(".zia-folder-card-list");
