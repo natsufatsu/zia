@@ -3,10 +3,10 @@
   "name": "Zia",
   "description": "Zen Browser, rebuilt with a Dia-inspired finish: page card, site-colored toolbar, redesigned sidebar.",
   "image": "https://raw.githubusercontent.com/z1n-k/zia/readme-images/hero.webp",
-  "readme": "https://raw.githubusercontent.com/z1n-k/zia/main/README.md",
-  "author": "z1n-k",
-  "version": "2.122.18",
-  "updatedAt": "2026-11-28T22:31:35Z",
+  "readme": "https://raw.githubusercontent.com/natsufatsu/zia/main/README.md",
+  "author": "z1n-k, natsufatsu",
+  "version": "2.122.19",
+  "updatedAt": "2026-11-30T06:59:00Z",
   "style": {
     "chrome": "chrome.css"
   },
@@ -26,5 +26,5 @@
     "zen"
   ],
   "preferences": "preferences.json",
-  "homepage": "https://github.com/z1n-k/zia"
+  "homepage": "https://github.com/natsufatsu/zia"
 }
