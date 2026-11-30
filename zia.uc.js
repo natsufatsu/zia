@@ -16653,9 +16653,9 @@
     ];
     const LIB_SHOWN_ATTRS = ["label", "image", "pending", "muted", "soundplaying"];
     const LIB_GROUP_TAGS = new Set(["tab-group", "zen-folder", "tab-split-view-wrapper"]);
-    const LIB_CHUNK_THRESHOLD = 70;
+    const LIB_CHUNK_THRESHOLD = 20;
     const LIB_ROW_H = 36;
-    const LIB_OVERSCAN = 6;
+    const LIB_OVERSCAN = 3;
     const EMPTY_THUMB_SVG = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
 
     function renameCopyIds(copy) {
@@ -16931,21 +16931,54 @@
       if (section.__ziaHasObserver || typeof PrevIO !== "function") {
         return fn();
       }
+      const pendingCards = [];
+      let cardRaf = 0;
+      const pumpCards = () => {
+        cardRaf = 0;
+        if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
+          pendingCards.length = 0;
+          return;
+        }
+        const next = pendingCards.shift();
+        if (next) {
+          prepareLargeSpaceCards(section, [next.entry.target]);
+          next.callback([next.entry], next.obs);
+        }
+        if (pendingCards.length) {
+          cardRaf = requestAnimationFrame(pumpCards);
+        }
+      };
+      section.__ziaCancelCardQueue = () => {
+        pendingCards.length = 0;
+        if (cardRaf) {
+          cancelAnimationFrame(cardRaf);
+          cardRaf = 0;
+        }
+      };
       window.IntersectionObserver = class extends PrevIO {
         constructor(callback, options) {
           if (options?.root?.classList?.contains?.("zen-library-spaces")) {
             section.__ziaHasObserver = true;
             super((entries, obs) => {
-              const coming = [];
+              const activeId = window.gZenWorkspaces?.activeWorkspace;
+              const immediate = [];
               for (const entry of entries) {
-                if (entry.isIntersecting && entry.target?.dataset?.uuid) {
-                  coming.push(entry.target);
+                if (!entry.isIntersecting || !entry.target?.dataset?.uuid) {
+                  continue;
+                }
+                if (entry.target.dataset.uuid === activeId || entry.target.querySelector(".zen-library-space-tabs")?.childElementCount) {
+                  immediate.push(entry);
+                } else {
+                  pendingCards.push({ entry, callback, obs });
                 }
               }
-              if (coming.length) {
-                prepareLargeSpaceCards(section, coming);
+              if (immediate.length) {
+                prepareLargeSpaceCards(section, immediate.map((e) => e.target));
+                callback(immediate, obs);
               }
-              return callback(entries, obs);
+              if (pendingCards.length && !cardRaf) {
+                cardRaf = requestAnimationFrame(pumpCards);
+              }
             }, options);
             return;
           }
@@ -17021,7 +17054,36 @@
         }).observe(foot, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
       }
 
-      customElements.whenDefined("zen-library").then((ZenLibraryCtor) => {
+      // Patch Library custom elements synchronously on define() so connectedCallback
+      // and first render never race customElements.whenDefined().then() microtasks.
+      const cePatchers = new Map();
+      const origCeDefine = window.customElements.define.bind(window.customElements);
+      window.customElements.define = function (name, ctor, opts) {
+        const entry = cePatchers.get(name);
+        if (entry) {
+          cePatchers.delete(name);
+          try {
+            entry.patch(ctor);
+          } catch (err) {
+            noteError(entry.label, err);
+          }
+        }
+        return origCeDefine(name, ctor, opts);
+      };
+      const whenElementDefinedSync = (name, label, patch) => {
+        const existing = window.customElements.get(name);
+        if (existing) {
+          try {
+            patch(existing);
+          } catch (err) {
+            noteError(label, err);
+          }
+          return;
+        }
+        cePatchers.set(name, { label, patch });
+      };
+
+      whenElementDefinedSync("zen-library", "library: patch zen-library", (ZenLibraryCtor) => {
         const proto = ZenLibraryCtor?.prototype;
         if (!proto || proto.__ziaPatched) {
           return;
@@ -17144,74 +17206,306 @@
           }
           return origPerformUpdate.call(this);
         };
-      }).catch((err) => noteError("library: patch zen-library", err));
+      });
 
-      customElements.whenDefined("zen-library-spaces-section").then((SpacesCtor) => {
+      whenElementDefinedSync("zen-library-spaces-section", "library: patch zen-library-spaces", (SpacesCtor) => {
         const proto = SpacesCtor?.prototype;
         if (!proto || proto.__ziaPatched) {
           return;
         }
         proto.__ziaPatched = true;
 
-        const origConnected = proto.connectedCallback;
-        proto.connectedCallback = function () {
-          origConnected.call(this);
-          this.__ziaCleanSpaces ||= new Set();
-          if (!this.__ziaBgWatcher) {
-            this.__ziaBgWatcher = (event) => {
-              if (this.contains(event.target) || event.target?.hasAttribute?.("zen-library-copy")) {
-                return;
+        const STRIP_EVENTS_SET = new Set(LIB_STRIP_EVENTS);
+
+        const syncCopyTabAttrs = (section, realTab, changed) => {
+          if (!realTab || !gBrowser.isTab(realTab)) {
+            return false;
+          }
+          const uuid = spaceIdForTarget(realTab);
+          const card = uuid
+            ? section.querySelector(`.zen-library-space[data-uuid="${CSS.escape(uuid)}"]`)
+            : null;
+          if (!card) {
+            return false;
+          }
+          const strip = card.querySelector(".zen-library-space-tabs");
+          const container = strip?.childElementCount ? strip : card.__ziaStripStash;
+          if (!container) {
+            return true;
+          }
+          let copy = realTab.id ? container.querySelector(`[id="${CSS.escape(`${realTab.id}-copy`)}"]`) : null;
+          if (!copy) {
+            for (const c of container.querySelectorAll("tab")) {
+              if (c.__ziaReal === realTab || section.realElementFor?.(c) === realTab) {
+                copy = c;
+                break;
               }
-              if (event.type === "TabAttrModified" && !event.detail?.changed?.some((a) => LIB_SHOWN_ATTRS.includes(a))) {
-                return;
-              }
-              const isOpen = !!this.library?.hasAttribute("open") && !this.hidden;
-              const uuid = event.type.startsWith("Zen") ? null : spaceIdForTarget(event.target);
-              if (isOpen) {
-                // Keep virtualized visible cards fresh on live tab events without native 3,000-tab rebuilds.
-                if (uuid) {
-                  const card = this.querySelector(`.zen-library-space[data-uuid="${CSS.escape(uuid)}"]`);
-                  const space = card?.__ziaVirtualState && window.gZenWorkspaces?.workspaceElement?.(uuid);
-                  if (space) {
-                    card.__ziaVirtualState.rows = flattenSpaceRows(this, space);
-                    renderVirtualWindow(this, card, true);
-                  }
-                }
-                return;
-              }
-              if (!uuid) {
-                this.__ziaCleanSpaces.clear();
-                for (const card of this.querySelectorAll(".zen-library-space")) {
-                  card.__ziaStripStash = null;
-                  card.__ziaVirtualState = null;
-                  card.querySelector(".zen-library-space-tabs")?.replaceChildren();
-                }
-              } else {
-                this.__ziaCleanSpaces.delete(uuid);
-                const card = this.querySelector(`.zen-library-space[data-uuid="${CSS.escape(uuid)}"]`);
-                if (card) {
-                  card.__ziaStripStash = null;
-                  card.__ziaVirtualState = null;
-                  card.querySelector(".zen-library-space-tabs")?.replaceChildren();
-                }
-              }
-            };
-            for (const type of [...LIB_STRIP_EVENTS, "ZenWorkspaceDataChanged", "ZenWorkspacesUIUpdate"]) {
-              window.addEventListener(type, this.__ziaBgWatcher);
             }
           }
+          if (!copy) {
+            return true;
+          }
+          const attrs = changed?.length ? changed : LIB_SHOWN_ATTRS;
+          for (const attr of attrs) {
+            if (!LIB_SHOWN_ATTRS.includes(attr)) {
+              continue;
+            }
+            if (realTab.hasAttribute(attr)) {
+              const v = realTab.getAttribute(attr);
+              if (copy.getAttribute(attr) !== v) {
+                copy.setAttribute(attr, v);
+              }
+            } else if (copy.hasAttribute(attr)) {
+              copy.removeAttribute(attr);
+            }
+          }
+          return true;
+        };
+
+        const markDirtySpace = (section, uuid) => {
+          section.__ziaDirtySpaces ||= new Set();
+          section.__ziaCleanSpaces ||= new Set();
+          if (!uuid) {
+            section.__ziaDirtySpaces.add("*");
+            section.__ziaCleanSpaces.clear();
+          } else {
+            section.__ziaDirtySpaces.add(uuid);
+            section.__ziaCleanSpaces.delete(uuid);
+          }
+        };
+
+        const clearSpaceCard = (card) => {
+          card.__ziaStripStash = null;
+          card.__ziaVirtualState = null;
+          card.querySelector(".zen-library-space-tabs")?.replaceChildren();
+        };
+
+        const flushDirtySpaces = (section, onlyActive = false) => {
+          const dirty = section.__ziaDirtySpaces;
+          if (!dirty || !dirty.size) {
+            return;
+          }
+          const allDirty = dirty.has("*");
+          const activeId = window.gZenWorkspaces?.activeWorkspace;
+          const cards = [...section.querySelectorAll(".zen-library-space[data-uuid]")];
+          for (const card of cards) {
+            const uuid = card.dataset.uuid;
+            if (onlyActive && uuid !== activeId) {
+              continue;
+            }
+            if (allDirty || dirty.has(uuid)) {
+              dirty.delete(uuid);
+              clearSpaceCard(card);
+            }
+          }
+          if (allDirty && !onlyActive) {
+            dirty.clear();
+          } else if (allDirty && activeId) {
+            dirty.delete("*");
+            for (const card of cards) {
+              if (card.dataset.uuid !== activeId) {
+                dirty.add(card.dataset.uuid);
+              }
+            }
+          }
+        };
+
+        const origRequestUpdate = proto.requestUpdate;
+        proto.requestUpdate = function (name, oldValue, options) {
+          if (this.hasUpdated && this.library && (!this.library.hasAttribute("open") || this.hidden)) {
+            this.__ziaSpacesDirtyUpdate = true;
+            this.__ziaSpacesDirtyWidth = true;
+            return;
+          }
+          return origRequestUpdate.call(this, name, oldValue, options);
+        };
+
+        const flushSpacesUpdate = function () {
+          if (this.__ziaSpacesDirtyUpdate) {
+            this.__ziaSpacesDirtyUpdate = false;
+            origRequestUpdate.call(this);
+          }
+        };
+
+        const guardLibraryWidthStyle = (section) => {
+          const lib = section.library;
+          if (!lib || lib.__ziaSpaceWidthGuarded) {
+            return;
+          }
+          lib.__ziaSpaceWidthGuarded = true;
+          const origSet = lib.style.setProperty.bind(lib.style);
+          const origRem = lib.style.removeProperty.bind(lib.style);
+          lib.style.setProperty = function (prop, val, priority) {
+            if (prop === "--zen-library-content-width") {
+              const cached = lib.style.getPropertyValue(prop);
+              const busy = lib.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0);
+              if (cached && !section.__ziaSpacesDirtyWidth && (cached === (val ?? "") || busy)) {
+                return;
+              }
+            }
+            return origSet(prop, val, priority);
+          };
+          lib.style.removeProperty = function (prop) {
+            if (prop === "--zen-library-content-width" && section.__ziaKeepWidth) {
+              return "";
+            }
+            return origRem(prop);
+          };
+        };
+
+        const installSpacesEventGuard = () => {
+          if (window.__ziaSpacesGuardInstalled) {
+            return;
+          }
+          window.__ziaSpacesGuardInstalled = true;
+          let suppressingTurn = false;
+          const suppressRefreshTimerForTurn = () => {
+            if (suppressingTurn) {
+              return;
+            }
+            suppressingTurn = true;
+            const origTimeout = window.setTimeout;
+            window.setTimeout = function (fn, delay, ...args) {
+              if (delay === 100 && typeof fn === "function" && String(fn).includes("#refreshStrips")) {
+                return 0;
+              }
+              return origTimeout.call(this, fn, delay, ...args);
+            };
+            Promise.resolve().then(() => {
+              suppressingTurn = false;
+              if (window.setTimeout !== origTimeout) {
+                window.setTimeout = origTimeout;
+              }
+            });
+          };
+          const handleCaptureStripEvent = (event) => {
+            const sec = document.querySelector("zen-library-spaces-section");
+            if (!sec || sec.contains(event.target) || event.target?.hasAttribute?.("zen-library-copy")) {
+              return;
+            }
+            if (event.type === "TabAttrModified") {
+              if (event.detail?.changed?.some((a) => LIB_SHOWN_ATTRS.includes(a))) {
+                syncCopyTabAttrs(sec, event.target, event.detail.changed);
+              }
+              suppressRefreshTimerForTurn();
+              return;
+            }
+            const isOpen = !!sec.library?.hasAttribute("open") && !sec.hidden;
+            const uuid = spaceIdForTarget(event.target);
+            if (!isOpen) {
+              markDirtySpace(sec, uuid);
+              suppressRefreshTimerForTurn();
+              return;
+            }
+            const card = uuid ? sec.querySelector(`.zen-library-space[data-uuid="${CSS.escape(uuid)}"]`) : null;
+            if (card?.__ziaVirtualState) {
+              clearTimeout(card.__ziaLiveStructTimer);
+              card.__ziaLiveStructTimer = setTimeout(() => {
+                card.__ziaLiveStructTimer = 0;
+                const space = card.__ziaVirtualState && window.gZenWorkspaces?.workspaceElement?.(uuid);
+                if (space && sec.isConnected) {
+                  card.__ziaVirtualState.rows = flattenSpaceRows(sec, space);
+                  renderVirtualWindow(sec, card, true);
+                }
+              }, 80);
+              suppressRefreshTimerForTurn();
+            }
+          };
+          for (const type of LIB_STRIP_EVENTS) {
+            window.addEventListener(type, handleCaptureStripEvent, true);
+          }
+          const handleCaptureDataEvent = () => {
+            const sec = document.querySelector("zen-library-spaces-section");
+            if (!sec) {
+              return;
+            }
+            sec.__ziaSpacesDirtyWidth = true;
+            if (sec.library && (!sec.library.hasAttribute("open") || sec.hidden)) {
+              sec.__ziaSpacesDirtyUpdate = true;
+              markDirtySpace(sec, null);
+            }
+          };
+          for (const type of ["ZenWorkspaceDataChanged", "ZenWorkspacesUIUpdate", "ZenCompactMode:Toggled"]) {
+            window.addEventListener(type, handleCaptureDataEvent, true);
+          }
+        };
+        installSpacesEventGuard();
+
+        const cancelStashPump = (section) => {
+          if (section.__ziaStashRaf) {
+            cancelAnimationFrame(section.__ziaStashRaf);
+            section.__ziaStashRaf = 0;
+          }
+        };
+
+        const stashNonActiveCards = (section) => {
+          const activeId = window.gZenWorkspaces?.activeWorkspace;
+          section.__ziaCleanSpaces ||= new Set();
+          for (const card of section.querySelectorAll(".zen-library-space[data-uuid]")) {
+            const uuid = card.dataset.uuid;
+            const strip = card.querySelector(".zen-library-space-tabs");
+            if (!strip) {
+              continue;
+            }
+            const body = card.querySelector(".zen-library-space-body");
+            if (body && body.scrollTop) {
+              card.__ziaScrollTop = body.scrollTop;
+            }
+            if (uuid === activeId) {
+              continue;
+            }
+            if (strip.childElementCount && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
+              const stash = document.createDocumentFragment();
+              while (strip.firstChild) {
+                stash.appendChild(strip.firstChild);
+              }
+              card.__ziaStripStash = stash;
+              section.__ziaCleanSpaces.add(uuid);
+            }
+          }
+        };
+
+        const pumpStashedCards = (section) => {
+          cancelStashPump(section);
+          const activeId = window.gZenWorkspaces?.activeWorkspace;
+          const queue = [...section.querySelectorAll(".zen-library-space[data-uuid]")]
+            .filter((c) => c.dataset.uuid !== activeId && c.__ziaStripStash);
+          if (!queue.length) {
+            return;
+          }
+          const step = () => {
+            section.__ziaStashRaf = 0;
+            if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
+              return;
+            }
+            const card = queue.shift();
+            if (card) {
+              const uuid = card.dataset.uuid;
+              const strip = card.querySelector(".zen-library-space-tabs");
+              if (strip && !strip.childElementCount && card.__ziaStripStash && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
+                strip.appendChild(card.__ziaStripStash);
+                card.__ziaStripStash = null;
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && card.__ziaScrollTop) {
+                  body.scrollTop = card.__ziaScrollTop;
+                }
+              }
+            }
+            if (queue.length) {
+              section.__ziaStashRaf = requestAnimationFrame(step);
+            }
+          };
+          section.__ziaStashRaf = requestAnimationFrame(step);
         };
 
         const origDisconnected = proto.disconnectedCallback;
         proto.disconnectedCallback = function () {
           this.__ziaHasObserver = false;
-          if (this.__ziaBgWatcher) {
-            for (const type of [...LIB_STRIP_EVENTS, "ZenWorkspaceDataChanged", "ZenWorkspacesUIUpdate"]) {
-              window.removeEventListener(type, this.__ziaBgWatcher);
-            }
-            this.__ziaBgWatcher = null;
-          }
+          this.__ziaCancelCardQueue?.();
+          cancelStashPump(this);
           for (const card of this.querySelectorAll(".zen-library-space")) {
+            clearTimeout(card.__ziaLiveStructTimer);
+            card.__ziaLiveStructTimer = 0;
             cancelChunkFill(card);
             card.__ziaStripStash = null;
             card.__ziaVirtualState = null;
@@ -17221,18 +17515,21 @@
 
         const origClosing = proto.onLibraryClosing;
         proto.onLibraryClosing = function () {
+          this.__ziaCancelCardQueue?.();
+          cancelStashPump(this);
           this.__ziaCleanSpaces ||= new Set();
+          stashNonActiveCards(this);
           const preserved = [];
           for (const card of this.querySelectorAll(".zen-library-space[data-uuid]")) {
             cancelChunkFill(card);
             const strip = card.querySelector(".zen-library-space-tabs");
             const uuid = card.dataset.uuid;
-            if (strip && strip.childElementCount) {
+            if (strip && strip.childElementCount && !this.__ziaDirtySpaces?.has(uuid) && !this.__ziaDirtySpaces?.has("*")) {
               const body = card.querySelector(".zen-library-space-body");
               card.__ziaScrollTop = body?.scrollTop || 0;
               this.__ziaCleanSpaces.add(uuid);
-              // Keep clean strips mounted inside hidden Library so reopening doesn't
-              // re-run custom element upgrades or pop cards in mid-slide.
+              // Keep clean active strip mounted inside hidden Library so reopening doesn't
+              // re-run custom element upgrades or pop the active card in mid-slide.
               preserved.push([strip, strip.replaceChildren]);
               strip.replaceChildren = () => {};
             }
@@ -17248,13 +17545,27 @@
 
         const origOpening = proto.onLibraryOpening;
         proto.onLibraryOpening = function () {
+          guardLibraryWidthStyle(this);
+          this.__ziaOpenHoldUntil = performance.now() + 280;
+          flushSpacesUpdate.call(this);
+          flushDirtySpaces(this, true);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
           const allCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
           const activeCards = allCards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
           withCardObserverIntercepted(this, () => origOpening?.call(this));
+          pumpStashedCards(this);
+          // Reconcile any background-dirtied non-active Space cards in rAF chunks after open.
+          if (this.__ziaDirtySpaces?.size) {
+            requestAnimationFrame(() => {
+              if (this.isConnected && this.library?.hasAttribute("open")) {
+                flushDirtySpaces(this, false);
+                prepareLargeSpaceCards(this, allCards.filter((c) => c.dataset.uuid !== activeId));
+              }
+            });
+          }
           requestAnimationFrame(() => {
-            for (const card of allCards) {
+            for (const card of activeCards) {
               if (card.__ziaScrollTop) {
                 const body = card.querySelector(".zen-library-space-body");
                 if (body && !body.scrollTop) {
@@ -17270,6 +17581,7 @@
 
         const origUpdated = proto.updated;
         proto.updated = function (changedProperties) {
+          guardLibraryWidthStyle(this);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
           const cards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
           const activeCards = cards.filter((c) => c.dataset.uuid === activeId);
@@ -17287,21 +17599,32 @@
 
         const origHidden = proto.onHidden;
         proto.onHidden = function () {
-          for (const card of this.querySelectorAll(".zen-library-space[data-uuid]")) {
-            const body = card.querySelector(".zen-library-space-body");
-            if (body && body.scrollTop) {
-              card.__ziaScrollTop = body.scrollTop;
-            }
+          cancelStashPump(this);
+          this.__ziaCancelCardQueue?.();
+          stashNonActiveCards(this);
+          this.__ziaKeepWidth = true;
+          try {
+            origHidden?.call(this);
+          } finally {
+            this.__ziaKeepWidth = false;
           }
-          origHidden?.call(this);
         };
 
         const origShown = proto.onShown;
         proto.onShown = function () {
+          guardLibraryWidthStyle(this);
+          this.__ziaOpenHoldUntil = performance.now() + 280;
+          flushSpacesUpdate.call(this);
+          flushDirtySpaces(this, true);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
           const activeCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")].filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          origShown?.call(this);
+          pumpStashedCards(this);
+          const hasWidth = !!this.library?.style.getPropertyValue("--zen-library-content-width");
+          if (!hasWidth || this.__ziaSpacesDirtyWidth) {
+            this.__ziaSpacesDirtyWidth = false;
+            origShown?.call(this);
+          }
           const restoreScroll = () => {
             for (const card of activeCards) {
               if (card.__ziaScrollTop) {
@@ -17323,7 +17646,7 @@
         proto.realElementFor = function (copy) {
           return origReal?.call(this, copy) || copy?.__ziaReal;
         };
-      }).catch((err) => noteError("library: patch zen-library-spaces", err));
+      });
 
       // Downloads: throttle updates while hidden/closed, and replace full-res disk previews
       // Shared concurrency-limited thumbnail downscaler for Downloads (32x32) and Media (<=384px).
@@ -17520,7 +17843,7 @@
         }, delayMs);
       }
 
-      customElements.whenDefined("zen-library-downloads-section").then((DownloadsCtor) => {
+      whenElementDefinedSync("zen-library-downloads-section", "library: patch zen-library-downloads", (DownloadsCtor) => {
         const proto = DownloadsCtor?.prototype;
         if (!proto || proto.__ziaPatched) {
           return;
@@ -17824,11 +18147,11 @@
           this.__ziaImgObserver = null;
           origDisconnected?.call(this);
         };
-      }).catch((err) => noteError("library: patch zen-library-downloads", err));
+      });
 
       // Optimize Zen Library Media: hold thumb decoding past open animation, downscale file://
       // images to <=384px WebP blobs before full-res load, and chunk initial large grids.
-      customElements.whenDefined("zen-library-media-section").then((MediaCtor) => {
+      whenElementDefinedSync("zen-library-media-section", "library: patch zen-library-media", (MediaCtor) => {
         const proto = MediaCtor?.prototype;
         if (!proto || proto.__ziaMediaPatched) {
           return;
@@ -18050,7 +18373,7 @@
           this.__ziaMedObs = null;
           origDisconnected?.call(this);
         };
-      }).catch((err) => noteError("library: patch zen-library-media", err));
+      });
     }
 
   // ---------- Clear in the Library's Downloads and History
@@ -18170,6 +18493,10 @@
             clearTimeout(watched.__ziaOverlapTimer);
           } else {
             pendingButtons = pendingSpaces = pendingGroups = pendingRail = pendingOverlap = true;
+            if (!watched.__ziaRowsMeasured) {
+              watched.__ziaRowsMeasured = true;
+              safely("library: rows", () => matchLibraryRowsToTabs(watched));
+            }
           }
           continue;
         }

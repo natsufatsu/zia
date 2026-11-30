@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.37] — 2026-11-30
+
+### Fixed
+- **Spaces library stutters on background updates, opening, and tab switching** ([`28k-library.js`](src/js/28k-library.js)):
+  - Added synchronous `whenElementDefinedSync` hooking so `ZenLibrary`, `ZenLibrarySpacesSection`, `ZenLibraryDownloadsSection`, and `ZenLibraryMediaSection` patches attach cleanly even when Zen defines those custom elements before `zia.uc.js` loads.
+  - Added a capture-phase window event guard (`installSpacesEventGuard`) for Space strip tab/folder events that syncs `TabAttrModified` (`label`, `image`, `pending`, `muted`, `soundplaying`) in-place (including stashed cards) and suppresses Zen's `#scheduleStripsRefresh` 100ms `#refreshStrips` rebuild timers, marking only the affected workspace dirty when hidden and coalescing structural updates when open.
+  - Lowered `LIB_CHUNK_THRESHOLD` (`70` -> `20`) and `LIB_OVERSCAN` (`6` -> `3`) so multi-space workspaces with 20+ tabs virtualize automatically, staggered non-active intersecting card mounts 1-per-`requestAnimationFrame` in `#watchCards`, and moved initial `matchLibraryRowsToTabs` measurement to the `open` transition instead of closed pre-warming.
+  - Stashed non-active Space strips while hidden/closing and pumped them back 1-per-`rAF` on open/show, and preserved `--zen-library-content-width` across hidden section transitions (recomputing only when workspace state changes or closing).
+
 ## [2.122.36] — 2026-11-30
 
 ### Fixed
