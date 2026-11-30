@@ -1770,6 +1770,19 @@
 
   let clickedUrlbarAt = 0;
 
+  function setUrlbarBottomMetric(urlbar, name, value) {
+    if (root.style.getPropertyValue(name)) {
+      root.style.removeProperty(name);
+    }
+    if (value) {
+      if (urlbar.style.getPropertyValue(name) !== value) {
+        urlbar.style.setProperty(name, value);
+      }
+    } else if (urlbar.style.getPropertyValue(name)) {
+      urlbar.style.removeProperty(name);
+    }
+  }
+
   function rememberClosedText() {
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
     if (!urlbar || urlbar.hasAttribute("breakout-extend") || root.getAttribute("zia-split") === "true") {
@@ -1777,11 +1790,17 @@
     }
     // At the bottom, the opened pop-up is pinned by its bottom edge to where
     // the closed bar sits, so it grows upwards instead of off the screen.
-    const bar = urlbar.getBoundingClientRect();
-    if (bar.width) {
-      root.style.setProperty("--zia-url-left", `${Math.round(bar.left)}px`);
-      root.style.setProperty("--zia-url-width", `${Math.round(bar.width)}px`);
-      root.style.setProperty("--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
+    if (urlbarAtBottom()) {
+      const bar = urlbar.getBoundingClientRect();
+      if (bar.width) {
+        setUrlbarBottomMetric(urlbar, "--zia-url-left", `${Math.round(bar.left)}px`);
+        setUrlbarBottomMetric(urlbar, "--zia-url-width", `${Math.round(bar.width)}px`);
+        setUrlbarBottomMetric(urlbar, "--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
+      }
+    } else {
+      setUrlbarBottomMetric(urlbar, "--zia-url-left", null);
+      setUrlbarBottomMetric(urlbar, "--zia-url-width", null);
+      setUrlbarBottomMetric(urlbar, "--zia-url-bottom", null);
     }
     const title = document.getElementById("zia-url-title");
     const input = urlbar.querySelector(".urlbar-input");
@@ -5803,9 +5822,21 @@
     const defaults = Services.prefs.getDefaultBranch("");
     const set = (name, value) => {
       try {
+        if (defaults.getPrefType(name) === Services.prefs.PREF_BOOL && defaults.getBoolPref(name) === value) {
+          return;
+        }
         defaults.setBoolPref(name, value);
       } catch (err) {
         console.error(`[Zia] Could not set default for ${name}:`, err);
+      }
+    };
+    const clearIfSet = (name) => {
+      try {
+        if (Services.prefs.prefHasUserValue(name)) {
+          Services.prefs.clearUserPref(name);
+        }
+      } catch (err) {
+        noteError(`zen defaults: ${name}`, err);
       }
     };
     // The icon names cached for the Phosphor icons (before 2.42.0) aren't
@@ -5814,11 +5845,7 @@
     set("zen.widget.mac.mono-window-controls", false);
     set("zen.urlbar.replace-newtab", !Services.prefs.getBoolPref("zia.newtab.real-tab", true));
     // (Zia's "Real new tabs" decides, over a value of Zen's own saved for it, #618)
-    try {
-      Services.prefs.clearUserPref("zen.urlbar.replace-newtab");
-    } catch (err) {
-      noteError("zen defaults: replace-newtab", err);
-    }
+    clearIfSet("zen.urlbar.replace-newtab");
     set("zen.splitView.enable-tab-drop", !Services.prefs.getBoolPref("zia.split.drop-cards", true));
     // (not with "Full address" on, which shows the address as it is, #519; a choice of your own
     // in about:config stays)
@@ -5830,12 +5857,14 @@
     set("browser.urlbar.unitConversion.enabled", true);
     set("browser.urlbar.untrimOnUserInteraction.featureGate", false);
     try {
-      Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
+      if (Services.prefs.getBoolPref("browser.urlbar.untrimOnUserInteraction", true) !== false) {
+        Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
+      }
       // (trimHttps was written as your own choice at every start, which outranked the default
       // above, "Full address" included, and any choice of yours: put back once, it's left to
       // the default from then on, #519)
       if (!Services.prefs.getBoolPref("zia.trim-https-reset", false)) {
-        Services.prefs.clearUserPref("browser.urlbar.trimHttps");
+        clearIfSet("browser.urlbar.trimHttps");
         Services.prefs.setBoolPref("zia.trim-https-reset", true);
       }
     } catch (err) {
@@ -5924,7 +5953,9 @@
     // Firefox only shows with its improved controls.
     set("media.videocontrols.picture-in-picture.improved-video-controls.enabled", true);
     try {
-      defaults.setStringPref("zia.urlbar.position", "top");
+      if (defaults.getPrefType("zia.urlbar.position") !== Services.prefs.PREF_STRING || defaults.getStringPref("zia.urlbar.position") !== "top") {
+        defaults.setStringPref("zia.urlbar.position", "top");
+      }
     } catch (err) {
       noteError("zen defaults: set (2)", err);
     }
@@ -6350,21 +6381,28 @@
   const URLBAR_POSITION_PREF = "zia.urlbar.position";
 
   function watchUrlbarPosition() {
-    const apply = () => {
+    const apply = (fromPrefChange = false) => {
       let position = "top";
       try {
         position = Services.prefs.getStringPref(URLBAR_POSITION_PREF, "top");
       } catch (err) {
         noteError("options: apply", err);
       }
-      root.setAttribute("zia-urlbar-position", position === "bottom" ? "bottom" : "top");
-      requestAnimationFrame(() => {
-        rememberClosedText();
-        schedulePanes();
-      });
+      const next = position === "bottom" ? "bottom" : "top";
+      if (root.getAttribute("zia-urlbar-position") !== next) {
+        root.setAttribute("zia-urlbar-position", next);
+      }
+      if (fromPrefChange || next === "bottom") {
+        requestAnimationFrame(() => {
+          if (fromPrefChange || urlbarAtBottom()) {
+            rememberClosedText();
+          }
+          schedulePanes();
+        });
+      }
     };
-    apply();
-    watchPrefs(URLBAR_POSITION_PREF, apply);
+    apply(false);
+    watchPrefs(URLBAR_POSITION_PREF, () => apply(true));
   }
 
   // Options in Sine's settings that are on by default (the rest are set
@@ -7835,11 +7873,16 @@
     return Math.max(1, Math.floor((width + gap) / (least + gap)));
   }
 
+  let hasFillRow = false;
+
   function fillEssentialRows() {
     const on =
       Services.prefs.getBoolPref(FILL_ROW_PREF, false) &&
       (Services.prefs.getBoolPref(ZIA_WIDTH_PREF, true) || Services.prefs.getBoolPref(TWO_PER_ROW_PREF, false)) &&
       root.getAttribute("zen-sidebar-expanded") === "true";
+    if (!on && !hasFillRow) {
+      return;
+    }
     const wanted = new Map();
     if (on) {
       for (const grid of document.querySelectorAll(".zen-essentials-container")) {
@@ -7855,10 +7898,12 @@
         }
       }
     }
-    for (const tab of document.querySelectorAll(".tabbrowser-tab[zia-fill-row]")) {
-      if (!wanted.has(tab)) {
-        tab.removeAttribute("zia-fill-row");
-        tab.style.removeProperty("grid-column");
+    if (hasFillRow) {
+      for (const tab of document.querySelectorAll("#zen-essentials .tabbrowser-tab[zia-fill-row]")) {
+        if (!wanted.has(tab)) {
+          tab.removeAttribute("zia-fill-row");
+          tab.style.removeProperty("grid-column");
+        }
       }
     }
     for (const [tab, span] of wanted) {
@@ -7867,6 +7912,7 @@
       }
       tab.setAttribute("zia-fill-row", "true");
     }
+    hasFillRow = wanted.size > 0;
   }
 
   function watchEssentialRows() {
@@ -8508,14 +8554,41 @@
     watchPrefs(SPLIT_PREF, restore);
   }
 
-  function resolveColor(text) {
+  function splitLightDark(text) {
+    const body = text.trim().match(/^light-dark\(([\s\S]*)\)$/i)?.[1];
+    if (!body) {
+      return null;
+    }
+    let depth = 0;
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i];
+      if (ch === "(") {
+        depth++;
+      } else if (ch === ")") {
+        depth--;
+      } else if (ch === "," && depth === 0) {
+        return [body.slice(0, i).trim(), body.slice(i + 1).trim()];
+      }
+    }
+    return null;
+  }
+
+  function resolveColor(text, lightScheme) {
     if (!text) {
       return null;
+    }
+    const trimmed = text.trim();
+    const pair = splitLightDark(trimmed);
+    if (pair && !/light-dark|currentcolor/i.test(pair[lightScheme ? 0 : 1])) {
+      const chosen = InspectorUtils.colorToRGBA(pair[lightScheme ? 0 : 1]);
+      if (chosen) {
+        return [Math.round(chosen.r), Math.round(chosen.g), Math.round(chosen.b), Math.round(chosen.a * 255)];
+      }
     }
     // (a plain colour read as it is, without a style pass: a space's gradient has dozens of
     // stops, and restyling the probe for each took tens of milliseconds a reading; #594)
     // (light-dark() and currentcolor depend on the element, so those still go through it)
-    const plain = /light-dark|currentcolor/i.test(text) ? null : InspectorUtils.colorToRGBA(text.trim());
+    const plain = /light-dark|currentcolor/i.test(trimmed) ? null : InspectorUtils.colorToRGBA(trimmed);
     if (plain) {
       return [Math.round(plain.r), Math.round(plain.g), Math.round(plain.b), Math.round(plain.a * 255)];
     }
@@ -8527,7 +8600,7 @@
       root.appendChild(probe);
     }
     probe.style.color = "";
-    probe.style.color = text.trim();
+    probe.style.color = trimmed;
     if (!probe.style.color) {
       return null;
     }
@@ -8536,16 +8609,18 @@
 
   const COLOR_TOKEN = /(?:rgba?|hsla?|color-mix|light-dark|oklch|oklab|lab|lch|color)\((?:[^()]|\([^()]*\))*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g;
 
-  function paintColor(value) {
+  function paintColor(value, lightScheme) {
     if (!/gradient\(/.test(value)) {
-      return resolveColor(value);
+      return resolveColor(value, lightScheme);
     }
-    const stops = (value.match(COLOR_TOKEN) || []).map(resolveColor).filter(Boolean);
+    const stops = (value.match(COLOR_TOKEN) || []).map((token) => resolveColor(token, lightScheme)).filter(Boolean);
     if (!stops.length) {
       return null;
     }
     return [0, 1, 2, 3].map((i) => Math.round(stops.reduce((sum, c) => sum + c[i], 0) / stops.length));
   }
+
+  let lastMediaSolid = undefined;
 
   function syncSidebarPaint() {
     const compact = root.getAttribute("zen-compact-mode") === "true";
@@ -8554,15 +8629,27 @@
       return;
     }
     const name = compact ? "--zen-main-browser-background-toolbar" : "--zen-main-browser-background";
-    const paint = paintColor(getComputedStyle(layer).getPropertyValue(name));
     const rootStyle = getComputedStyle(root);
-    const tint = resolveColor(rootStyle.getPropertyValue("--zia-media-bg"));
-    const base = resolveColor(rootStyle.getPropertyValue("--zia-media-card-base"));
-    if (!paint || !tint || !base) {
+    const scheme = rootStyle.colorScheme || "";
+    const lightScheme =
+      scheme.includes("light") && !scheme.includes("dark")
+        ? true
+        : scheme.includes("dark") && !scheme.includes("light")
+          ? false
+          : window.matchMedia("(prefers-color-scheme: light)").matches;
+    const paint = paintColor(getComputedStyle(layer).getPropertyValue(name), lightScheme);
+    const tint = resolveColor(rootStyle.getPropertyValue("--zia-media-bg"), lightScheme);
+    const base = resolveColor(rootStyle.getPropertyValue("--zia-media-card-base"), lightScheme);
+    const next = !paint || !tint || !base ? "" : cssColor(colorOver(tint, colorOver(paint, base)));
+    if (next === lastMediaSolid) {
+      return;
+    }
+    lastMediaSolid = next;
+    if (!next) {
       root.style.removeProperty("--zia-media-solid");
       return;
     }
-    root.style.setProperty("--zia-media-solid", cssColor(colorOver(tint, colorOver(paint, base))));
+    root.style.setProperty("--zia-media-solid", next);
   }
 
   // Light spaces (23-light-spaces.css): a space whose colour is light, which
@@ -8883,18 +8970,27 @@
       }
     });
     siteData.before(button);
+    let iconSynced = false;
+    const syncIconOpacity = () => {
+      if (iconSynced) {
+        return;
+      }
+      iconSynced = true;
+      const siteIcon = siteData.querySelector("image");
+      if (siteIcon) {
+        const style = getComputedStyle(siteIcon);
+        icon.style.fillOpacity = style.fillOpacity;
+        icon.style.opacity = style.opacity;
+      }
+    };
     const update = () => {
       const uri = gBrowser.selectedBrowser?.currentURI;
-      button.hidden = !uri || !/^https?$/.test(uri.scheme);
+      const show = !!uri && /^https?$/.test(uri.scheme);
+      button.hidden = !show;
+      if (show && !iconSynced) {
+        requestAnimationFrame(syncIconOpacity);
+      }
     };
-    // As faint as the site settings icon beside it (a fixed see-through
-    // level); its colour follows the toolbar in CSS.
-    const siteIcon = siteData.querySelector("image");
-    if (siteIcon) {
-      const style = getComputedStyle(siteIcon);
-      icon.style.fillOpacity = style.fillOpacity;
-      icon.style.opacity = style.opacity;
-    }
     gBrowser.tabContainer.addEventListener("TabSelect", update);
     gBrowser.addProgressListener({
       onLocationChange: (progress) => {
@@ -21187,16 +21283,47 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
   }
 
-  // Give Sine's other scripts and the first browser paint a turn before
-  // optional panels, icon menus and decoration initialize. Each idle slice
-  // is short, including when the browser stays busy restoring a session.
+  // Give Sine's other scripts, session restore, and the first browser paint
+  // a turn before optional panels, icon menus and decoration initialize. Each
+  // idle slice is short so the UI stays responsive with thousands of tabs.
   const startupTasks = [];
   let startupIdle = 0;
   let startupTimer = 0;
+  let startupWaitTimer = 0;
   let startupStopped = false;
+  let sessionReady = false;
+
+  const sessionWaiters = [];
+  const whenSessionReady = (fn) => {
+    if (sessionReady) {
+      fn();
+    } else if (!startupStopped) {
+      sessionWaiters.push(fn);
+    }
+  };
+
+  const markSessionReady = () => {
+    if (sessionReady || startupStopped) {
+      return;
+    }
+    sessionReady = true;
+    clearTimeout(startupWaitTimer);
+    startupWaitTimer = 0;
+    while (sessionWaiters.length && !startupStopped) {
+      sessionWaiters.shift()();
+    }
+    scheduleStartupTasks();
+  };
+
+  if (window.SessionStore?.promiseAllWindowsRestored) {
+    startupWaitTimer = setTimeout(markSessionReady, 8000);
+    window.SessionStore.promiseAllWindowsRestored.then(markSessionReady, markSessionReady);
+  } else {
+    sessionReady = true;
+  }
 
   function scheduleStartupTasks() {
-    if (startupStopped || startupIdle || !startupTasks.length) {
+    if (startupStopped || !sessionReady || startupIdle || !startupTasks.length) {
       return;
     }
     startupIdle = requestIdleCallback(
@@ -21223,8 +21350,10 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     () => {
       startupStopped = true;
       startupTasks.length = 0;
+      sessionWaiters.length = 0;
       cancelIdleCallback(startupIdle);
       clearTimeout(startupTimer);
+      clearTimeout(startupWaitTimer);
     },
     { once: true }
   );
@@ -21551,7 +21680,6 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
 
-    safely("applyZenDefaults", applyZenDefaults);
     safely("followZenGap", followZenGap);
     safely("tidyMenuSeparators", tidyMenuSeparators);
     afterStartup("setupIconPack", setupIconPack);
@@ -21571,7 +21699,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     afterStartup("addFolderBookmarkItem", addFolderBookmarkItem);
     afterStartup("addSettingsMenuItem", addSettingsMenuItem);
     safely("hideWwwInUrlbar", hideWwwInUrlbar);
-    safely("watchRightEdges", watchRightEdges);
+    afterStartup("watchRightEdges", watchRightEdges);
     ifOn("media-player", "watchMediaGlow", watchMediaGlow);
     ifOn("media-player", "cardForPositionlessMedia", cardForPositionlessMedia);
     safely("keepMediaCardsInPlace", keepMediaCardsInPlace);
@@ -21580,7 +21708,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("watchSplitDrop", watchSplitDrop);
     safely("watchSplitPanes", watchSplitPanes);
     ifOn("find-bar", "watchFindBars", watchFindBars);
-    safely("watchSpaceColor", watchSpaceColor);
+    afterStartup("watchSpaceColor", watchSpaceColor);
     safely("animateEssentialsAdds", animateEssentialsAdds);
     ifOn("undo-close", "watchUndoClose", watchUndoClose);
     ifOn("tab-numbers", "watchTabNumbers", watchTabNumbers);
@@ -21615,10 +21743,10 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     afterStartup("watchOldIcons", watchOldIcons);
     safely("watchReopenedFolders", watchReopenedFolders);
     afterStartup("keepRoomForEssentials", keepRoomForEssentials);
-    safely("watchEssentialRows", watchEssentialRows);
+    afterStartup("watchEssentialRows", watchEssentialRows);
     safely("watchSplitEssentials", watchSplitEssentials);
     safely("watchLightSpace", watchLightSpace);
-    safely("watchSidebarPaint", watchSidebarPaint);
+    afterStartup("watchSidebarPaint", watchSidebarPaint);
     safely("watchWindowButtonsSide", watchWindowButtonsSide);
     afterStartup("addTabHoverCards", addTabHoverCards);
 
@@ -21725,9 +21853,18 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       },
       true
     );
-    gBrowser.tabContainer.addEventListener("TabSelect", () => requestAnimationFrame(rememberClosedText));
-    window.addEventListener("resize", () => requestAnimationFrame(rememberClosedText));
-    setTimeout(rememberClosedText, 800);
+    const rememberBottomBarSoon = () => {
+      if (sessionReady && urlbarAtBottom()) {
+        requestAnimationFrame(rememberClosedText);
+      }
+    };
+    gBrowser.tabContainer.addEventListener("TabSelect", rememberBottomBarSoon);
+    window.addEventListener("resize", rememberBottomBarSoon);
+    afterStartup("rememberClosedText", () => {
+      if (urlbarAtBottom()) {
+        rememberClosedText();
+      }
+    });
     new MutationObserver(alignOpenedUrlbarSoon).observe(urlbar, {
       attributes: true,
       attributeFilter: ["breakout-extend"],
@@ -21740,7 +21877,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("suckInEssentialGlances", suckInEssentialGlances);
     safely("animateNavButtons", animateNavButtons);
     safely("springReloadHover", springReloadHover);
-    safely("watchEdgeGlow", watchEdgeGlow);
+    afterStartup("watchEdgeGlow", watchEdgeGlow);
     afterStartup("watchExtensionIcons", watchExtensionIcons);
     safely("keepSidebarUnscrolledSideways", keepSidebarUnscrolledSideways);
     safely("watchColorDrift", watchColorDrift);
@@ -21760,19 +21897,25 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     afterStartup("fixSettingsConditions", fixSettingsConditions);
     afterStartup("watchInstallCount", watchInstallCount);
 
-    updateColor();
+    afterStartup("updateColor", updateColor);
     updateTitle();
   }
 
   const queueStart = () => {
-    if (!startupStopped) {
-      startupTimer = setTimeout(() => {
-        startupTimer = 0;
-        if (!startupStopped) {
-          safely("start", start);
-        }
-      }, 0);
+    if (startupStopped || isLittleZenWindow()) {
+      return;
     }
+    safely("applyZenDefaults", applyZenDefaults);
+    whenSessionReady(() => {
+      if (!startupStopped) {
+        startupTimer = setTimeout(() => {
+          startupTimer = 0;
+          if (!startupStopped) {
+            safely("start", start);
+          }
+        }, 0);
+      }
+    });
   };
 
   if (window.gBrowserInit?.delayedStartupFinished) {

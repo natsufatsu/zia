@@ -22,11 +22,16 @@
     return Math.max(1, Math.floor((width + gap) / (least + gap)));
   }
 
+  let hasFillRow = false;
+
   function fillEssentialRows() {
     const on =
       Services.prefs.getBoolPref(FILL_ROW_PREF, false) &&
       (Services.prefs.getBoolPref(ZIA_WIDTH_PREF, true) || Services.prefs.getBoolPref(TWO_PER_ROW_PREF, false)) &&
       root.getAttribute("zen-sidebar-expanded") === "true";
+    if (!on && !hasFillRow) {
+      return;
+    }
     const wanted = new Map();
     if (on) {
       for (const grid of document.querySelectorAll(".zen-essentials-container")) {
@@ -42,10 +47,12 @@
         }
       }
     }
-    for (const tab of document.querySelectorAll(".tabbrowser-tab[zia-fill-row]")) {
-      if (!wanted.has(tab)) {
-        tab.removeAttribute("zia-fill-row");
-        tab.style.removeProperty("grid-column");
+    if (hasFillRow) {
+      for (const tab of document.querySelectorAll("#zen-essentials .tabbrowser-tab[zia-fill-row]")) {
+        if (!wanted.has(tab)) {
+          tab.removeAttribute("zia-fill-row");
+          tab.style.removeProperty("grid-column");
+        }
       }
     }
     for (const [tab, span] of wanted) {
@@ -54,6 +61,7 @@
       }
       tab.setAttribute("zia-fill-row", "true");
     }
+    hasFillRow = wanted.size > 0;
   }
 
   function watchEssentialRows() {

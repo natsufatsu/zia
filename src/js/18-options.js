@@ -1,21 +1,28 @@
   const URLBAR_POSITION_PREF = "zia.urlbar.position";
 
   function watchUrlbarPosition() {
-    const apply = () => {
+    const apply = (fromPrefChange = false) => {
       let position = "top";
       try {
         position = Services.prefs.getStringPref(URLBAR_POSITION_PREF, "top");
       } catch (err) {
         noteError("options: apply", err);
       }
-      root.setAttribute("zia-urlbar-position", position === "bottom" ? "bottom" : "top");
-      requestAnimationFrame(() => {
-        rememberClosedText();
-        schedulePanes();
-      });
+      const next = position === "bottom" ? "bottom" : "top";
+      if (root.getAttribute("zia-urlbar-position") !== next) {
+        root.setAttribute("zia-urlbar-position", next);
+      }
+      if (fromPrefChange || next === "bottom") {
+        requestAnimationFrame(() => {
+          if (fromPrefChange || urlbarAtBottom()) {
+            rememberClosedText();
+          }
+          schedulePanes();
+        });
+      }
     };
-    apply();
-    watchPrefs(URLBAR_POSITION_PREF, apply);
+    apply(false);
+    watchPrefs(URLBAR_POSITION_PREF, () => apply(true));
   }
 
   // Options in Sine's settings that are on by default (the rest are set

@@ -2,9 +2,21 @@
     const defaults = Services.prefs.getDefaultBranch("");
     const set = (name, value) => {
       try {
+        if (defaults.getPrefType(name) === Services.prefs.PREF_BOOL && defaults.getBoolPref(name) === value) {
+          return;
+        }
         defaults.setBoolPref(name, value);
       } catch (err) {
         console.error(`[Zia] Could not set default for ${name}:`, err);
+      }
+    };
+    const clearIfSet = (name) => {
+      try {
+        if (Services.prefs.prefHasUserValue(name)) {
+          Services.prefs.clearUserPref(name);
+        }
+      } catch (err) {
+        noteError(`zen defaults: ${name}`, err);
       }
     };
     // The icon names cached for the Phosphor icons (before 2.42.0) aren't
@@ -13,11 +25,7 @@
     set("zen.widget.mac.mono-window-controls", false);
     set("zen.urlbar.replace-newtab", !Services.prefs.getBoolPref("zia.newtab.real-tab", true));
     // (Zia's "Real new tabs" decides, over a value of Zen's own saved for it, #618)
-    try {
-      Services.prefs.clearUserPref("zen.urlbar.replace-newtab");
-    } catch (err) {
-      noteError("zen defaults: replace-newtab", err);
-    }
+    clearIfSet("zen.urlbar.replace-newtab");
     set("zen.splitView.enable-tab-drop", !Services.prefs.getBoolPref("zia.split.drop-cards", true));
     // (not with "Full address" on, which shows the address as it is, #519; a choice of your own
     // in about:config stays)
@@ -29,12 +37,14 @@
     set("browser.urlbar.unitConversion.enabled", true);
     set("browser.urlbar.untrimOnUserInteraction.featureGate", false);
     try {
-      Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
+      if (Services.prefs.getBoolPref("browser.urlbar.untrimOnUserInteraction", true) !== false) {
+        Services.prefs.setBoolPref("browser.urlbar.untrimOnUserInteraction", false);
+      }
       // (trimHttps was written as your own choice at every start, which outranked the default
       // above, "Full address" included, and any choice of yours: put back once, it's left to
       // the default from then on, #519)
       if (!Services.prefs.getBoolPref("zia.trim-https-reset", false)) {
-        Services.prefs.clearUserPref("browser.urlbar.trimHttps");
+        clearIfSet("browser.urlbar.trimHttps");
         Services.prefs.setBoolPref("zia.trim-https-reset", true);
       }
     } catch (err) {
@@ -123,7 +133,9 @@
     // Firefox only shows with its improved controls.
     set("media.videocontrols.picture-in-picture.improved-video-controls.enabled", true);
     try {
-      defaults.setStringPref("zia.urlbar.position", "top");
+      if (defaults.getPrefType("zia.urlbar.position") !== Services.prefs.PREF_STRING || defaults.getStringPref("zia.urlbar.position") !== "top") {
+        defaults.setStringPref("zia.urlbar.position", "top");
+      }
     } catch (err) {
       noteError("zen defaults: set (2)", err);
     }

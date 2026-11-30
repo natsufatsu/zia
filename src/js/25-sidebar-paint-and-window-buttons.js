@@ -1,11 +1,38 @@
-  function resolveColor(text) {
+  function splitLightDark(text) {
+    const body = text.trim().match(/^light-dark\(([\s\S]*)\)$/i)?.[1];
+    if (!body) {
+      return null;
+    }
+    let depth = 0;
+    for (let i = 0; i < body.length; i++) {
+      const ch = body[i];
+      if (ch === "(") {
+        depth++;
+      } else if (ch === ")") {
+        depth--;
+      } else if (ch === "," && depth === 0) {
+        return [body.slice(0, i).trim(), body.slice(i + 1).trim()];
+      }
+    }
+    return null;
+  }
+
+  function resolveColor(text, lightScheme) {
     if (!text) {
       return null;
+    }
+    const trimmed = text.trim();
+    const pair = splitLightDark(trimmed);
+    if (pair && !/light-dark|currentcolor/i.test(pair[lightScheme ? 0 : 1])) {
+      const chosen = InspectorUtils.colorToRGBA(pair[lightScheme ? 0 : 1]);
+      if (chosen) {
+        return [Math.round(chosen.r), Math.round(chosen.g), Math.round(chosen.b), Math.round(chosen.a * 255)];
+      }
     }
     // (a plain colour read as it is, without a style pass: a space's gradient has dozens of
     // stops, and restyling the probe for each took tens of milliseconds a reading; #594)
     // (light-dark() and currentcolor depend on the element, so those still go through it)
-    const plain = /light-dark|currentcolor/i.test(text) ? null : InspectorUtils.colorToRGBA(text.trim());
+    const plain = /light-dark|currentcolor/i.test(trimmed) ? null : InspectorUtils.colorToRGBA(trimmed);
     if (plain) {
       return [Math.round(plain.r), Math.round(plain.g), Math.round(plain.b), Math.round(plain.a * 255)];
     }
@@ -17,7 +44,7 @@
       root.appendChild(probe);
     }
     probe.style.color = "";
-    probe.style.color = text.trim();
+    probe.style.color = trimmed;
     if (!probe.style.color) {
       return null;
     }
@@ -26,16 +53,18 @@
 
   const COLOR_TOKEN = /(?:rgba?|hsla?|color-mix|light-dark|oklch|oklab|lab|lch|color)\((?:[^()]|\([^()]*\))*\)|#[0-9a-fA-F]{3,8}\b|\btransparent\b/g;
 
-  function paintColor(value) {
+  function paintColor(value, lightScheme) {
     if (!/gradient\(/.test(value)) {
-      return resolveColor(value);
+      return resolveColor(value, lightScheme);
     }
-    const stops = (value.match(COLOR_TOKEN) || []).map(resolveColor).filter(Boolean);
+    const stops = (value.match(COLOR_TOKEN) || []).map((token) => resolveColor(token, lightScheme)).filter(Boolean);
     if (!stops.length) {
       return null;
     }
     return [0, 1, 2, 3].map((i) => Math.round(stops.reduce((sum, c) => sum + c[i], 0) / stops.length));
   }
+
+  let lastMediaSolid = undefined;
 
   function syncSidebarPaint() {
     const compact = root.getAttribute("zen-compact-mode") === "true";
@@ -44,15 +73,27 @@
       return;
     }
     const name = compact ? "--zen-main-browser-background-toolbar" : "--zen-main-browser-background";
-    const paint = paintColor(getComputedStyle(layer).getPropertyValue(name));
     const rootStyle = getComputedStyle(root);
-    const tint = resolveColor(rootStyle.getPropertyValue("--zia-media-bg"));
-    const base = resolveColor(rootStyle.getPropertyValue("--zia-media-card-base"));
-    if (!paint || !tint || !base) {
+    const scheme = rootStyle.colorScheme || "";
+    const lightScheme =
+      scheme.includes("light") && !scheme.includes("dark")
+        ? true
+        : scheme.includes("dark") && !scheme.includes("light")
+          ? false
+          : window.matchMedia("(prefers-color-scheme: light)").matches;
+    const paint = paintColor(getComputedStyle(layer).getPropertyValue(name), lightScheme);
+    const tint = resolveColor(rootStyle.getPropertyValue("--zia-media-bg"), lightScheme);
+    const base = resolveColor(rootStyle.getPropertyValue("--zia-media-card-base"), lightScheme);
+    const next = !paint || !tint || !base ? "" : cssColor(colorOver(tint, colorOver(paint, base)));
+    if (next === lastMediaSolid) {
+      return;
+    }
+    lastMediaSolid = next;
+    if (!next) {
       root.style.removeProperty("--zia-media-solid");
       return;
     }
-    root.style.setProperty("--zia-media-solid", cssColor(colorOver(tint, colorOver(paint, base))));
+    root.style.setProperty("--zia-media-solid", next);
   }
 
   // Light spaces (23-light-spaces.css): a space whose colour is light, which

@@ -486,6 +486,19 @@
 
   let clickedUrlbarAt = 0;
 
+  function setUrlbarBottomMetric(urlbar, name, value) {
+    if (root.style.getPropertyValue(name)) {
+      root.style.removeProperty(name);
+    }
+    if (value) {
+      if (urlbar.style.getPropertyValue(name) !== value) {
+        urlbar.style.setProperty(name, value);
+      }
+    } else if (urlbar.style.getPropertyValue(name)) {
+      urlbar.style.removeProperty(name);
+    }
+  }
+
   function rememberClosedText() {
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
     if (!urlbar || urlbar.hasAttribute("breakout-extend") || root.getAttribute("zia-split") === "true") {
@@ -493,11 +506,17 @@
     }
     // At the bottom, the opened pop-up is pinned by its bottom edge to where
     // the closed bar sits, so it grows upwards instead of off the screen.
-    const bar = urlbar.getBoundingClientRect();
-    if (bar.width) {
-      root.style.setProperty("--zia-url-left", `${Math.round(bar.left)}px`);
-      root.style.setProperty("--zia-url-width", `${Math.round(bar.width)}px`);
-      root.style.setProperty("--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
+    if (urlbarAtBottom()) {
+      const bar = urlbar.getBoundingClientRect();
+      if (bar.width) {
+        setUrlbarBottomMetric(urlbar, "--zia-url-left", `${Math.round(bar.left)}px`);
+        setUrlbarBottomMetric(urlbar, "--zia-url-width", `${Math.round(bar.width)}px`);
+        setUrlbarBottomMetric(urlbar, "--zia-url-bottom", `${Math.round(window.innerHeight - bar.bottom)}px`);
+      }
+    } else {
+      setUrlbarBottomMetric(urlbar, "--zia-url-left", null);
+      setUrlbarBottomMetric(urlbar, "--zia-url-width", null);
+      setUrlbarBottomMetric(urlbar, "--zia-url-bottom", null);
     }
     const title = document.getElementById("zia-url-title");
     const input = urlbar.querySelector(".urlbar-input");

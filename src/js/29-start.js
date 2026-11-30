@@ -7,16 +7,47 @@
     }
   }
 
-  // Give Sine's other scripts and the first browser paint a turn before
-  // optional panels, icon menus and decoration initialize. Each idle slice
-  // is short, including when the browser stays busy restoring a session.
+  // Give Sine's other scripts, session restore, and the first browser paint
+  // a turn before optional panels, icon menus and decoration initialize. Each
+  // idle slice is short so the UI stays responsive with thousands of tabs.
   const startupTasks = [];
   let startupIdle = 0;
   let startupTimer = 0;
+  let startupWaitTimer = 0;
   let startupStopped = false;
+  let sessionReady = false;
+
+  const sessionWaiters = [];
+  const whenSessionReady = (fn) => {
+    if (sessionReady) {
+      fn();
+    } else if (!startupStopped) {
+      sessionWaiters.push(fn);
+    }
+  };
+
+  const markSessionReady = () => {
+    if (sessionReady || startupStopped) {
+      return;
+    }
+    sessionReady = true;
+    clearTimeout(startupWaitTimer);
+    startupWaitTimer = 0;
+    while (sessionWaiters.length && !startupStopped) {
+      sessionWaiters.shift()();
+    }
+    scheduleStartupTasks();
+  };
+
+  if (window.SessionStore?.promiseAllWindowsRestored) {
+    startupWaitTimer = setTimeout(markSessionReady, 8000);
+    window.SessionStore.promiseAllWindowsRestored.then(markSessionReady, markSessionReady);
+  } else {
+    sessionReady = true;
+  }
 
   function scheduleStartupTasks() {
-    if (startupStopped || startupIdle || !startupTasks.length) {
+    if (startupStopped || !sessionReady || startupIdle || !startupTasks.length) {
       return;
     }
     startupIdle = requestIdleCallback(
@@ -43,8 +74,10 @@
     () => {
       startupStopped = true;
       startupTasks.length = 0;
+      sessionWaiters.length = 0;
       cancelIdleCallback(startupIdle);
       clearTimeout(startupTimer);
+      clearTimeout(startupWaitTimer);
     },
     { once: true }
   );
@@ -371,7 +404,6 @@
     }
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
 
-    safely("applyZenDefaults", applyZenDefaults);
     safely("followZenGap", followZenGap);
     safely("tidyMenuSeparators", tidyMenuSeparators);
     afterStartup("setupIconPack", setupIconPack);
@@ -391,7 +423,7 @@
     afterStartup("addFolderBookmarkItem", addFolderBookmarkItem);
     afterStartup("addSettingsMenuItem", addSettingsMenuItem);
     safely("hideWwwInUrlbar", hideWwwInUrlbar);
-    safely("watchRightEdges", watchRightEdges);
+    afterStartup("watchRightEdges", watchRightEdges);
     ifOn("media-player", "watchMediaGlow", watchMediaGlow);
     ifOn("media-player", "cardForPositionlessMedia", cardForPositionlessMedia);
     safely("keepMediaCardsInPlace", keepMediaCardsInPlace);
@@ -400,7 +432,7 @@
     safely("watchSplitDrop", watchSplitDrop);
     safely("watchSplitPanes", watchSplitPanes);
     ifOn("find-bar", "watchFindBars", watchFindBars);
-    safely("watchSpaceColor", watchSpaceColor);
+    afterStartup("watchSpaceColor", watchSpaceColor);
     safely("animateEssentialsAdds", animateEssentialsAdds);
     ifOn("undo-close", "watchUndoClose", watchUndoClose);
     ifOn("tab-numbers", "watchTabNumbers", watchTabNumbers);
@@ -435,10 +467,10 @@
     afterStartup("watchOldIcons", watchOldIcons);
     safely("watchReopenedFolders", watchReopenedFolders);
     afterStartup("keepRoomForEssentials", keepRoomForEssentials);
-    safely("watchEssentialRows", watchEssentialRows);
+    afterStartup("watchEssentialRows", watchEssentialRows);
     safely("watchSplitEssentials", watchSplitEssentials);
     safely("watchLightSpace", watchLightSpace);
-    safely("watchSidebarPaint", watchSidebarPaint);
+    afterStartup("watchSidebarPaint", watchSidebarPaint);
     safely("watchWindowButtonsSide", watchWindowButtonsSide);
     afterStartup("addTabHoverCards", addTabHoverCards);
 
@@ -545,9 +577,18 @@
       },
       true
     );
-    gBrowser.tabContainer.addEventListener("TabSelect", () => requestAnimationFrame(rememberClosedText));
-    window.addEventListener("resize", () => requestAnimationFrame(rememberClosedText));
-    setTimeout(rememberClosedText, 800);
+    const rememberBottomBarSoon = () => {
+      if (sessionReady && urlbarAtBottom()) {
+        requestAnimationFrame(rememberClosedText);
+      }
+    };
+    gBrowser.tabContainer.addEventListener("TabSelect", rememberBottomBarSoon);
+    window.addEventListener("resize", rememberBottomBarSoon);
+    afterStartup("rememberClosedText", () => {
+      if (urlbarAtBottom()) {
+        rememberClosedText();
+      }
+    });
     new MutationObserver(alignOpenedUrlbarSoon).observe(urlbar, {
       attributes: true,
       attributeFilter: ["breakout-extend"],
@@ -560,7 +601,7 @@
     safely("suckInEssentialGlances", suckInEssentialGlances);
     safely("animateNavButtons", animateNavButtons);
     safely("springReloadHover", springReloadHover);
-    safely("watchEdgeGlow", watchEdgeGlow);
+    afterStartup("watchEdgeGlow", watchEdgeGlow);
     afterStartup("watchExtensionIcons", watchExtensionIcons);
     safely("keepSidebarUnscrolledSideways", keepSidebarUnscrolledSideways);
     safely("watchColorDrift", watchColorDrift);
@@ -580,19 +621,25 @@
     afterStartup("fixSettingsConditions", fixSettingsConditions);
     afterStartup("watchInstallCount", watchInstallCount);
 
-    updateColor();
+    afterStartup("updateColor", updateColor);
     updateTitle();
   }
 
   const queueStart = () => {
-    if (!startupStopped) {
-      startupTimer = setTimeout(() => {
-        startupTimer = 0;
-        if (!startupStopped) {
-          safely("start", start);
-        }
-      }, 0);
+    if (startupStopped || isLittleZenWindow()) {
+      return;
     }
+    safely("applyZenDefaults", applyZenDefaults);
+    whenSessionReady(() => {
+      if (!startupStopped) {
+        startupTimer = setTimeout(() => {
+          startupTimer = 0;
+          if (!startupStopped) {
+            safely("start", start);
+          }
+        }, 0);
+      }
+    });
   };
 
   if (window.gBrowserInit?.delayedStartupFinished) {

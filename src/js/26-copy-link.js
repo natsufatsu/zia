@@ -173,18 +173,27 @@
       }
     });
     siteData.before(button);
+    let iconSynced = false;
+    const syncIconOpacity = () => {
+      if (iconSynced) {
+        return;
+      }
+      iconSynced = true;
+      const siteIcon = siteData.querySelector("image");
+      if (siteIcon) {
+        const style = getComputedStyle(siteIcon);
+        icon.style.fillOpacity = style.fillOpacity;
+        icon.style.opacity = style.opacity;
+      }
+    };
     const update = () => {
       const uri = gBrowser.selectedBrowser?.currentURI;
-      button.hidden = !uri || !/^https?$/.test(uri.scheme);
+      const show = !!uri && /^https?$/.test(uri.scheme);
+      button.hidden = !show;
+      if (show && !iconSynced) {
+        requestAnimationFrame(syncIconOpacity);
+      }
     };
-    // As faint as the site settings icon beside it (a fixed see-through
-    // level); its colour follows the toolbar in CSS.
-    const siteIcon = siteData.querySelector("image");
-    if (siteIcon) {
-      const style = getComputedStyle(siteIcon);
-      icon.style.fillOpacity = style.fillOpacity;
-      icon.style.opacity = style.opacity;
-    }
     gBrowser.tabContainer.addEventListener("TabSelect", update);
     gBrowser.addProgressListener({
       onLocationChange: (progress) => {
