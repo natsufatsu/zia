@@ -128,6 +128,9 @@
   }
 
   function railLibrarySections(library) {
+    if (!library.hasAttribute("open")) {
+      return;
+    }
     const column = library.querySelector("#zen-library-sidebar-tabs");
     if (!column) {
       return;
@@ -260,13 +263,16 @@
     // the Library is only made the first time it's opened
     let watched = null;
     const sectionWatcher = new MutationObserver((records) => {
+      if (!watched.hasAttribute("open")) {
+        return;
+      }
       addButtons(watched);
       safely("library: space inks", () => inkLibrarySpaces(watched));
       safely("library: group icons", () => iconLibraryGroups(watched));
       if (!records.every((record) => record.target.classList?.contains("zia-library-rail"))) {
         safely("library: rail", () => railLibrarySections(watched));
       }
-      if (records.some((record) => record.target === watched && record.attributeName === "open") && watched.hasAttribute("open")) {
+      if (records.some((record) => record.target === watched && record.attributeName === "open")) {
         safely("library: rows", matchLibraryRowsToTabs);
         safely("library: page overlap", () => fitLibraryToPage(watched));
       }
@@ -288,9 +294,8 @@
     }
     watchLibrary();
     window.addEventListener("resize", () => watched && safely("library: page overlap", () => fitLibraryToPage(watched)));
-    // (and before the downloads fan out above the Library button)
+    // Measure tab spacing only when hovering the Library button or opening the Library.
     document.getElementById("zen-library-button")?.addEventListener("mouseenter", () => safely("library: rows", matchLibraryRowsToTabs));
-    safely("library: rows", matchLibraryRowsToTabs);
     watchPrefs(LIBRARY_ZEN_LOOK_PREF, () => {
       if (watched) {
         addButtons(watched);

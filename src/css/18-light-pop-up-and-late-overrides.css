@@ -272,9 +272,11 @@
      while the pop-up is open: drawn that way, an HDR video loses its HDR,
      washed out (#561). Not while the page shows a video, as the compact
      sidebar (16-compact-mode) */
-  :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 

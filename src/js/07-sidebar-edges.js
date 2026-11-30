@@ -1,6 +1,9 @@
   let edgeFrame = null;
   let edgeRetryTimer = null;
   let edgeRetries = 0;
+  // the tab everything is measured against, kept between passes so a long
+  // strip isn't walked from the top every time
+  let edgeTab = null;
   const EDGE_MAX_FIX = 24;
   const EDGE_RETRY_MS = 100;
   const EDGE_MAX_RETRIES = 30;
@@ -39,10 +42,35 @@
 
   const halfPx = (value) => `${Math.round(value * 2) / 2}px`;
 
+  // The tab the edges are measured against, kept from the pass before: on a
+  // long strip, walking it from the top and reading each candidate's box is
+  // the expensive part of a pass, and the tab that qualifies rarely changes.
+  function edgeMeasureTab(space) {
+    const usable = (tab) =>
+      tab?.isConnected && !tab.closest(FOLDER_SELECTOR);
+    if (usable(edgeTab) && visibleRect(edgeTab.querySelector(".tab-background"))) {
+      return edgeTab;
+    }
+    edgeTab = null;
+    for (const tab of space.querySelectorAll(".tabbrowser-tab:not([zen-essential])")) {
+      if (usable(tab) && visibleRect(tab.querySelector(".tab-background"))) {
+        edgeTab = tab;
+        break;
+      }
+    }
+    return edgeTab;
+  }
+
   function alignRightEdges() {
     edgeFrame = null;
     const sidebar = document.getElementById("navigator-toolbox");
     if (!sidebar || document.documentElement.getAttribute("zen-sidebar-expanded") !== "true") {
+      return;
+    }
+    // the slide is already relaying out every tab row; a pass of ours in the
+    // middle of it only adds another full-strip layout per frame
+    if (compactSliding()) {
+      retryEdgeAlignSoon();
       return;
     }
 
@@ -75,9 +103,7 @@
     }
     const currentFix = (name) => parseFloat(root.style.getPropertyValue(name)) || 0;
     let suspicious = false;
-    const tab = [...space.querySelectorAll(".tabbrowser-tab:not([zen-essential])")].find(
-      (t) => !t.closest(FOLDER_SELECTOR) && visibleRect(t.querySelector(".tab-background"))
-    );
+    const tab = edgeMeasureTab(space);
     // (a tab still opening is measured once it's in place: measured as it
     // came in, the tabs kept a wrong right edge until the sidebar was
     // resized)
@@ -95,7 +121,13 @@
       }
     }
 
-    const folder = [...space.querySelectorAll(FOLDER_SELECTOR)].find((f) => !f.parentElement?.closest(FOLDER_SELECTOR) && visibleRect(f));
+    let folder = null;
+    for (const f of space.querySelectorAll(FOLDER_SELECTOR)) {
+      if (!f.parentElement?.closest(FOLDER_SELECTOR) && visibleRect(f)) {
+        folder = f;
+        break;
+      }
+    }
     if (folder) {
       const rect = visibleRect(folder);
       const rightFix = rect.right - essentialsRight;
@@ -121,21 +153,26 @@
 
   function alignFolderBottoms(space) {
     let ok = true;
+    const updates = [];
     for (const folder of space.querySelectorAll(FOLDER_SELECTOR)) {
       const rect = visibleRect(folder);
       const open = folder.hasAttribute("collapsed") === false;
       const container = folder.querySelector(":scope > .tab-group-container");
       let last = null;
       if (rect && open && container) {
-        const items = [...container.children].filter(
-          (el) => (isFolder(el) || el.classList.contains("tabbrowser-tab")) && visibleRect(el)
-        );
-        last = items[items.length - 1];
+        // Walk backwards so large folders inspect only their last visible row.
+        for (let i = container.children.length - 1; i >= 0; i--) {
+          const el = container.children[i];
+          if ((isFolder(el) || el.classList.contains("tabbrowser-tab")) && visibleRect(el)) {
+            last = el;
+            break;
+          }
+        }
       }
       const current = parseFloat(folder.style.getPropertyValue("--zia-folder-bottom-extra")) || 0;
       if (!isFolder(last)) {
         if (current) {
-          folder.style.removeProperty("--zia-folder-bottom-extra");
+          updates.push([folder, null]);
         }
         continue;
       }
@@ -151,7 +188,14 @@
         continue;
       }
       if (extra !== current) {
-        folder.style.setProperty("--zia-folder-bottom-extra", `${extra}px`);
+        updates.push([folder, `${extra}px`]);
+      }
+    }
+    for (const [folder, value] of updates) {
+      if (value === null) {
+        folder.style.removeProperty("--zia-folder-bottom-extra");
+      } else {
+        folder.style.setProperty("--zia-folder-bottom-extra", value);
       }
     }
     return ok;
@@ -228,8 +272,21 @@
       }
     };
     let frame = null;
-    new MutationObserver(() => {
-      if (!frame) {
+    new MutationObserver((records) => {
+      let relevant = false;
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE &&
+              (node.localName === "zen-workspace" || node.localName === "arrowscrollbox" || node.id === "tabbrowser-arrowscrollbox" || node.querySelector?.("zen-workspace, arrowscrollbox"))) {
+            relevant = true;
+            break;
+          }
+        }
+        if (relevant) {
+          break;
+        }
+      }
+      if (relevant && !frame) {
         frame = requestAnimationFrame(() => {
           frame = null;
           apply();

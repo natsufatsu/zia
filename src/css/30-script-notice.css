@@ -8,7 +8,9 @@
    until Zen restarts after an update (Sine loads the new stylesheet at once), never marked
    the window that way: zia-urlbar-position (18-options), set as any Zia since 2.80 starts,
    says it's running. */
-:root#main-window:not([zia-js], [zia-urlbar-position]) #browser {
+:root#main-window:not([zia-js], [zia-urlbar-position]) #a11y-announcement {
+  display: block;
+
   &::before,
   &::after {
     position: fixed;

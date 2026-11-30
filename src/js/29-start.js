@@ -1,10 +1,53 @@
   function safely(name, fn) {
     try {
-      fn();
+      const result = fn();
+      result?.catch?.((err) => console.error(`[Zia] ${name} failed:`, err));
     } catch (err) {
       console.error(`[Zia] ${name} failed:`, err);
     }
   }
+
+  // Give Sine's other scripts and the first browser paint a turn before
+  // optional panels, icon menus and decoration initialize. Each idle slice
+  // is short, including when the browser stays busy restoring a session.
+  const startupTasks = [];
+  let startupIdle = 0;
+  let startupTimer = 0;
+  let startupStopped = false;
+
+  function scheduleStartupTasks() {
+    if (startupStopped || startupIdle || !startupTasks.length) {
+      return;
+    }
+    startupIdle = requestIdleCallback(
+      (deadline) => {
+        startupIdle = 0;
+        const started = performance.now();
+        do {
+          const [name, fn] = startupTasks.shift();
+          safely(name, fn);
+        } while (startupTasks.length && !startupStopped && performance.now() - started < 4 && deadline.timeRemaining() > 1);
+        scheduleStartupTasks();
+      },
+      { timeout: 250 }
+    );
+  }
+
+  function afterStartup(name, fn) {
+    startupTasks.push([name, fn]);
+    scheduleStartupTasks();
+  }
+
+  window.addEventListener(
+    "unload",
+    () => {
+      startupStopped = true;
+      startupTasks.length = 0;
+      cancelIdleCallback(startupIdle);
+      clearTimeout(startupTimer);
+    },
+    { once: true }
+  );
 
   let zenHaptic = null;
 
@@ -101,9 +144,17 @@
       if (!tab?.isConnected) {
         return;
       }
-      tab.toggleAttribute("zia-no-unload", tab.pinned && !tab.hasAttribute("zen-essential") && !canUnload(tab));
+      if (!tab.pinned || tab.hasAttribute("zen-essential")) {
+        tab.removeAttribute("zia-no-unload");
+        return;
+      }
+      tab.toggleAttribute("zia-no-unload", !canUnload(tab));
     };
-    const markAll = () => gBrowser.tabs.forEach(mark);
+    const markAll = () => {
+      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[pinned]:not([zen-essential])")) {
+        mark(tab);
+      }
+    };
     for (const type of ["TabOpen", "TabPinned", "TabUnpinned", "TabSelect", "TabAttrModified"]) {
       gBrowser.tabContainer.addEventListener(type, (event) => mark(event.target));
     }
@@ -151,8 +202,57 @@
     }, { capture: true, passive: true });
   }
 
+  function firstVisibleSidebarRow(rootNode) {
+    for (let node = rootNode?.firstElementChild; node; node = node.nextElementSibling) {
+      if (node.localName === "tab") {
+        if (!node.hasAttribute("zen-essential") && !node.hasAttribute("zen-empty-tab") && !node.hasAttribute("hidden")) {
+          const box = node.getBoundingClientRect();
+          if (box.height > 4 && node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false) {
+            return node;
+          }
+        }
+        continue;
+      }
+      if (node.localName === "zen-folder" || (node.localName === "tab-group" && !node.hasAttribute("split-view-group"))) {
+        if (!node.hasAttribute("hidden")) {
+          const label = node.querySelector(":scope > .tab-group-label-container");
+          if (label) {
+            const box = label.getBoundingClientRect();
+            if (box.height > 4 && label.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false) {
+              return label;
+            }
+          }
+          if (!node.hasAttribute("collapsed")) {
+            const inner = firstVisibleSidebarRow(node.querySelector(":scope > .tab-group-container"));
+            if (inner) {
+              return inner;
+            }
+          }
+        }
+        continue;
+      }
+      if (node.localName === "arrowscrollbox" || node.classList?.contains("zen-workspace-pinned-tabs-section") || node.classList?.contains("zen-workspace-normal-tabs-section") || node.classList?.contains("zen-workspace-tabs-section")) {
+        const inner = firstVisibleSidebarRow(node);
+        if (inner) {
+          return inner;
+        }
+      }
+    }
+    return null;
+  }
+
   function watchEdgeGlow() {
     let pending = 0;
+    let settled = 0;
+    let marked = null;
+    const mark = (next) => {
+      if (next === marked) {
+        return;
+      }
+      marked?.removeAttribute("zia-no-glow");
+      marked = next;
+      marked?.setAttribute("zia-no-glow", "true");
+    };
     // the row that goes without the glow, if any: the open tab (or its split) when nothing
     // sits above it. It stops at the first row that settles it, and only touches the mark
     // when it moves (it ran over every row, and took the mark off and on again, at every
@@ -171,14 +271,22 @@
         window.gZenWorkspaces?.activeWorkspaceStrip,
       ].filter(Boolean);
       if (sections.length) {
+        let first = null;
         for (const section of sections) {
-          for (const row of section.querySelectorAll(
-            ".tabbrowser-tab:not([zen-essential], [zen-empty-tab], [hidden]), .tab-group-label-container"
-          )) {
-            const box = row.getBoundingClientRect();
-            if (box.height > 4 && row.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false) {
-              return row === tab || (split && split.contains(row)) ? glowing : null;
+          first = firstVisibleSidebarRow(section);
+          if (!first) {
+            for (const row of section.querySelectorAll(
+              ".tabbrowser-tab:not([zen-essential], [zen-empty-tab], [hidden]), .tab-group-label-container"
+            )) {
+              const box = row.getBoundingClientRect();
+              if (box.height > 4 && row.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false) {
+                first = row;
+                break;
+              }
             }
+          }
+          if (first) {
+            return first === tab || (split && split.contains(first)) ? glowing : null;
           }
         }
         return null;
@@ -208,26 +316,22 @@
     };
     const update = () => {
       pending = 0;
-      const cut = unglowed();
-      for (const el of document.querySelectorAll("[zia-no-glow]")) {
-        if (el !== cut) {
-          el.removeAttribute("zia-no-glow");
-        }
+      if (!gBrowser?.selectedTab) {
+        return;
       }
-      if (cut && !cut.hasAttribute("zia-no-glow")) {
-        cut.setAttribute("zia-no-glow", "true");
-      }
+      mark(unglowed());
     };
-    // (at once and in the next frame, once however many tab events a frame brings: changing
-    // space hides and shows every tab of both, and each laid the list out again; #594)
-    let late = 0;
-    const soon = () => {
+    // (once per frame however many tab events fire: changing space hides and shows
+    // every tab of both, and each laid the list out again; #594)
+    const schedule = () => {
       if (!pending) {
-        update();
         pending = requestAnimationFrame(update);
       }
-      clearTimeout(late);
-      late = setTimeout(update, 250);
+    };
+    const soon = () => {
+      schedule();
+      clearTimeout(settled);
+      settled = setTimeout(schedule, 250);
     };
     for (const type of [
       "TabSelect", "TabOpen", "TabClose", "TabMove", "TabPinned", "TabUnpinned", "TabGrouped",
@@ -235,9 +339,29 @@
     ]) {
       gBrowser.tabContainer.addEventListener(type, soon);
     }
-    window.addEventListener("dragend", () => setTimeout(soon, 450), true);
-
-    setInterval(update, 1000);
+    window.addEventListener("dragend", soon, true);
+    window.addEventListener("resize", soon);
+    window.addEventListener("ZenWorkspacesUIUpdate", soon);
+    gBrowser.tabContainer.addEventListener("transitionend", schedule);
+    gBrowser.tabContainer.addEventListener("animationend", schedule);
+    const changes = new MutationObserver(soon);
+    changes.observe(gBrowser.tabContainer, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "collapsed", "split-view-group"],
+    });
+    Services.prefs.addObserver("zen.workspaces.active", soon);
+    window.addEventListener(
+      "unload",
+      () => {
+        cancelAnimationFrame(pending);
+        clearTimeout(settled);
+        changes.disconnect();
+        Services.prefs.removeObserver("zen.workspaces.active", soon);
+      },
+      { once: true }
+    );
     soon();
   }
 
@@ -250,7 +374,7 @@
     safely("applyZenDefaults", applyZenDefaults);
     safely("followZenGap", followZenGap);
     safely("tidyMenuSeparators", tidyMenuSeparators);
-    safely("setupIconPack", setupIconPack);
+    afterStartup("setupIconPack", setupIconPack);
     safely("watchOptions", watchOptions);
     safely("watchUrlbarPosition", watchUrlbarPosition);
     safely("watchPipWindows", watchPipWindows);
@@ -264,8 +388,8 @@
     safely("nameNewGroupsInPlace", nameNewGroupsInPlace);
     safely("hintNameFields", hintNameFields);
     safely("holdSidebarAfterNaming", holdSidebarAfterNaming);
-    safely("addFolderBookmarkItem", addFolderBookmarkItem);
-    safely("addSettingsMenuItem", addSettingsMenuItem);
+    afterStartup("addFolderBookmarkItem", addFolderBookmarkItem);
+    afterStartup("addSettingsMenuItem", addSettingsMenuItem);
     safely("hideWwwInUrlbar", hideWwwInUrlbar);
     safely("watchRightEdges", watchRightEdges);
     ifOn("media-player", "watchMediaGlow", watchMediaGlow);
@@ -280,14 +404,14 @@
     safely("animateEssentialsAdds", animateEssentialsAdds);
     ifOn("undo-close", "watchUndoClose", watchUndoClose);
     ifOn("tab-numbers", "watchTabNumbers", watchTabNumbers);
-    safely("watchWelcome", watchWelcome);
-    safely("watchGlanceThumbs", watchGlanceThumbs);
+    afterStartup("watchWelcome", watchWelcome);
+    afterStartup("watchGlanceThumbs", watchGlanceThumbs);
     safely("watchGlanceLinks", watchGlanceLinks);
     safely("watchGlanceGenie", watchGlanceGenie);
     safely("placeSidebarToggle", placeSidebarToggle);
-    safely("watchButtonTooltips", watchButtonTooltips);
-    safely("watchTipCards", watchTipCards);
-    safely("watchSidebarPanels", watchSidebarPanels);
+    afterStartup("watchButtonTooltips", watchButtonTooltips);
+    afterStartup("watchTipCards", watchTipCards);
+    afterStartup("watchSidebarPanels", watchSidebarPanels);
     safely("watchTypedAddress", watchTypedAddress);
     safely("setupAddressBarCommands", setupAddressBarCommands);
     safely("guardAddressBarProviders", guardAddressBarProviders);
@@ -300,23 +424,23 @@
     safely("watchTitleOnly", watchTitleOnly);
     safely("watchCenteredAddress", watchCenteredAddress);
     safely("watchCenteredBar", watchCenteredBar);
-    safely("watchScreenshotButtons", watchScreenshotButtons);
+    afterStartup("watchScreenshotButtons", watchScreenshotButtons);
     safely("watchUltra", watchUltra);
-    safely("addDownloadProgress", addDownloadProgress);
-    safely("flyFirstDownloadToButton", flyFirstDownloadToButton);
-    safely("flyDownloadRows", flyDownloadRows);
-    safely("watchDownloadDialog", watchDownloadDialog);
-    ifOn("icon-picker", "addIconPicker", addIconPicker);
+    afterStartup("addDownloadProgress", addDownloadProgress);
+    afterStartup("flyFirstDownloadToButton", flyFirstDownloadToButton);
+    afterStartup("flyDownloadRows", flyDownloadRows);
+    afterStartup("watchDownloadDialog", watchDownloadDialog);
+    afterStartup("addIconPicker", () => ifOn("icon-picker", "addIconPicker", addIconPicker));
     safely("watchCompactTopRow", watchCompactTopRow);
-    safely("watchOldIcons", watchOldIcons);
+    afterStartup("watchOldIcons", watchOldIcons);
     safely("watchReopenedFolders", watchReopenedFolders);
-    safely("keepRoomForEssentials", keepRoomForEssentials);
+    afterStartup("keepRoomForEssentials", keepRoomForEssentials);
     safely("watchEssentialRows", watchEssentialRows);
     safely("watchSplitEssentials", watchSplitEssentials);
     safely("watchLightSpace", watchLightSpace);
     safely("watchSidebarPaint", watchSidebarPaint);
     safely("watchWindowButtonsSide", watchWindowButtonsSide);
-    safely("addTabHoverCards", addTabHoverCards);
+    afterStartup("addTabHoverCards", addTabHoverCards);
 
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
       const browser = gBrowser.selectedBrowser;
@@ -431,42 +555,53 @@
     window.addEventListener("resize", alignOpenedUrlbarSoon);
 
     safely("keepWholeUrlSelected", () => keepWholeUrlSelected(urlbar));
-    safely("addCopyLinkButton", addCopyLinkButton);
+    afterStartup("addCopyLinkButton", addCopyLinkButton);
     safely("addToastCloseButtons", addToastCloseButtons);
     safely("suckInEssentialGlances", suckInEssentialGlances);
     safely("animateNavButtons", animateNavButtons);
     safely("springReloadHover", springReloadHover);
     safely("watchEdgeGlow", watchEdgeGlow);
-    safely("watchExtensionIcons", watchExtensionIcons);
+    afterStartup("watchExtensionIcons", watchExtensionIcons);
     safely("keepSidebarUnscrolledSideways", keepSidebarUnscrolledSideways);
     safely("watchColorDrift", watchColorDrift);
     safely("watchPopUpColor", watchPopUpColor);
-    safely("addToolbarColorMenuItems", addToolbarColorMenuItems);
+    afterStartup("addToolbarColorMenuItems", addToolbarColorMenuItems);
     safely("quietZenHaptics", quietZenHaptics);
     safely("watchHapticsMute", watchHapticsMute);
-    safely("watchUnloadable", watchUnloadable);
+    afterStartup("watchUnloadable", watchUnloadable);
     safely("watchPageFullscreen", watchPageFullscreen);
     safely("watchSwipeArrow", watchSwipeArrow);
     safely("revertTypedTextOnLeave", () => revertTypedTextOnLeave(urlbar));
     safely("neverShowScheme", neverShowScheme);
-    safely("dressLibrary", dressLibrary);
+    afterStartup("dressLibrary", dressLibrary);
     safely("clearLibraryBadgeSoon", clearLibraryBadgeSoon);
-    safely("loadTidyDownloads", loadTidyDownloads);
+    afterStartup("loadTidyDownloads", loadTidyDownloads);
     safely("watchLiquidGlass", watchLiquidGlass);
-    safely("fixSettingsConditions", fixSettingsConditions);
-    safely("watchInstallCount", watchInstallCount);
+    afterStartup("fixSettingsConditions", fixSettingsConditions);
+    afterStartup("watchInstallCount", watchInstallCount);
 
     updateColor();
     updateTitle();
   }
 
+  const queueStart = () => {
+    if (!startupStopped) {
+      startupTimer = setTimeout(() => {
+        startupTimer = 0;
+        if (!startupStopped) {
+          safely("start", start);
+        }
+      }, 0);
+    }
+  };
+
   if (window.gBrowserInit?.delayedStartupFinished) {
-    start();
+    queueStart();
   } else {
     const observer = (subject) => {
       if (subject === window) {
         Services.obs.removeObserver(observer, "browser-delayed-startup-finished");
-        start();
+        queueStart();
       }
     };
     Services.obs.addObserver(observer, "browser-delayed-startup-finished");

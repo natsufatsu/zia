@@ -3631,10 +3631,14 @@ zen-split-fake-tab {
   }
 
   /* the page behind a card blurs too (the compositing trick from Floaty UI), only while
-     one is up: drawn that way, an HDR video loses its HDR, washed out (#561) */
-  :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+     one is up: drawn that way, an HDR video loses its HDR, washed out (#561). macOS only:
+     elsewhere the page is drawn in the window Firefox composites, so the blur reaches
+     it already, and a promoted layer is only texture churn on each card in and out */
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(> :is(#zia-tab-card, #zia-folder-card, #zia-tip-card):not([hidden])) #tabbrowser-tabpanels .browserSidebarContainer {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -4767,9 +4771,11 @@ tab-group[split-view-group] .tab-group-container > .tabbrowser-tab::after {
    (the trick from Floaty UI, as for the address pop-up): only then, as an HDR video drawn
    that way loses its HDR (#561). Not while the page shows a video, as the compact
    sidebar (16-compact-mode) */
-:root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(findbar:not([hidden])) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  :root:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(findbar:not([hidden])) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 findbar {
@@ -6346,10 +6352,22 @@ findbar {
     /* On macOS a web page is a separate layer the blur can't see through to;
        drawn as a layer Firefox composites itself, it can. (From Floaty UI.) Only
        while the sidebar or toolbar is out over it (as Zen shows them): drawn that
-       way, an HDR video loses its HDR, washed out (#561) */
-    &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer {
-      will-change: transform !important;
-      backface-visibility: hidden !important;
+       way, an HDR video loses its HDR, washed out (#561). Elsewhere the page is
+       already drawn in the window Firefox composites, so promoting/tearing down a
+       layer per hover only causes stutter. */
+    @media (-moz-platform: macos) {
+      &:is([zen-renaming-tab="true"], :has(#navigator-toolbox:is([zen-has-hover], [zen-user-show], [zen-has-empty-tab], [flash-popup], [has-popup-menu], [movingtab], [zen-compact-mode-active], [animate="true"])), :has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu], [zen-compact-mode-active]))) #tabbrowser-tabpanels .browserSidebarContainer {
+        will-change: transform !important;
+        backface-visibility: hidden !important;
+      }
+    }
+  }
+
+  /* On Windows and Linux, drop the 28px blur shader while the compact sidebar
+     slides so animation frames don't stall. */
+  @media (-moz-platform: windows), (-moz-platform: linux) {
+    :root[zen-compact-mode="true"][zen-compact-animating] .zen-toolbar-background {
+      backdrop-filter: none !important;
     }
   }
 }
@@ -6772,9 +6790,11 @@ zen-folder .tab-reset-button {
      while the pop-up is open: drawn that way, an HDR video loses its HDR,
      washed out (#561). Not while the page shows a video, as the compact
      sidebar (16-compact-mode) */
-  :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+  @media (-moz-platform: macos) {
+    :root:not([zia-video]):has(#urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])) #tabbrowser-tabpanels .browserSidebarContainer {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -7599,9 +7619,11 @@ zen-folder .tab-reset-button {
    Zia's blurs (the compact sidebar, the hover cards, the address pop-up)
    stopped seeing through to the page. Drawn by Firefox itself, like the
    page is for them (the compositing trick from Floaty UI). */
-#sidebar-box:not([hidden]) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  #sidebar-box:not([hidden]) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 /* On the same side as the tab sidebar (both left, or both right), the two
@@ -7855,10 +7877,12 @@ zen-folder .tab-reset-button {
   }
 
   /* (the page under it as a layer Firefox composites itself, so the blur sees it, while
-     it's there: as the cards, 07-hover-cards, not over a video) */
-  :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+     it's there: as the cards, 07-hover-cards, not over a video; macOS only) */
+  @media (-moz-platform: macos) {
+    :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
@@ -9208,9 +9232,11 @@ zen-workspace-creation {
 /* (the page under them as a layer Firefox composites itself, so the blur sees it, while
    they're up: as the address pop-up's, 18-light-pop-up-and-late-overrides; not over a
    video, as the compact sidebar, 16-compact-mode) */
-:root:not(#zia-none):not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(screenshots-buttons):not(:has([hidden] screenshots-buttons)) {
-  will-change: transform !important;
-  backface-visibility: hidden !important;
+@media (-moz-platform: macos) {
+  :root:not(#zia-none):not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(screenshots-buttons):not(:has([hidden] screenshots-buttons)) {
+    will-change: transform !important;
+    backface-visibility: hidden !important;
+  }
 }
 
 :root[zia-light]:not(#zia-none) screenshots-buttons {
@@ -10274,7 +10300,9 @@ zen-workspace-creation {
    until Zen restarts after an update (Sine loads the new stylesheet at once), never marked
    the window that way: zia-urlbar-position (18-options), set as any Zia since 2.80 starts,
    says it's running. */
-:root#main-window:not([zia-js], [zia-urlbar-position]) #browser {
+:root#main-window:not([zia-js], [zia-urlbar-position]) #a11y-announcement {
+  display: block;
+
   &::before,
   &::after {
     position: fixed;

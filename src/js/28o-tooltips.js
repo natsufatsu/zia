@@ -57,7 +57,7 @@
     };
 
     const retipAll = () => {
-      for (const tab of gBrowser.tabs) {
+      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([pinned], [zen-glance-tab])")) {
         retip(tab);
       }
     };
@@ -65,14 +65,23 @@
     // Fluent rewrites a button's tip when its args change (a multiselect
     // growing, say), so the rewording is put back whenever the tip or the
     // marks it's set off change. (A tip is only set when it differs, so
-    // this settles.)
-    new MutationObserver(retipAll).observe(gBrowser.tabContainer, {
+    // this settles.) Update only the mutated tab rather than rescanning all tabs.
+    new MutationObserver((records) => {
+      const seen = new Set();
+      for (const record of records) {
+        const tab = record.target?.closest?.(".tabbrowser-tab");
+        if (tab && !seen.has(tab)) {
+          seen.add(tab);
+          retip(tab);
+        }
+      }
+    }).observe(gBrowser.tabContainer, {
       subtree: true,
       attributes: true,
       attributeFilter: ["zen-glance-tab", "pinned", "tooltiptext", "data-l10n-args"],
     });
     for (const type of ["TabOpen", "TabPinned", "TabUnpinned"]) {
-      gBrowser.tabContainer.addEventListener(type, retipAll);
+      gBrowser.tabContainer.addEventListener(type, (event) => retip(event.target));
     }
     retipAll();
   }
@@ -125,6 +134,9 @@
     stashUnder(document);
     new MutationObserver((records) => {
       for (const record of records) {
+        if (record.target?.closest?.("#tabbrowser-tabs")) {
+          continue;
+        }
         if (record.type === "attributes") {
           if (record.target?.matches?.(TIPPED) || record.target?.querySelector?.(TIPPED)) {
             stash(record.target);

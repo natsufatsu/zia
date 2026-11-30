@@ -45,6 +45,9 @@
     let watched = null;
     const resize = new ResizeObserver(() => fit());
     const watch = () => {
+      if (separate()) {
+        return;
+      }
       const box = essentials();
       if (box && box !== watched) {
         watched?.isConnected && resize.unobserve(watched);
@@ -53,7 +56,7 @@
       }
     };
     watch();
-    setInterval(watch, 5000);
+    window.addEventListener("ZenWorkspacesUIUpdate", watch);
     fit();
   }
 

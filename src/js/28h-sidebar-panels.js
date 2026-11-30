@@ -9,8 +9,11 @@
   // The tabs' own measurements, read off a tab in the sidebar, for the
   // panels' rows to match: text size and weight, row height, the gap
   // between rows, the corner radius and the padding before the icon
-  function tabMeasurements() {
-    const tabs = gBrowser.visibleTabs.filter((tab) => !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-glance-tab"));
+  function measurementTabs() {
+    return gBrowser.visibleTabs.filter((tab) => !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-glance-tab"));
+  }
+
+  function tabMeasurements(tabs = measurementTabs()) {
     // one whose icon is showing (not hovered, where the close button takes
     // its place, nor loading), else any to be seen
     const shownIcon = (t) => {
@@ -52,7 +55,7 @@
       "--zia-row-inset": `${Math.max(0, Math.min(16, inset))}px`,
       "--zia-row-hover-bg": getComputedStyle(root).getPropertyValue("--zia-tab-hover-bg").trim() || "rgba(255, 255, 255, 0.115)",
       "--zia-row-selected-bg": getComputedStyle(root).getPropertyValue("--zia-active-tab-bg").trim() || "rgba(0, 0, 0, 0.1)",
-      "--zia-row-indent": `${folderIndent(tab)}px`,
+      "--zia-row-indent": `${folderIndent(tab, tabs)}px`,
       "--zia-row-icon-gap": `${within(icon ? label.getBoundingClientRect().left - icon.getBoundingClientRect().right : NaN, 2, 16, 8)}px`,
     };
   }
@@ -68,8 +71,8 @@
   }
 
   // How far a tab in a folder steps in from one that isn't
-  function folderIndent(tab) {
-    const inFolder = gBrowser.visibleTabs.find((t) => t.closest("zen-folder, tab-group:not([split-view-group])") && t.getBoundingClientRect().height > 0);
+  function folderIndent(tab, tabs = measurementTabs()) {
+    const inFolder = tabs.find((t) => t.closest("zen-folder, tab-group:not([split-view-group])") && t.getBoundingClientRect().height > 0);
     const outer = tab.closest("zen-folder, tab-group") ? null : tab;
     if (inFolder && outer) {
       const step = inFolder.querySelector(".tab-background").getBoundingClientRect().left - outer.querySelector(".tab-background").getBoundingClientRect().left;
@@ -83,8 +86,8 @@
   // The tab sidebar's own sides: from the window's edge to its tabs, and
   // from its tabs to the page's card. The panel takes the same, mirrored
   // (less the splitter, which is the gap on its card side).
-  function sidebarSides() {
-    const tab = gBrowser.visibleTabs.find((t) => !t.hasAttribute("zen-essential") && !t.closest("zen-folder, tab-group") && t.getBoundingClientRect().height > 0);
+  function sidebarSides(tabs = measurementTabs()) {
+    const tab = tabs.find((t) => !t.hasAttribute("zen-essential") && !t.closest("zen-folder, tab-group") && t.getBoundingClientRect().height > 0);
     const background = tab?.querySelector(".tab-background")?.getBoundingClientRect();
     const card = document.getElementById("zen-appcontent-wrapper")?.getBoundingClientRect();
     const splitter = document.getElementById("sidebar-splitter")?.getBoundingClientRect().width || 0;
@@ -134,9 +137,12 @@
   }
 
   function matchTabs(doc) {
-    safely("sidebar panels: sides", sidebarSides);
+    // one walk of the strip, shared by every measurement below: with a long
+    // strip, each pass of its own reads thousands of rows
+    const tabs = measurementTabs();
+    safely("sidebar panels: sides", () => sidebarSides(tabs));
     safely("sidebar panels: close colour", matchCloseToDownloads);
-    const sizes = tabMeasurements();
+    const sizes = tabMeasurements(tabs);
     if (sizes) {
       for (const [name, value] of Object.entries(sizes)) {
         doc.documentElement.style.setProperty(name, value);
@@ -452,6 +458,7 @@
       }
     };
     let clamping = false;
+    let capSettled = false;
     // (only when the limit or the panel's own width has changed: Zen restyles the tab
     // sidebar on every frame as compact mode slides it, and reading its limit and
     // measuring the panel then laid the window out in every frame; #594)
@@ -460,7 +467,19 @@
       if (clamping) {
         return;
       }
-      const key = `${gNavToolbox?.style.maxWidth}|${box.getAttribute("width")}|${box.style.width}|${box.style.maxWidth}`;
+      // the panel is watched for style changes too, and Zen writes one on every
+      // frame of the compact slide: measuring then costs a full-strip layout
+      if (compactSliding()) {
+        if (!capSettled) {
+          capSettled = true;
+          whenCompactSettled(() => {
+            capSettled = false;
+            cap();
+          });
+        }
+        return;
+      }
+      const key = `${gNavToolbox?.style.maxWidth}|${box.getAttribute("width")}|${box.style.width}|${box.style.maxWidth}|${box.hidden}`;
       if (key === capped && force !== true) {
         return;
       }
@@ -473,13 +492,13 @@
       }
       box.style.setProperty("max-width", `${max}px`, "important");
       // dragged past it anyway: back to the limit, as the tab sidebar stops
-      if (box.getBoundingClientRect().width > max + 0.5) {
+      if (!box.hidden && box.getBoundingClientRect().width > max + 0.5) {
         clamping = true;
         box.style.width = `${max}px`;
         box.setAttribute("width", String(max));
         clamping = false;
       }
-      capped = `${gNavToolbox?.style.maxWidth}|${box.getAttribute("width")}|${box.style.width}|${box.style.maxWidth}`;
+      capped = `${gNavToolbox?.style.maxWidth}|${box.getAttribute("width")}|${box.style.width}|${box.style.maxWidth}|${box.hidden}`;
     };
     cap(true);
     new MutationObserver(cap).observe(box, { attributes: true, attributeFilter: ["width", "style"] });

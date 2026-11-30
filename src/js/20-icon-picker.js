@@ -53,7 +53,10 @@
   // first start with it) is drawn again.
   function redrawPackIcons() {
     const prefixes = [`${ICON_DIR}/`, "resource://zia-own-icons/"];
-    for (const image of document.querySelectorAll("image, img")) {
+    const selector = prefixes
+      .flatMap((p) => [`image[src^="${p}"]`, `img[src^="${p}"]`, `image[href^="${p}"]`, `img[href^="${p}"]`])
+      .join(", ");
+    for (const image of document.querySelectorAll(selector)) {
       for (const name of ["src", "href"]) {
         const url = image.getAttribute(name);
         if (prefixes.some((prefix) => url?.startsWith(prefix))) {

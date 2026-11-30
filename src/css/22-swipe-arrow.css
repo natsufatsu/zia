@@ -220,10 +220,12 @@
   }
 
   /* (the page under it as a layer Firefox composites itself, so the blur sees it, while
-     it's there: as the cards, 07-hover-cards, not over a video) */
-  :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
-    will-change: transform !important;
-    backface-visibility: hidden !important;
+     it's there: as the cards, 07-hover-cards, not over a video; macOS only) */
+  @media (-moz-platform: macos) {
+    :root[zia-swipe-arrow]:not([zia-video]) #tabbrowser-tabpanels .browserSidebarContainer:has(#zia-swipe) {
+      will-change: transform !important;
+      backface-visibility: hidden !important;
+    }
   }
 }
 
