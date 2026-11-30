@@ -917,10 +917,89 @@
       }).catch((err) => noteError("library: patch zen-library-spaces", err));
 
       // Downloads: throttle updates while hidden/closed, and replace full-res disk previews
-      // with lazily decoded 64x64 thumbnails so large image lists don't stutter.
+      // with lazily decoded 32x32 thumbnails so large image lists don't stutter.
       const dlThumbCache = new Map();
       const DL_THUMB_CAP = 300;
+      const DL_THUMB_CONCURRENCY = 2;
+      const DL_REFRESH_DELAY_MS = 1200;
+      const DL_REFRESH_BATCH = 5;
+      const DL_REFRESH_INTERVAL_MS = 220;
+      const DL_SHOWN_REFRESH_COOLDOWN_MS = 30000;
+      const DL_ANIM_HOLD_MS = 280;
+      const DL_VIRT_MIN = 36;
+      const DL_VIRT_OVERSCAN = 10;
+      const DL_VIRT_TRIGGER = 4;
       const dlPending = new Map();
+      const dlThumbQueue = [];
+      let dlThumbActive = 0;
+      let dlThumbCanvas = null;
+      let dlThumbCtx = null;
+
+      function getThumbCanvas() {
+        if (!dlThumbCanvas) {
+          if (typeof OffscreenCanvas === "function") {
+            dlThumbCanvas = new OffscreenCanvas(32, 32);
+          } else {
+            dlThumbCanvas = document.createElementNS(XHTML_NS, "canvas");
+            dlThumbCanvas.width = 32;
+            dlThumbCanvas.height = 32;
+          }
+          dlThumbCtx = dlThumbCanvas.getContext("2d");
+        }
+        return [dlThumbCanvas, dlThumbCtx];
+      }
+
+      async function encodeThumbBlob(bitmap) {
+        const [canvas, ctx] = getThumbCanvas();
+        const w = bitmap.width || 32;
+        const h = bitmap.height || 32;
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        ctx?.clearRect(0, 0, w, h);
+        ctx?.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        if (typeof canvas.convertToBlob === "function") {
+          return canvas.convertToBlob({ type: "image/png" });
+        }
+        return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      }
+
+      function pumpThumbQueue() {
+        while (dlThumbActive < DL_THUMB_CONCURRENCY && dlThumbQueue.length) {
+          const item = dlThumbQueue.shift();
+          dlThumbActive++;
+          (async () => {
+            try {
+              const res = await fetch(item.src);
+              const blob = await res.blob();
+              const bitmap = await createImageBitmap(blob, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "medium" });
+              const thumbBlob = await encodeThumbBlob(bitmap);
+              if (!thumbBlob) {
+                item.resolve(item.src);
+                return;
+              }
+              const objUrl = URL.createObjectURL(thumbBlob);
+              if (dlThumbCache.size >= DL_THUMB_CAP) {
+                const firstKey = dlThumbCache.keys().next().value;
+                const oldUrl = dlThumbCache.get(firstKey);
+                if (oldUrl?.startsWith("blob:")) {
+                  URL.revokeObjectURL(oldUrl);
+                }
+                dlThumbCache.delete(firstKey);
+              }
+              dlThumbCache.set(item.src, objUrl);
+              item.resolve(objUrl);
+            } catch {
+              dlThumbCache.set(item.src, item.src);
+              item.resolve(item.src);
+            } finally {
+              dlPending.delete(item.src);
+              dlThumbActive--;
+              pumpThumbQueue();
+            }
+          })();
+        }
+      }
 
       function resolveDownscaledThumb(src) {
         if (dlThumbCache.has(src)) {
@@ -929,39 +1008,79 @@
         if (dlPending.has(src)) {
           return dlPending.get(src);
         }
-        const job = (async () => {
-          try {
-            const res = await fetch(src);
-            const blob = await res.blob();
-            const bitmap = await createImageBitmap(blob, { resizeWidth: 64, resizeHeight: 64, resizeQuality: "medium" });
-            const canvas = document.createElementNS(XHTML_NS, "canvas");
-            canvas.width = bitmap.width;
-            canvas.height = bitmap.height;
-            canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-            bitmap.close();
-            const thumbBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-            if (!thumbBlob) {
-              return src;
-            }
-            const objUrl = URL.createObjectURL(thumbBlob);
-            if (dlThumbCache.size >= DL_THUMB_CAP) {
-              const firstKey = dlThumbCache.keys().next().value;
-              const oldUrl = dlThumbCache.get(firstKey);
-              if (oldUrl?.startsWith("blob:")) {
-                URL.revokeObjectURL(oldUrl);
-              }
-              dlThumbCache.delete(firstKey);
-            }
-            dlThumbCache.set(src, objUrl);
-            return objUrl;
-          } catch {
-            return src;
-          } finally {
-            dlPending.delete(src);
-          }
-        })();
+        const job = new Promise((resolve) => {
+          dlThumbQueue.push({ src, resolve });
+          pumpThumbQueue();
+        });
         dlPending.set(src, job);
         return job;
+      }
+
+      let dlSectionInUpdated = null;
+      let dlOrigRefresh = null;
+
+      function ensureDlRefreshPatched() {
+        if (dlOrigRefresh) {
+          return true;
+        }
+        try {
+          const { Download } = ChromeUtils.importESModule("resource://gre/modules/DownloadCore.sys.mjs");
+          const dlProto = Download?.prototype;
+          if (!dlProto || typeof dlProto.refresh !== "function") {
+            return false;
+          }
+          if (!dlProto.__ziaDlRefreshPatched) {
+            dlProto.__ziaDlRefreshPatched = true;
+            const orig = dlProto.refresh;
+            dlProto.refresh = function () {
+              const sec = dlSectionInUpdated;
+              if (sec && this.stopped) {
+                if (!sec.__ziaRefreshQueue) {
+                  sec.__ziaRefreshQueue = new Set();
+                }
+                sec.__ziaRefreshQueue.add(this);
+                return Promise.resolve();
+              }
+              return orig.call(this);
+            };
+            dlOrigRefresh = orig;
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      function scheduleDlIdleRefresh(sec, delayMs = DL_REFRESH_DELAY_MS) {
+        if (!sec || !sec.isConnected) {
+          return;
+        }
+        if (sec.__ziaRefreshTimer) {
+          clearTimeout(sec.__ziaRefreshTimer);
+        }
+        sec.__ziaRefreshTimer = setTimeout(() => {
+          sec.__ziaRefreshTimer = 0;
+          if (!sec.isConnected || (sec.library && (!sec.library.hasAttribute("open") || sec.hidden))) {
+            return;
+          }
+          const q = sec.__ziaRefreshQueue;
+          if (!q || !q.size || !dlOrigRefresh) {
+            return;
+          }
+          let count = 0;
+          for (const dl of q) {
+            q.delete(dl);
+            try {
+              dlOrigRefresh.call(dl);
+            } catch {}
+            if (++count >= DL_REFRESH_BATCH) {
+              break;
+            }
+          }
+          if (q.size) {
+            scheduleDlIdleRefresh(sec, DL_REFRESH_INTERVAL_MS);
+          }
+        }, delayMs);
       }
 
       customElements.whenDefined("zen-library-downloads-section").then((DownloadsCtor) => {
@@ -970,47 +1089,244 @@
           return;
         }
         proto.__ziaPatched = true;
+        ensureDlRefreshPatched();
 
-        const origSchedule = proto.scheduleUpdate;
-        proto.scheduleUpdate = function () {
-          if (this.library && (!this.library.hasAttribute("open") || this.hidden)) {
+        const origRequestUpdate = proto.requestUpdate;
+        proto.requestUpdate = function (name, oldValue, options) {
+          if (this.hasUpdated && this.library && (!this.library.hasAttribute("open") || this.hidden)) {
             this.__ziaDlDirty = true;
             return;
           }
-          return origSchedule.call(this);
+          return origRequestUpdate.call(this, name, oldValue, options);
         };
 
         const flushIfDirty = function () {
           if (this.__ziaDlDirty) {
             this.__ziaDlDirty = false;
-            this.requestUpdate();
+            origRequestUpdate.call(this);
           }
         };
 
+        const origOnChanged = proto.onDownloadChanged;
+        if (typeof origOnChanged === "function") {
+          proto.onDownloadChanged = function (download) {
+            if (this.library && (!this.library.hasAttribute("open") || this.hidden)) {
+              this.__ziaDlDirty = true;
+              return;
+            }
+            if (!this.__ziaActiveDls) {
+              this.__ziaActiveDls = new WeakSet();
+            }
+            if (download && !download.stopped) {
+              this.__ziaActiveDls.add(download);
+              const now = performance.now();
+              if (now - (this.__ziaLastActiveChange || 0) >= 100) {
+                this.__ziaLastActiveChange = now;
+                return origOnChanged.call(this, download);
+              }
+            } else if (download && this.__ziaActiveDls.delete(download)) {
+              return origOnChanged.call(this, download);
+            }
+            if (!this.__ziaPendingChanges) {
+              this.__ziaPendingChanges = new Set();
+            }
+            if (download) {
+              this.__ziaPendingChanges.add(download);
+            }
+            if (!this.__ziaChangeTimer) {
+              this.__ziaChangeTimer = setTimeout(() => {
+                this.__ziaChangeTimer = 0;
+                const pending = this.__ziaPendingChanges;
+                this.__ziaPendingChanges = null;
+                if (!this.isConnected) {
+                  return;
+                }
+                if (this.library && (!this.library.hasAttribute("open") || this.hidden)) {
+                  this.__ziaDlDirty = true;
+                  return;
+                }
+                this.__ziaLastActiveChange = performance.now();
+                if (pending && pending.size) {
+                  for (const dl of pending) {
+                    origOnChanged.call(this, dl);
+                  }
+                } else {
+                  origOnChanged.call(this);
+                }
+              }, 120);
+            }
+          };
+        }
+
         const origOpening = proto.onLibraryOpening;
         proto.onLibraryOpening = function () {
+          this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          if (this.__ziaRefreshTimer && this.__ziaRefreshQueue?.size) {
+            scheduleDlIdleRefresh(this, DL_REFRESH_DELAY_MS);
+          }
           flushIfDirty.call(this);
           origOpening?.call(this);
         };
 
-        const origShown = proto.onShown;
+        const searchProto = Object.getPrototypeOf(proto);
         proto.onShown = function () {
+          this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          if (searchProto && typeof searchProto.onShown === "function") {
+            searchProto.onShown.call(this);
+          }
           flushIfDirty.call(this);
-          origShown?.call(this);
+          const now = performance.now();
+          if (!this.__ziaLastShownAt) {
+            this.__ziaLastShownAt = now;
+          } else if (now - this.__ziaLastShownAt > DL_SHOWN_REFRESH_COOLDOWN_MS && this.__ziaRefreshQueue?.size) {
+            this.__ziaLastShownAt = now;
+            scheduleDlIdleRefresh(this, DL_REFRESH_DELAY_MS);
+          } else if (this.__ziaRefreshTimer && this.__ziaRefreshQueue?.size) {
+            scheduleDlIdleRefresh(this, DL_REFRESH_DELAY_MS);
+          }
         };
 
-        const applyThumb = (img, origSrc) => {
-          resolveDownscaledThumb(origSrc).then((url) => {
-            if (img.isConnected && img.dataset.ziaPreviewSrc === origSrc) {
-              img.src = url;
+        const origRenderItems = proto.renderItems;
+        if (typeof origRenderItems === "function") {
+          proto.renderItems = function () {
+            const tpl = origRenderItems.call(this);
+            const items = tpl?.values?.[0]?.values?.[0];
+            if (!Array.isArray(items)) {
+              this.__ziaDlTotal = 0;
+              this.__ziaDlWin = null;
+              return tpl;
             }
-          });
+            const total = items.length;
+            this.__ziaDlTotal = total;
+            if (total <= DL_VIRT_MIN) {
+              this.__ziaDlWin = null;
+              return tpl;
+            }
+            const pitch = this.__ziaDlRowPitch || 54;
+            const scroller = this.querySelector(".zen-library-search-results");
+            const scrollTop = scroller ? scroller.scrollTop : 0;
+            const viewH = (scroller && scroller.clientHeight) || 680;
+            const firstVis = Math.max(0, Math.floor(scrollTop / pitch));
+            const visCount = Math.max(12, Math.ceil(viewH / pitch));
+            let start = Math.max(0, firstVis - DL_VIRT_OVERSCAN);
+            const end = Math.min(total, firstVis + visCount + DL_VIRT_OVERSCAN);
+            if (end - start < DL_VIRT_MIN && start > 0) {
+              start = Math.max(0, end - DL_VIRT_MIN);
+            }
+            this.__ziaDlWin = {
+              start,
+              end,
+              total,
+              topPx: Math.round(start * pitch),
+              botPx: Math.round((total - end) * pitch),
+            };
+            tpl.values[0].values[0] = items.slice(start, end);
+            return tpl;
+          };
+        }
+
+        const origSetAttr = Element.prototype.setAttribute;
+        const patchedSetAttr = function (name, value) {
+          if (name === "src" && this.localName === "img" && typeof value === "string") {
+            this.decoding = "async";
+            if (value.startsWith("file://")) {
+              this.dataset.ziaPreviewSrc = value;
+              value = dlThumbCache.get(value) || EMPTY_THUMB_SVG;
+            }
+          }
+          return origSetAttr.call(this, name, value);
+        };
+
+        const origUpdate = proto.update;
+        proto.update = function (changedProperties) {
+          Element.prototype.setAttribute = patchedSetAttr;
+          try {
+            return origUpdate.call(this, changedProperties);
+          } finally {
+            Element.prototype.setAttribute = origSetAttr;
+          }
+        };
+
+        const applyThumb = (sec, img, origSrc) => {
+          const run = () => {
+            if (!img.isConnected || img.dataset.ziaPreviewSrc !== origSrc) {
+              return;
+            }
+            resolveDownscaledThumb(origSrc).then((url) => {
+              if (img.isConnected && img.dataset.ziaPreviewSrc === origSrc) {
+                img.decoding = "async";
+                img.src = url;
+              }
+            });
+          };
+          const delay = Math.max(0, (sec.__ziaAnimHoldUntil || 0) - performance.now());
+          if (delay > 16) {
+            setTimeout(run, delay);
+          } else {
+            run();
+          }
         };
 
         const origUpdated = proto.updated;
         proto.updated = function (changedProperties) {
-          origUpdated?.call(this, changedProperties);
+          if (!this.__ziaFirstAnimHeld) {
+            this.__ziaFirstAnimHeld = true;
+            this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          }
+          ensureDlRefreshPatched();
+          const prevSec = dlSectionInUpdated;
+          dlSectionInUpdated = this;
+          try {
+            origUpdated?.call(this, changedProperties);
+          } finally {
+            dlSectionInUpdated = prevSec;
+          }
+          if (this.__ziaRefreshQueue?.size) {
+            scheduleDlIdleRefresh(this);
+          }
           const scroller = this.querySelector(".zen-library-search-results");
+          const group = this.querySelector(".zen-library-group");
+          if (group) {
+            if (!this.__ziaDlRowPitch) {
+              const rows = group.querySelectorAll(".zen-library-row");
+              if (rows.length >= 2) {
+                const span = rows[rows.length - 1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top;
+                if (span > 0) {
+                  this.__ziaDlRowPitch = span / rows.length;
+                }
+              }
+            }
+            const win = this.__ziaDlWin;
+            group.style.paddingTop = win && win.topPx ? `${win.topPx}px` : "";
+            group.style.paddingBottom = win && win.botPx ? `${win.botPx}px` : "";
+          }
+          if (scroller && !this.__ziaDlVirtBound) {
+            this.__ziaDlVirtBound = true;
+            scroller.addEventListener(
+              "scroll",
+              () => {
+                const win = this.__ziaDlWin;
+                if (!win || this.__ziaDlTotal <= DL_VIRT_MIN || this.__ziaDlVirtRaf) {
+                  return;
+                }
+                const pitch = this.__ziaDlRowPitch || 54;
+                const firstVis = Math.max(0, Math.floor(scroller.scrollTop / pitch));
+                const visCount = Math.max(12, Math.ceil((scroller.clientHeight || 680) / pitch));
+                const needStart = Math.max(0, firstVis - DL_VIRT_TRIGGER);
+                const needEnd = Math.min(win.total, firstVis + visCount + DL_VIRT_TRIGGER);
+                if (needStart >= win.start && needEnd <= win.end) {
+                  return;
+                }
+                this.__ziaDlVirtRaf = requestAnimationFrame(() => {
+                  this.__ziaDlVirtRaf = 0;
+                  if (this.isConnected) {
+                    origRequestUpdate.call(this);
+                  }
+                });
+              },
+              { passive: true }
+            );
+          }
           if (scroller && !this.__ziaImgObserver) {
             this.__ziaImgObserver = new IntersectionObserver(
               (entries) => {
@@ -1022,29 +1338,31 @@
                   this.__ziaImgObserver.unobserve(img);
                   const origSrc = img.dataset.ziaPreviewSrc;
                   if (origSrc && img.isConnected) {
-                    applyThumb(img, origSrc);
+                    applyThumb(this, img, origSrc);
                   }
                 }
               },
-              { root: scroller, rootMargin: "240px" }
+              { root: scroller, rootMargin: "200px" }
             );
           }
-          let eager = 0;
           for (const img of this.querySelectorAll('.zen-library-row-icon[preview]')) {
-            const src = img.getAttribute("src") || "";
-            if (!src.startsWith("file://")) {
-              continue;
+            if (img.decoding !== "async") {
+              img.decoding = "async";
             }
-            if (dlThumbCache.has(src)) {
-              img.src = dlThumbCache.get(src);
-              continue;
-            }
-            img.dataset.ziaPreviewSrc = src;
-            img.src = EMPTY_THUMB_SVG;
-            if (eager < 20) {
-              eager++;
-              applyThumb(img, src);
-            } else {
+            const origSrc = img.dataset.ziaPreviewSrc;
+            const rawAttr = origSrc || img.getAttribute("src") || "";
+            if (rawAttr.startsWith("file://")) {
+              img.dataset.ziaPreviewSrc = rawAttr;
+              if (dlThumbCache.has(rawAttr)) {
+                const cached = dlThumbCache.get(rawAttr);
+                if (img.getAttribute("src") !== cached) {
+                  img.src = cached;
+                }
+                continue;
+              }
+              if (img.getAttribute("src") !== EMPTY_THUMB_SVG) {
+                img.src = EMPTY_THUMB_SVG;
+              }
               this.__ziaImgObserver?.observe(img);
             }
           }
@@ -1052,6 +1370,19 @@
 
         const origDisconnected = proto.disconnectedCallback;
         proto.disconnectedCallback = function () {
+          if (this.__ziaChangeTimer) {
+            clearTimeout(this.__ziaChangeTimer);
+            this.__ziaChangeTimer = 0;
+          }
+          if (this.__ziaRefreshTimer) {
+            clearTimeout(this.__ziaRefreshTimer);
+            this.__ziaRefreshTimer = 0;
+          }
+          if (this.__ziaDlVirtRaf) {
+            cancelAnimationFrame(this.__ziaDlVirtRaf);
+            this.__ziaDlVirtRaf = 0;
+          }
+          this.__ziaRefreshQueue?.clear();
           this.__ziaImgObserver?.disconnect();
           this.__ziaImgObserver = null;
           origDisconnected?.call(this);

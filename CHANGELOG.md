@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.35] — 2026-11-30
+
+### Fixed
+
+- Eliminated Zen Library Downloads lag spikes and scroll/switch freezes:
+  - Fixed hidden/closed update throttling on `zen-library-downloads-section` by wrapping `requestUpdate()` cleanly (instead of non-existent `scheduleUpdate`) and preserving scroll/cache across tab switches without `onShown()` wiping `#refreshed` on every visit.
+  - Coalesced `onDownloadChanged` refresh notifications (`120ms`) and deferred `Download.prototype.refresh` checks during `updated()` into small idle batches (`DL_REFRESH_BATCH = 5` after `1200ms` settle), eliminating hundreds of redundant Lit + Fluent `translateFragment` + `ZenLibraryWidget` re-renders.
+  - Virtualized large Downloads lists (`> 36` rows) in `renderItems()` with measured row-pitch spacer padding on `.zen-library-group`, keeping DOM count ~`36` rows regardless of list length and eliminating 500ms scroll stalls and `reopenDl`/`switchToDl` style flushes.
+  - Intercepted `file://` image `src` attributes synchronously inside `proto.update()` before Firefox starts full-res decoding, capped downscale decoding to `2` concurrent `32×32` `OffscreenCanvas` workers gated past open/switch animations, and set `decoding="async"` on row icons.
+
 ## [2.122.34] — 2026-11-30
 
 ### Fixed
