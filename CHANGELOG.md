@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.31] — 2026-11-30
+
+### Fixed
+
+- Zen Library **Spaces** & **Downloads** freezes and close-reopen stutters:
+  - Kept visited Library sections mounted across close and 30s idle cleanup.
+  - Virtualized large Space cards (`> 70` rows) on initial open, tab switch, close/reopen, and `IntersectionObserver` card visibility (`#watchCards`) across multiple workspaces instead of cloning thousands of tabs synchronously.
+  - Scoped Library row measurement variables to `<zen-library>` (instead of `:root`) and debounced post-slide overlap measurement to avoid full-window style/layout flushes when reopening onto Spaces.
+  - Throttled background Downloads refreshes and lazily downscaled full-resolution `file://` download preview thumbnails to cached `64×64` blobs.
+
 ## [2.122.26] — 2026-11-30
 
 ### Added

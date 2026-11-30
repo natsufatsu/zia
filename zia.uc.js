@@ -16382,17 +16382,32 @@
   const LIBRARY_ZEN_LOOK_PREF = "zia.library.zen-look";
   const libraryZenLook = () => Services.prefs.getBoolPref(LIBRARY_ZEN_LOOK_PREF, false);
 
+  function setStyleIfChanged(el, name, value) {
+    if (!el) {
+      return;
+    }
+    const next = value ?? "";
+    if (el.style.getPropertyValue(name) !== next) {
+      setStyle(el, name, value);
+    }
+  }
+
   // The Library's rows (and the downloads that fan out above its button)
   // take the tabs' own padding before the icon and gap after it, measured
   // off a tab as the Bookmarks and History panels' rows are
   // (28h-sidebar-panels.js)
-  function matchLibraryRowsToTabs() {
+  function matchLibraryRowsToTabs(library = document.querySelector("zen-library")) {
+    if (!library) {
+      return;
+    }
     const sizes = tabMeasurements();
     if (!sizes) {
       return;
     }
-    root.style.setProperty("--zia-lib-row-pad", sizes["--zia-row-pad"]);
-    root.style.setProperty("--zia-lib-icon-gap", sizes["--zia-row-icon-gap"]);
+    // Scope to <zen-library> rather than :root so opening the Library doesn't
+    // re-style every tab and node in the window.
+    setStyleIfChanged(library, "--zia-lib-row-pad", sizes["--zia-row-pad"]);
+    setStyleIfChanged(library, "--zia-lib-icon-gap", sizes["--zia-row-icon-gap"]);
   }
 
   // ---------- Media's tiles catch the light
@@ -16486,23 +16501,25 @@
   // of the gaps round it, not Zia's, so it fell short or over by a few pixels, more or less
   // with the sidebar pinned or hidden (#476, #512)
   function fitLibraryToPage(library) {
+    clearTimeout(library.__ziaOverlapTimer);
     const measure = () => {
+      library.__ziaOverlapTimer = 0;
       if (!library.hasAttribute("open")) {
         return;
       }
-      const page = document.getElementById("zen-appcontent-wrapper")?.getBoundingClientRect();
-      const box = library.getBoundingClientRect();
-      if (!page?.width || !box.width) {
+      const pageEl = document.getElementById("zen-appcontent-wrapper");
+      const getBounds = window.windowUtils?.getBoundsWithoutFlushing;
+      const page = getBounds ? getBounds.call(window.windowUtils, pageEl) : pageEl?.getBoundingClientRect();
+      const box = getBounds ? getBounds.call(window.windowUtils, library) : library.getBoundingClientRect();
+      if (!page?.width || !box?.width) {
         return;
       }
       const onRight = root.getAttribute("zen-right-side") === "true";
       const overlap = Math.max(0, Math.ceil(onRight ? page.right - box.left : box.right - page.left));
-      setStyle(library, "--zia-lib-page-overlap", overlap ? `${overlap}px` : null);
+      setStyleIfChanged(library, "--zia-lib-page-overlap", overlap ? `${overlap}px` : null);
     };
-    // (once Zen's opening slide has settled, the page with it)
-    for (const ms of [0, 350, 700]) {
-      setTimeout(measure, ms);
-    }
+    // Measure once after Zen's opening slide settles without flushing layout per frame.
+    library.__ziaOverlapTimer = setTimeout(measure, 480);
   }
 
   function railLibrarySections(library) {
@@ -16866,6 +16883,39 @@
       return true;
     }
 
+    function withCardObserverIntercepted(section, fn) {
+      const PrevIO = window.IntersectionObserver;
+      if (section.__ziaHasObserver || typeof PrevIO !== "function") {
+        return fn();
+      }
+      window.IntersectionObserver = class extends PrevIO {
+        constructor(callback, options) {
+          if (options?.root?.classList?.contains?.("zen-library-spaces")) {
+            section.__ziaHasObserver = true;
+            super((entries, obs) => {
+              const coming = [];
+              for (const entry of entries) {
+                if (entry.isIntersecting && entry.target?.dataset?.uuid) {
+                  coming.push(entry.target);
+                }
+              }
+              if (coming.length) {
+                prepareLargeSpaceCards(section, coming);
+              }
+              return callback(entries, obs);
+            }, options);
+            return;
+          }
+          super(callback, options);
+        }
+      };
+      try {
+        return fn();
+      } finally {
+        window.IntersectionObserver = PrevIO;
+      }
+    }
+
     function prepareLargeSpaceCards(section, cards) {
       for (const card of cards) {
         const uuid = card.dataset.uuid;
@@ -17002,6 +17052,7 @@
 
         const origDisconnected = proto.disconnectedCallback;
         proto.disconnectedCallback = function () {
+          this.__ziaHasObserver = false;
           if (this.__ziaBgWatcher) {
             for (const type of [...LIB_STRIP_EVENTS, "ZenWorkspaceDataChanged", "ZenWorkspacesUIUpdate"]) {
               window.removeEventListener(type, this.__ziaBgWatcher);
@@ -17038,9 +17089,23 @@
         const origOpening = proto.onLibraryOpening;
         proto.onLibraryOpening = function () {
           const activeId = window.gZenWorkspaces?.activeWorkspace;
-          const activeCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")].filter((c) => c.dataset.uuid === activeId);
+          const allCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
+          const activeCards = allCards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          origOpening?.call(this);
+          withCardObserverIntercepted(this, () => origOpening?.call(this));
+          requestAnimationFrame(() => {
+            for (const card of activeCards) {
+              if (card.__ziaScrollTop) {
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && !body.scrollTop) {
+                  body.scrollTop = card.__ziaScrollTop;
+                }
+                if (card.__ziaVirtualState) {
+                  renderVirtualWindow(this, card, true);
+                }
+              }
+            }
+          });
         };
 
         const origUpdated = proto.updated;
@@ -17049,7 +17114,7 @@
           const cards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
           const activeCards = cards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          origUpdated?.call(this, changedProperties);
+          withCardObserverIntercepted(this, () => origUpdated?.call(this, changedProperties));
           for (const card of activeCards) {
             if (card.__ziaScrollTop) {
               const body = card.querySelector(".zen-library-space-body");
@@ -17084,7 +17149,9 @@
                 if (body && !body.scrollTop) {
                   body.scrollTop = card.__ziaScrollTop;
                 }
-                card.__ziaVirt?.update(true);
+                if (card.__ziaVirtualState) {
+                  renderVirtualWindow(this, card, true);
+                }
               }
             }
           };
@@ -17333,7 +17400,7 @@
       }
       if (pendingOverlap) {
         pendingOverlap = false;
-        safely("library: rows", matchLibraryRowsToTabs);
+        safely("library: rows", () => matchLibraryRowsToTabs(watched));
         safely("library: page overlap", () => fitLibraryToPage(watched));
       }
     };
