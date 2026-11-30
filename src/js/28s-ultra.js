@@ -68,7 +68,7 @@
     };
 
     const syncAll = () => {
-      for (const tab of new Set([...gBrowser.tabs, ...orbs.keys()])) {
+      for (const tab of new Set([...gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[busy]"), ...orbs.keys()])) {
         sync(tab);
       }
     };

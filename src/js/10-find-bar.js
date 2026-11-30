@@ -96,7 +96,7 @@
     gBrowser.tabContainer.addEventListener("TabFindInitialized", (event) => {
       dressFindBar(gBrowser.getCachedFindBar?.(event.target));
     });
-    for (const tab of gBrowser.tabs) {
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:not([pending])")) {
       if (gBrowser.isFindBarInitialized?.(tab)) {
         dressFindBar(gBrowser.getCachedFindBar(tab));
       }

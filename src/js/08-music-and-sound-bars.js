@@ -362,7 +362,7 @@
 
   // every playing tab's bars redrawn (tabs whose colours haven't changed are left alone)
   function repaintSoundTabs() {
-    for (const tab of gBrowser.tabs) {
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])")) {
       paintTabSoundBars(tab);
     }
   }
@@ -1109,10 +1109,7 @@
     activate.__zia = true;
     manager.activateMediaControls = activate;
 
-    for (const tab of gBrowser.tabs) {
-      if (!tab.hasAttribute("soundplaying")) {
-        continue;
-      }
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[soundplaying]")) {
       try {
         manager.activateMediaControls(tab.linkedBrowser.browsingContext?.mediaController, tab.linkedBrowser);
       } catch (err) {

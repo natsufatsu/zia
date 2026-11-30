@@ -3380,7 +3380,7 @@
 
   // every playing tab's bars redrawn (tabs whose colours haven't changed are left alone)
   function repaintSoundTabs() {
-    for (const tab of gBrowser.tabs) {
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])")) {
       paintTabSoundBars(tab);
     }
   }
@@ -4127,10 +4127,7 @@
     activate.__zia = true;
     manager.activateMediaControls = activate;
 
-    for (const tab of gBrowser.tabs) {
-      if (!tab.hasAttribute("soundplaying")) {
-        continue;
-      }
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[soundplaying]")) {
       try {
         manager.activateMediaControls(tab.linkedBrowser.browsingContext?.mediaController, tab.linkedBrowser);
       } catch (err) {
@@ -4719,7 +4716,7 @@
     gBrowser.tabContainer.addEventListener("TabFindInitialized", (event) => {
       dressFindBar(gBrowser.getCachedFindBar?.(event.target));
     });
-    for (const tab of gBrowser.tabs) {
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:not([pending])")) {
       if (gBrowser.isFindBarInitialized?.(tab)) {
         dressFindBar(gBrowser.getCachedFindBar(tab));
       }
@@ -7977,12 +7974,13 @@
     setSessionValue(tab, SPLIT_DATA, data ? JSON.stringify(data) : "");
   }
 
-  const splitEssentials = () => gBrowser.tabs.filter((tab) => splitDataOf(tab));
+  const splitEssentials = () =>
+    [...gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zen-essential]")].filter((tab) => splitDataOf(tab));
 
   function pairOf(id) {
     const pair = {};
-    for (const tab of gBrowser.tabs) {
-      if (!tab.closing && tab.getAttribute(SPLIT_OF) === id) {
+    for (const tab of gBrowser.tabContainer.querySelectorAll(`.tabbrowser-tab[zia-split-of="${CSS.escape(id)}"]`)) {
+      if (!tab.closing) {
         pair[tab.getAttribute(SPLIT_SIDE) === "b" ? "b" : "a"] = tab;
       }
     }
@@ -8419,8 +8417,8 @@
     // and after any drag, or on switching tabs, anything missed is tidied.
     const sweepReleased = () => {
       clearDeadRows();
-      for (const tab of gBrowser.tabs) {
-        if (tab.ziaSplit?.id && !tab.closing && !tab.hasAttribute("zen-essential")) {
+      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zia-split-tile]:not([zen-essential])")) {
+        if (tab.ziaSplit?.id && !tab.closing) {
           splitBackToList(tab);
         }
       }
@@ -8479,7 +8477,7 @@
     const restore = () => {
       const on = splitEssentialsOn();
       const ids = new Set();
-      for (const tab of gBrowser.tabs) {
+      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([zen-essential], [zia-split-tile])")) {
         const data = splitDataOf(tab);
         if (data && on) {
           ids.add(data.id);
@@ -8488,7 +8486,10 @@
         }
         drawSplitTile(tab);
       }
-      for (const tab of gBrowser.tabs) {
+      const candidates = gBrowser.tabContainer.querySelectorAll(
+        ".tabbrowser-tab[zia-split-of], tab-group[split-view-group] > .tabbrowser-tab"
+      );
+      for (const tab of candidates) {
         const id = tab.getAttribute(SPLIT_OF) || sessionValue(tab, SPLIT_OF);
         if (!id) {
           continue;
@@ -18930,7 +18931,7 @@
     };
 
     const syncAll = () => {
-      for (const tab of new Set([...gBrowser.tabs, ...orbs.keys()])) {
+      for (const tab of new Set([...gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[busy]"), ...orbs.keys()])) {
         sync(tab);
       }
     };
