@@ -69,7 +69,7 @@
     align-content: center;
     display: grid !important;
 
-    grid-template-columns: var(--zia-media-ring-size) minmax(0, 1fr) auto auto auto auto auto;
+    grid-template-columns: var(--zia-media-ring-size) minmax(0, 1fr) auto;
     grid-template-rows: auto auto auto;
     column-gap: 0;
     row-gap: 0;
@@ -79,9 +79,23 @@
   .zen-media-main-vbox > vbox,
   .zen-media-info-container,
   .zen-media-buttons-hbox,
-  .zen-media-controls-hbox,
-  .zen-media-playback-buttons {
+  .zen-media-controls-hbox {
     display: contents !important;
+  }
+
+  .zen-media-playback-buttons {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: center;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    max-width: none !important;
+  }
+
+  .zen-media-card[media-sharing] .zen-media-playback-buttons {
+    display: none !important;
   }
 
   .zen-media-focus-button {
@@ -182,7 +196,7 @@
   }
 
   .zen-media-info-vbox {
-    grid-column: 2 / 7;
+    grid-column: 2;
     grid-row: 1;
     min-width: 0;
     padding-inline: 8px 4px;
@@ -308,15 +322,12 @@
     }
   }
 
-  /* the sound bars stay at the title's end; play/pause sits between previous and next, as in
-     Zen, so opening the card never moves it from under the pointer */
-  .zen-media-mute-button { grid-column: 7; grid-row: 1; }
-  .zen-media-previoustrack-button { grid-column: 3; grid-row: 3; }
-  .zen-media-playpause-button { grid-column: 4; grid-row: 3; }
-  .zen-media-nexttrack-button { grid-column: 5; grid-row: 3; }
+  /* the sound bars stay at the title's end; PiP sits in the left corner, close in the right corner,
+     and the playback transport controls sit centered between them */
+  .zen-media-mute-button { grid-column: 3; grid-row: 1; }
   /* Zen hides it unless the page has exactly one video; it picks the main video anyway */
-  .zen-media-pip-button { grid-column: 6; grid-row: 3; display: flex !important; }
-  .zen-media-close-button { grid-column: 7; grid-row: 3; }
+  .zen-media-pip-button { grid-column: 1 / -1; grid-row: 3; justify-self: start !important; display: flex !important; z-index: 1; }
+  .zen-media-close-button { grid-column: 1 / -1; grid-row: 3; justify-self: end !important; z-index: 1; }
 
   :is(.zen-media-playpause-button, .zen-media-previoustrack-button, .zen-media-nexttrack-button, .zen-media-pip-button, .zen-media-close-button) {
     max-height: 0 !important;
@@ -350,7 +361,7 @@
   }
 
   .media-device-buttons {
-    grid-column: 3 / -1;
+    grid-column: 3;
     grid-row: 1;
     justify-self: end;
   }
