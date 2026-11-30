@@ -174,13 +174,21 @@
       rail.hidden = true;
       return;
     }
-    const height = tab.offsetHeight;
+    const sectionId = tab.dataset?.section || "";
+    if (!instantly && rail.hasAttribute("placed") && rail.dataset.ziaSection === sectionId) {
+      return;
+    }
+    const ub = window.windowUtils?.getBoundsWithoutFlushing;
+    const tRect = ub ? ub.call(window.windowUtils, tab) : null;
+    const cRect = tRect && tRect.height > 0 ? ub.call(window.windowUtils, column) : null;
+    const height = (tRect && tRect.height > 0) ? tRect.height : tab.offsetHeight;
     if (!height) {
       return;
     }
-    const top = tab.offsetTop;
+    const top = (tRect && tRect.height > 0 && cRect) ? (tRect.top - cRect.top + column.scrollTop) : tab.offsetTop;
     const moved = rail.hasAttribute("placed") && rail.style.transform !== `translateY(${top}px)`;
     rail.hidden = false;
+    rail.dataset.ziaSection = sectionId;
     rail.toggleAttribute("instant", instantly);
     rail.style.height = `${height}px`;
     rail.style.transform = `translateY(${top}px)`;
@@ -234,7 +242,7 @@
     const LIB_GROUP_TAGS = new Set(["tab-group", "zen-folder", "tab-split-view-wrapper"]);
     const LIB_CHUNK_THRESHOLD = 70;
     const LIB_ROW_H = 36;
-    const LIB_OVERSCAN = 12;
+    const LIB_OVERSCAN = 6;
     const EMPTY_THUMB_SVG = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
 
     function renameCopyIds(copy) {
@@ -656,6 +664,7 @@
                 for (const card of this.querySelectorAll(".zen-library-space")) {
                   card.__ziaStripStash = null;
                   card.__ziaVirtualState = null;
+                  card.querySelector(".zen-library-space-tabs")?.replaceChildren();
                 }
               } else {
                 this.__ziaCleanSpaces.delete(uuid);
@@ -663,6 +672,7 @@
                 if (card) {
                   card.__ziaStripStash = null;
                   card.__ziaVirtualState = null;
+                  card.querySelector(".zen-library-space-tabs")?.replaceChildren();
                 }
               }
             };
@@ -692,6 +702,7 @@
         const origClosing = proto.onLibraryClosing;
         proto.onLibraryClosing = function () {
           this.__ziaCleanSpaces ||= new Set();
+          const preserved = [];
           for (const card of this.querySelectorAll(".zen-library-space[data-uuid]")) {
             cancelChunkFill(card);
             const strip = card.querySelector(".zen-library-space-tabs");
@@ -699,13 +710,20 @@
             if (strip && strip.childElementCount) {
               const body = card.querySelector(".zen-library-space-body");
               card.__ziaScrollTop = body?.scrollTop || 0;
-              const frag = document.createDocumentFragment();
-              frag.append(...strip.childNodes);
-              card.__ziaStripStash = frag;
               this.__ziaCleanSpaces.add(uuid);
+              // Keep clean strips mounted inside hidden Library so reopening doesn't
+              // re-run custom element upgrades or pop cards in mid-slide.
+              preserved.push([strip, strip.replaceChildren]);
+              strip.replaceChildren = () => {};
             }
           }
-          origClosing?.call(this);
+          try {
+            origClosing?.call(this);
+          } finally {
+            for (const [strip, origFn] of preserved) {
+              strip.replaceChildren = origFn;
+            }
+          }
         };
 
         const origOpening = proto.onLibraryOpening;
@@ -716,7 +734,7 @@
           prepareLargeSpaceCards(this, activeCards);
           withCardObserverIntercepted(this, () => origOpening?.call(this));
           requestAnimationFrame(() => {
-            for (const card of activeCards) {
+            for (const card of allCards) {
               if (card.__ziaScrollTop) {
                 const body = card.querySelector(".zen-library-space-body");
                 if (body && !body.scrollTop) {
@@ -1022,22 +1040,32 @@
       }
       if (pendingOverlap) {
         pendingOverlap = false;
-        safely("library: rows", () => matchLibraryRowsToTabs(watched));
+        clearTimeout(watched.__ziaRowsTimer);
+        watched.__ziaRowsTimer = setTimeout(() => {
+          watched.__ziaRowsTimer = 0;
+          if (watched?.hasAttribute("open")) {
+            safely("library: rows", () => matchLibraryRowsToTabs(watched));
+          }
+        }, 480);
         safely("library: page overlap", () => fitLibraryToPage(watched));
       }
     };
 
     const sectionWatcher = new MutationObserver((records) => {
-      if (!watched?.hasAttribute("open")) {
-        return;
-      }
       for (const record of records) {
         const target = record.target;
-        if (target.classList?.contains("zia-library-rail")) {
+        if (target === watched && record.attributeName === "open") {
+          const isOpen = watched.hasAttribute("open");
+          document.getElementById("zia-rename-card")?.toggleAttribute("hidden", isOpen);
+          if (!isOpen) {
+            clearTimeout(watched.__ziaRowsTimer);
+            clearTimeout(watched.__ziaOverlapTimer);
+          } else {
+            pendingButtons = pendingSpaces = pendingGroups = pendingRail = pendingOverlap = true;
+          }
           continue;
         }
-        if (target === watched && record.attributeName === "open") {
-          pendingButtons = pendingSpaces = pendingGroups = pendingRail = pendingOverlap = true;
+        if (!watched?.hasAttribute("open") || target.classList?.contains("zia-library-rail")) {
           continue;
         }
         if (record.attributeName === "active" && target.classList?.contains("zen-library-tab")) {
@@ -1064,7 +1092,7 @@
           }
         }
       }
-      if (!watchFrame && (pendingButtons || pendingSpaces || pendingGroups || pendingRail || pendingOverlap)) {
+      if (!watchFrame && watched?.hasAttribute("open") && (pendingButtons || pendingSpaces || pendingGroups || pendingRail || pendingOverlap)) {
         watchFrame = requestAnimationFrame(flushWatch);
       }
     });

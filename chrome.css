@@ -8902,16 +8902,19 @@ zen-library {
   }
 }
 
-/* Isolate large Library strips and skip layout/paint for offscreen rows (28k-library.js) */
+/* Isolate large Space strips and promote the Library container to a GPU layer while open/sliding */
+zen-library:is([open], [transitioning]) {
+  will-change: transform;
+}
+
+zen-library-spaces-section .zen-library-space {
+  contain: layout style;
+}
+
 zen-library-spaces-section .zen-library-space-tabs {
   contain: layout style;
   height: auto !important;
   min-height: 100%;
-}
-
-zen-library-spaces-section .zen-library-space-tabs > :is(.tabbrowser-tab, zen-folder, tab-group):not(:hover, [dragging], [zia-dragging]) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 34px;
 }
 
 zen-library .zen-library-search-results .zen-library-row:not(:hover, [menu-open]) {
@@ -9344,7 +9347,8 @@ zen-workspace-creation {
   }
 }
 
-:root:is(:has(zen-library[open]), :has(#zen-sidebar-foot-buttons[zen-library-stack-open])) #zia-rename-card {
+#zen-sidebar-foot-buttons[zen-library-stack-open] #zia-rename-card,
+#zia-rename-card[hidden] {
   display: none;
 }
 

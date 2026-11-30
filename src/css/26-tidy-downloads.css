@@ -45,7 +45,8 @@
   }
 }
 
-:root:is(:has(zen-library[open]), :has(#zen-sidebar-foot-buttons[zen-library-stack-open])) #zia-rename-card {
+#zen-sidebar-foot-buttons[zen-library-stack-open] #zia-rename-card,
+#zia-rename-card[hidden] {
   display: none;
 }
 

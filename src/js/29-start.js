@@ -349,7 +349,7 @@
     };
     const update = () => {
       pending = 0;
-      if (!gBrowser?.selectedTab) {
+      if (!gBrowser?.selectedTab || document.querySelector("zen-library")?.hasAttribute("open")) {
         return;
       }
       mark(unglowed());

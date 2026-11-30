@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.32] — 2026-11-30
+
+### Fixed
+
+- Zen Library opening animation micro-stutters and Spaces pop-in across all Library tabs:
+  - Kept clean Space strips mounted inside the hidden Library across close/reopen (invalidating only workspaces modified while closed) so all visible Space cards are present at frame 0 without popping in mid-slide.
+  - Promoted `zen-library:is([open], [transitioning])` to a GPU layer, added `contain: layout style` on `.zen-library-space`, removed redundant `content-visibility: auto` mid-slide wakeups on Space rows, and trimmed virtual overscan to 6 rows.
+  - Eliminated frame-1 layout/style flushes during opening across every Library tab by skipping redundant `placeRail()` reads on the active section, pausing `watchEdgeGlow()` while Library is open, deferring `matchLibraryRowsToTabs()` until after the opening slide (`480ms`), and replacing `:root:has(zen-library[open])` in `26-tidy-downloads.css` with direct `[hidden]` toggling on `#zia-rename-card`.
+
 ## [2.122.31] — 2026-11-30
 
 ### Fixed
