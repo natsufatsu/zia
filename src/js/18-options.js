@@ -60,7 +60,7 @@
     watchPrefs(WATCHED_OPTIONS, onChange);
   }
 
-  const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "folder-icon-suggest", "tab-hover-cards", "tab-numbers"];
+  const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "tab-hover-cards", "tab-numbers"];
 
   function featureOn(name) {
     try {

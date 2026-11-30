@@ -46,8 +46,6 @@
     }
     // Ultra's effects, on unless switched off (the stylesheet reads it too)
     set("zia.ultra", true);
-    // Downloads a model the first time, so it's something to opt into
-    set("zia.features.folder-icon-suggest", false);
 
     for (const name of ZIA_OPTIONS) {
       set(name, true);

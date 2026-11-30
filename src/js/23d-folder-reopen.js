@@ -28,7 +28,6 @@
       at: now,
       label: folder.label,
       icon: folder.iconURL || "",
-      color: readFolderColors()[folder.id] || null,
       workspaceId: folder.getAttribute("zen-workspace-id") || undefined,
     });
   }
@@ -56,9 +55,6 @@
       }
       if (saved.icon) {
         window.gZenFolders.setFolderUserIcon?.(made, saved.icon);
-      }
-      if (saved.color) {
-        setFolderColor(made, saved.color);
       }
     } catch (err) {
       console.warn("[Zia] Couldn't make the reopened folder a folder again:", err);

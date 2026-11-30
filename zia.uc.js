@@ -2592,8 +2592,28 @@
     window.addEventListener("unload", () => Services.obs.removeObserver(applyNewTabPage, "browser-search-engine-modified"));
   }
 
-  // Closing one of a split's two tabs: Zen unsplits first, so the closing one shrank
-  // as a row and the other slid up from under it, a jump. It goes at once instead.
+  const FOLDER_SELECTOR = "zen-folder, tab-group:not([split-view-group])";
+
+  const isFolder = (el) =>
+    el?.localName === "zen-folder" || (el?.localName === "tab-group" && !el.hasAttribute("split-view-group"));
+
+  const cubicBezier = (x1, y1, x2, y2) => (t) => {
+    let u = t;
+    for (let i = 0; i < 8; i++) {
+      const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u - t;
+      const dx = 3 * (1 - u) * (1 - u) * x1 + 6 * (1 - u) * u * (x2 - x1) + 3 * u * u * (1 - x2);
+      if (Math.abs(x) < 1e-5 || !dx) {
+        break;
+      }
+      u = Math.min(1, Math.max(0, u - x / dx));
+    }
+    return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+  };
+
+  // Closing one of a split's two tabs: Zen breaks the split up, each tab a
+  // row of its own again, so the closing one shrank away as a row with the
+  // one left sliding up from under it, a jump where the split had been. It
+  // goes at once, taking no room, and the one left is where the split was.
   function closeSplitTabsInPlace() {
     gBrowser.tabContainer.addEventListener(
       "TabClose",
@@ -2640,597 +2660,21 @@
     }).observe(essentials, { childList: true, subtree: true });
   }
 
-  // Zen's even 0.18s folder slide becomes a spring: quick in, a pixel or two past (the
-  // same whatever the folder's size), then back. Opening, the box stretches past;
-  // closing, what's below bounces up. Only the slide of the folder's start changes.
-  const FOLDER_SPRING_MS = 420;
-  const FOLDER_OVERSHOOT_PX = 2;
-  const FOLDER_CLOSE_BOUNCE_PX = 1.5;
-  const FOLDER_SELECTOR = "zen-folder, tab-group:not([split-view-group])";
-
-  // The spring moved by fractions of a pixel, and the box's 1px outline fades for a
-  // frame between pixels, so its bottom edge flickered: the motion is held steps,
-  // each on a whole screen pixel counted from where it comes to rest.
-  const cubicBezier = (x1, y1, x2, y2) => (t) => {
-    let u = t;
-    for (let i = 0; i < 8; i++) {
-      const x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u - t;
-      const dx = 3 * (1 - u) * (1 - u) * x1 + 6 * (1 - u) * u * (x2 - x1) + 3 * u * u * (1 - x2);
-      if (Math.abs(x) < 1e-5 || !dx) {
-        break;
-      }
-      u = Math.min(1, Math.max(0, u - x / dx));
-    }
-    return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
-  };
-  const EASE_OUT = cubicBezier(0.25, 1, 0.5, 1);
-  const EASE_IN_OUT = cubicBezier(0.42, 0, 0.58, 1);
-  const STEPS_PER_SECOND = 120;
-
-  // points: [offset, value, easing to the next point]
-  function pixelSteps(prop, points, duration, restValue) {
-    const scale = window.devicePixelRatio || 1;
-    const count = Math.max(2, Math.ceil((duration / 1000) * STEPS_PER_SECOND));
-    const valueAt = (t) => {
-      for (let i = 0; i < points.length - 1; i++) {
-        const [a, from, ease] = points[i];
-        const [b, to] = points[i + 1];
-        if (t <= b) {
-          const local = b > a ? (t - a) / (b - a) : 1;
-          return from + (to - from) * (ease ? ease(local) : local);
-        }
-      }
-      return points.at(-1)[1];
-    };
-    const frames = [];
-    let last = null;
-    for (let i = 0; i <= count; i++) {
-      const offset = i / count;
-      const exact = i === count ? restValue : valueAt(offset);
-      const value = i === count ? restValue : restValue + Math.round((exact - restValue) * scale) / scale;
-      if (value === last && i !== count) {
-        continue;
-      }
-      last = value;
-      frames.push({ [prop]: `${value}px`, offset, easing: "steps(1, end)" });
-    }
-    if (frames[0].offset !== 0) {
-      frames.unshift({ [prop]: `${points[0][1]}px`, offset: 0, easing: "steps(1, end)" });
-    }
-    delete frames.at(-1).easing;
-    return frames;
-  }
-
-  // Zen's folder slides: two keyframes and a duration
-  const isSlide = (keyframes, options) =>
-    Array.isArray(keyframes) && keyframes.length === 2 && typeof options === "object" && options?.duration > 0;
-
-  const bounceOn = () => {
-    try {
-      return Services.prefs.getBoolPref("zia.folders.bounce", true);
-    } catch (err) {
-      return false;
-    }
-  };
-
-  // a few pixels past the end, whichever way it's going
-  const pastEnd = (from, to) => to + Math.sign(to - from) * Math.min(FOLDER_OVERSHOOT_PX, Math.abs(to - from) / 4);
-
-  // the folder's height animated outright, held for the time (zia-folder-holding)
-  function animateFolderHeight(container, from, to, options, animate = Element.prototype.animate) {
-    container.setAttribute("zia-folder-holding", "true");
-    const done = () => {
-      if (!container.ziaHold) {
-        container.removeAttribute("zia-folder-holding");
-      }
-    };
-    animate.call(container, [{ height: `${from}px` }, { height: `${to}px` }], options).finished.then(done, done);
-  }
-
-  const isFolder = (el) =>
-    el?.localName === "zen-folder" || (el?.localName === "tab-group" && !el.hasAttribute("split-view-group"));
-
-  function springFolderAnimation(element, keyframes, options) {
-    // (a space's pinned tabs, hidden by clicking its name, are a folder to Zen too:
-    // the same start and slide, so the tabs below spring the same way)
-    const spaceStart = element.classList?.contains("space-fake-collapsible-start");
-    if (
-      !element.classList?.contains("zen-tab-group-start") ||
-      !(spaceStart || isFolder(element.parentElement?.parentElement)) ||
-      !isSlide(keyframes, options)
-    ) {
-      return null;
-    }
-    // Clicked open and shut quickly, Zen's ends go stale (opening "from 0 to 0"): the
-    // way comes from the folder, and the ends from where open (0) and shut really are
-    const folder = spaceStart ? element.closest("zen-workspace") : element.parentElement.parentElement;
-    if (!folder) {
-      return null;
-    }
-    // With a tab selected inside, Zen shows just that tab and the other tabs' own
-    // animations carry the motion (springFolderItem), so Zen's slide is left as it was.
-    // The same for a space's pinned tabs holding the selected tab (or one kept showing):
-    // Zen's slide goes nowhere then, and Zia's slid the whole section up out of sight,
-    // that tab with it, for it to snap back once done (and opening, down from nothing)
-    const holdsShown = spaceStart
-      ? folder.collapsiblePins?.hasAttribute("has-active") || element.parentElement.contains(gBrowser.selectedTab)
-      : folder.hasAttribute("has-active") || folder.contains(gBrowser.selectedTab);
-    if (holdsShown) {
-      element.parentElement.ziaHold?.();
-      return null;
-    }
-    const closing = spaceStart ? folder.hasAttribute("collapsedpinnedtabs") : folder.hasAttribute("collapsed");
-    // (a folder whose one showing tab was just dragged out of it already
-    // looks shut: its room closes, without the bounce, 28-tab-dragging)
-    const lentOut = (folder.ziaLentUntil || 0) > Date.now();
-    const zenFrom = parseFloat(keyframes[0]?.marginTop);
-    const zenTo = parseFloat(keyframes[1]?.marginTop);
-    // (a space's pinned section keeps its bottom line when hidden: shut by its whole
-    // height, the line vanished and came back, and the tabs below snapped down)
-    const line = spaceStart ? element.parentElement.querySelector(":scope > .pinned-tabs-container-separator") : null;
-    const lineHeight = line ? line.getBoundingClientRect().height : 0;
-    const shut = -Math.max(
-      1,
-      element.parentElement.getBoundingClientRect().height - lineHeight,
-      ...(spaceStart ? [] : [closing ? -zenTo : -zenFrom].filter(Number.isFinite))
-    );
-    const from = closing ? 0 : Number.isFinite(zenFrom) && zenFrom < 0 ? zenFrom : shut;
-    // (a space's own end is where Zen leaves it once done: ended anywhere
-    // else, the tabs below jumped the difference as Zen's took over)
-    const zenShut = Number.isFinite(zenTo) && zenTo < 0;
-    const to = closing ? (spaceStart && zenShut ? zenTo : zenShut ? Math.min(zenTo, shut) : shut) : 0;
-    // Spring off: Zen's own timing, but still the folder opening over its
-    // tabs (holdFolderContents); the setting is for the bounce only
-    // (a folder just dropped into it opens it, its room already made by the drag: at
-    // once, rather than shut and springing open again, 28-tab-dragging)
-    if ((folder.ziaDroppedUntil || 0) > Date.now() && !closing) {
-      return { from: to, to, closing, plain: true, keyframes: [{ marginTop: `${to}px` }, { marginTop: `${to}px` }], options: { ...options, duration: 0 } };
-    }
-    if (!bounceOn() || lentOut) {
-      return { from, to, closing, plain: true, keyframes: [{ marginTop: `${from}px` }, { marginTop: `${to}px` }], options };
-    }
-    // Opening, the margin goes a little past 0; closing, a little past shut, so the
-    // rows below rise past their place and drop back.
-    const past = pastEnd(from, to);
-    return {
-      from,
-      to,
-      closing,
-      keyframes: pixelSteps("marginTop", [[0, from, EASE_OUT], [0.62, past, EASE_IN_OUT], [1, to]], FOLDER_SPRING_MS, to),
-      options: { ...options, duration: FOLDER_SPRING_MS, easing: "linear" },
-    };
-  }
-
-  // Closing, the contents shrink to nothing before the overshoot, and a height can't
-  // go below nothing, so the overshoot moved nothing: a negative bottom margin pulls
-  // the folder's box and everything below up past their place and back.
-  function bounceUpAfterClosing(container, animate) {
-    if (!container?.classList?.contains("tab-group-container") && !container?.classList?.contains("zen-workspace-pinned-tabs-section")) {
-      return;
-    }
-    // A space's pinned section never shrinks to nothing (its line stays), so the slide's
-    // own overshoot already moves line and tabs together; this on top over-bounced the tabs
-    const line = container.querySelector(":scope > .pinned-tabs-container-separator");
-    if (line && line.getBoundingClientRect().height > 0) {
-      return;
-    }
-    animate.call(
-      container,
-      pixelSteps("marginBottom", [[0, 0, null], [0.45, 0, EASE_OUT], [0.66, -FOLDER_CLOSE_BOUNCE_PX, EASE_IN_OUT], [1, 0]], FOLDER_SPRING_MS, 0),
-      { duration: FOLDER_SPRING_MS }
-    );
-  }
-
-  // Zen opens a folder by sliding its contents down from under its name (a clipped
-  // margin). As in Dia, the tabs stay put and the folder opens over them: the margin
-  // jumps to its end (closing, waits for it) and the folder's height takes the motion,
-  // so the rows below move as before. Closing, the tabs fade out in place.
-  function holdFolderContents(start, spring, animate) {
-    const container = start.parentElement;
-    if (!container?.classList?.contains("tab-group-container")) {
-      return null;
-    }
-    const { to, closing } = spring;
-    // From the height it's at (turned round part way); reopened mid-close, the height
-    // kept when that close was stopped a moment ago
-    const kept = container.ziaShown;
-    container.ziaShown = null;
-    const fromHeight = kept && performance.now() - kept.at < 100 ? kept.height : container.getBoundingClientRect().height;
-    container.ziaHold?.();
-    // to the measured height open or shut, not the margin's: Zen's ends go stale, and an
-    // empty folder's margin moves just a few pixels, which stepped the height
-    const saved = start.style.marginTop;
-    start.style.marginTop = "0px";
-    const openHeight = container.getBoundingClientRect().height;
-    let toHeight = openHeight;
-    if (closing) {
-      start.style.marginTop = `${-2 * openHeight - 1}px`;
-      toHeight = container.getBoundingClientRect().height;
-    }
-    start.style.marginTop = saved;
-    // Shut, the margin takes everything in the folder out of sight (Zen's
-    // own end can fall short when it's turned round part way)
-    const shut = Math.min(to, -openHeight);
-    // Already there: nothing moves (Zen's own slide would move the tabs)
-    if (!(Math.abs(toHeight - fromHeight) > 0.5)) {
-      const still = `${closing ? shut : 0}px`;
-      return [{ marginTop: still }, { marginTop: still }];
-    }
-    const heights = spring.plain
-      ? [{ height: `${fromHeight}px` }, { height: `${toHeight}px` }]
-      : pixelSteps(
-          "height",
-          [
-            [0, fromHeight, EASE_OUT],
-            [0.62, Math.max(0, pastEnd(fromHeight, toHeight)), EASE_IN_OUT],
-            [1, toHeight],
-          ],
-          spring.options.duration,
-          toHeight
-        );
-    const margin = closing
-      ? [{ marginTop: "0px" }, { marginTop: "0px", offset: 0.999 }, { marginTop: `${shut}px` }]
-      : [{ marginTop: "0px" }, { marginTop: "0px" }];
-
-    const items = [...container.children].filter((child) => child !== start);
-    const fades = closing
-      ? items.map((item) =>
-          animate.call(item, [{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-in", fill: "forwards" })
-        )
-      : [];
-    container.setAttribute("zia-folder-holding", "true");
-    const growing = animate.call(container, heights, { duration: spring.options.duration, easing: spring.options.easing || "linear" });
-    let done = false;
-    const unfade = () => {
-      for (const fade of fades) {
-        fade.cancel();
-      }
-      gBrowser.tabContainer.removeEventListener("TabSelect", onSelect);
-      window.removeEventListener("TabGroupExpand", onOpen, true);
-    };
-    // (however it's opened: not every opening comes through here)
-    const onOpen = (event) => {
-      if (event.target !== container.parentElement) {
-        return;
-      }
-      // Opened again part way through closing: it grows back from where it got to, not
-      // snapping open (Zen doesn't animate it, its margin never having got to closed)
-      const midway = growing.playState === "running";
-      const shown = container.getBoundingClientRect().height;
-      // (for Zen's opening animation, which comes just after)
-      container.ziaShown = { height: shown, at: performance.now() };
-      stop();
-      if (!midway) {
-        return;
-      }
-      requestAnimationFrame(() => {
-        if (container.ziaHold || !container.isConnected) {
-          return;
-        }
-        const full = container.getBoundingClientRect().height;
-        if (Math.abs(full - shown) < 1) {
-          return;
-        }
-        animateFolderHeight(container, shown, full, { duration: FOLDER_SPRING_MS, easing: "cubic-bezier(0.25, 1, 0.5, 1)" }, animate);
-      });
-    };
-    // A tab selected inside the closed folder is shown by Zen: it can't
-    // stay faded out
-    const onSelect = () => {
-      if (container.contains(gBrowser.selectedTab)) {
-        unfade();
-      }
-    };
-    const stop = () => {
-      if (done) {
-        return;
-      }
-      done = true;
-      if (container.ziaHold === stop) {
-        container.ziaHold = null;
-      }
-      container.removeAttribute("zia-folder-holding");
-      growing.cancel();
-      unfade();
-    };
-    container.ziaHold = stop;
-    // Closing, it's watched for opening again: that opening needn't come back through
-    // here, and the tabs were left faded out in an open folder
-    if (closing) {
-      window.addEventListener("TabGroupExpand", onOpen, true);
-    }
-    growing.finished.then(() => {
-      if (!closing || !container.parentElement?.hasAttribute("collapsed")) {
-        stop();
-        return;
-      }
-      // Closed, the tabs stay faded out: Zen leaves them just above the folder, where they
-      // flashed over the rows above. They come back as it opens again or one is selected.
-      // It's shut all the way whatever end Zen keeps: Zen writes its own (short, turned
-      // round part way) just after, so this waits a frame, before anything's drawn.
-      requestAnimationFrame(() => {
-        if (done || !container.parentElement?.hasAttribute("collapsed")) {
-          return;
-        }
-        if (parseFloat(getComputedStyle(start).marginTop) > shut + 0.5) {
-          start.style.marginTop = `${shut}px`;
-        }
-        container.removeAttribute("zia-folder-holding");
-        growing.cancel();
-      });
-      gBrowser.tabContainer.addEventListener("TabSelect", onSelect);
-    }, () => {});
-    return margin;
-  }
-
-  // With a tab selected inside, Zen shrinks the other tabs away (or grows them back)
-  // instead of sliding, so the spring never ran: their own animations get its first leg
-  // (arriving at 62%), and the contents stretch or pull past, then settle.
-  const FOLDER_ARRIVE = 0.62;
-  let folderMotion = null;
-
-  function noteFolderMotion(event) {
-    const group = event.target;
-    // (a space's pinned tabs, hidden or shown by clicking its name, too: holding the open tab,
-    // in a folder there or not, they shut without a bounce, as Zen's slide is skipped then)
-    if (!isFolder(group) && group?.localName !== "zen-workspace-collapsible-pins") {
-      return;
-    }
-    const motion = {
-      group,
-      closing: event.type === "TabGroupCollapse",
-      hadActive: group.hasAttribute("has-active"),
-      bounced: false,
-    };
-    folderMotion = motion;
-    setTimeout(() => {
-      if (folderMotion === motion) {
-        folderMotion = null;
-      }
-    }, 0);
-  }
-
-  function springFolderItem(element, keyframes, options) {
-    const motion = folderMotion;
-    if (
-      !motion ||
-      !isSlide(keyframes, options) ||
-      !(motion.closing ? motion.group.hasAttribute("has-active") : motion.hadActive) ||
-      // (a folder opened where it is inside a closed one: Zen's own grow and shrink.
-      // Held at no height till the end, as here, its tabs popped in once done, as
-      // there's no shrinking rule round them to carry the motion)
-      motion.group.matches("[zia-open-in-closed], [zia-closing-in-closed]")
-    ) {
-      return null;
-    }
-    const container = motion.group.groupContainer;
-    if (!container?.contains(element) || container === element) {
-      return null;
-    }
-    const [a, b] = keyframes;
-    const props = Object.keys(b).filter((prop) => prop !== "offset" && prop !== "easing" && prop !== "composite");
-    if (!props.includes("height")) {
-      return null;
-    }
-    const scale = window.devicePixelRatio || 1;
-    // Growing back to its own size ("auto"): to the size it has open, measured,
-    // and handed back to auto at the end. Held at the size it started at till
-    // then, the tabs faded in squashed onto one row and popped to their height
-    // once done.
-    const natural = {};
-    if (Number.isFinite(parseFloat(a?.height)) && !Number.isFinite(parseFloat(b.height))) {
-      const style = element.style;
-      const saved = [style.height, style.minHeight];
-      style.height = "";
-      style.minHeight = "";
-      natural.height = element.getBoundingClientRect().height;
-      natural.minHeight = parseFloat(getComputedStyle(element).minHeight);
-      [style.height, style.minHeight] = saved;
-    }
-    const tracks = [];
-    for (const prop of props) {
-      const from = parseFloat(a?.[prop]);
-      let to = parseFloat(b[prop]);
-      let end;
-      if (Number.isFinite(from) && !Number.isFinite(to) && Number.isFinite(natural[prop]) && natural[prop] > 0) {
-        to = natural[prop];
-        end = b[prop];
-      }
-      const numeric = Number.isFinite(from) && Number.isFinite(to);
-      if (prop === "height" && (!numeric || from === to)) {
-        return null;
-      }
-      if (numeric) {
-        tracks.push({ prop, from, to, end, unit: prop === "opacity" ? "" : "px" });
-      } else if (Number.isFinite(from)) {
-        // (anything else growing back to its own size holds where it starts
-        // until the very end)
-        tracks.push({ prop, hold: a[prop], end: b[prop] });
-      } else {
-        tracks.push({ prop, hold: b[prop], end: b[prop] });
-      }
-    }
-    if (!bounceOn()) {
-      return null;
-    }
-    const count = Math.max(2, Math.ceil((FOLDER_SPRING_MS / 1000) * STEPS_PER_SECOND));
-    const frames = [];
-    for (let i = 0; i <= count; i++) {
-      const offset = i / count;
-      const k = offset >= FOLDER_ARRIVE ? 1 : EASE_OUT(offset / FOLDER_ARRIVE);
-      const frame = { offset, easing: "steps(1, end)" };
-      for (const track of tracks) {
-        if (track.hold !== undefined) {
-          frame[track.prop] = i === count ? track.end : track.hold;
-          continue;
-        }
-        if (track.end !== undefined && i === count) {
-          frame[track.prop] = track.end;
-          continue;
-        }
-        let value = track.from + (track.to - track.from) * k;
-        if (track.unit) {
-          value = track.to + Math.round((value - track.to) * scale) / scale;
-        }
-        frame[track.prop] = `${value}${track.unit}`;
-      }
-      frames.push(frame);
-    }
-    delete frames.at(-1).easing;
-    const bounce = motion.bounced
-      ? null
-      : {
-          container,
-          keyframes: pixelSteps(
-            "marginBottom",
-            [
-              [0, 0, EASE_OUT],
-              [FOLDER_ARRIVE, motion.closing ? -FOLDER_CLOSE_BOUNCE_PX : FOLDER_OVERSHOOT_PX, EASE_IN_OUT],
-              [1, 0],
-            ],
-            FOLDER_SPRING_MS,
-            0
-          ),
-        };
-    motion.bounced = true;
-    return {
-      bounce,
-      keyframes: frames,
-      options: { ...options, duration: FOLDER_SPRING_MS, easing: "linear" },
-    };
-  }
-
-  function allowEmojiFolderIcons() {
-    const picker = window.gZenEmojiPicker;
-    if (!picker || typeof picker.open !== "function" || picker.open.__zia) {
-      return;
-    }
-    const original = picker.open;
-    const patched = function (anchor, options = {}) {
-      if (options?.onlySvgIcons && anchor?.closest?.("zen-folder")) {
-        options = { ...options, onlySvgIcons: false, emojiAsSVG: true };
-      }
-      return original.call(this, anchor, options);
-    };
-    patched.__zia = true;
-    picker.open = patched;
-  }
-
-  // Opening a folder that showed just its open tab, Zen restores the other tabs'
-  // "own" opacity, which can't be animated to, so they popped in: they fade instead.
-  function fadeBackIn(element, keyframes) {
-    if (element.localName !== "tab" || !element.closest?.(FOLDER_SELECTOR)) {
-      return keyframes;
-    }
-    if (Array.isArray(keyframes)) {
-      const last = keyframes.at(-1);
-      if (keyframes.length >= 2 && last && "opacity" in last && (last.opacity === "" || last.opacity == null)) {
-        return [...keyframes.slice(0, -1), { ...last, opacity: 1 }];
-      }
-      return keyframes;
-    }
-    const opacity = keyframes?.opacity;
-    if (Array.isArray(opacity) && opacity.length >= 2 && (opacity.at(-1) === "" || opacity.at(-1) == null)) {
-      return { ...keyframes, opacity: [...opacity.slice(0, -1), 1] };
-    }
-    return keyframes;
-  }
-
-  // Pinned tabs tucked away and no longer showing a tab: Zen pushed the list up by the
-  // shrinking folder's height too, so the separator shot out of sight and snapped back
-  // to -4px. Zen's push is made to end there, the separator travelling to its place.
-  function settleTuckedPins(element, keyframes) {
-    const pins = window.gZenWorkspaces?.activeWorkspaceElement?.collapsiblePins;
-    if (!pins || element !== pins.groupStartElement || !pins.collapsed || pins.hasAttribute("has-active")) {
-      return keyframes;
-    }
-    // (only with folders squashed from showing one tab, held there by Zen's finished
-    // animations; Zen's placeholder tab and hidden rows are always 0 high, so don't count)
-    const rows = (pins.allItems || []).filter((item) => !item.hasAttribute("zen-empty-tab") && !item.hidden && getComputedStyle(item).display !== "none");
-    if (!rows.some((item) => item.getBoundingClientRect().height < 1)) {
-      return keyframes;
-    }
-    const px = (v) => parseFloat(v);
-    const target = -4;
-    // each margin moved so the last lands on the target, or null where it can't
-    const rescaled = (values) => {
-      const from = px(values[0]);
-      const to = px(values.at(-1));
-      if (!Number.isFinite(from) || !Number.isFinite(to) || to >= target || from === to) {
-        return null;
-      }
-      const scale = (target - from) / (to - from);
-      return values.map((v) => (Number.isFinite(px(v)) ? `${from + (px(v) - from) * scale}px` : null));
-    };
-    if (Array.isArray(keyframes) && keyframes.length >= 2) {
-      const margins = rescaled(keyframes.map((frame) => frame?.marginTop));
-      return margins ? keyframes.map((frame, i) => (margins[i] === null ? frame : { ...frame, marginTop: margins[i] })) : keyframes;
-    }
-    const list = keyframes?.marginTop;
-    if (Array.isArray(list) && list.length >= 2) {
-      const margins = rescaled(list);
-      return margins ? { ...keyframes, marginTop: margins.map((v, i) => v ?? list[i]) } : keyframes;
-    }
-    return keyframes;
-  }
-
-  function addFolderBounce() {
-    const animate = Element.prototype.animate;
-    if (animate.__zia) {
-      return;
-    }
-    const patched = function (keyframes, options) {
-      try {
-        keyframes = fadeBackIn(this, keyframes);
-        keyframes = settleTuckedPins(this, keyframes);
-      } catch (err) {
-        noteError("folder bounce: fade back in", err);
-      }
-      const spring = springFolderAnimation(this, keyframes, options);
-      if (!spring) {
-        const item = springFolderItem(this, keyframes, options);
-        if (!item) {
-          return animate.call(this, keyframes, options);
-        }
-        if (item.bounce) {
-          // (a space's pinned section: its line is inside it, so the section's margin moved only
-          // the tabs below, the line standing still as they bounced past it. The line's own top
-          // margin carries it and the tabs below together)
-          const line = item.bounce.container.querySelector(":scope > .pinned-tabs-container-separator");
-          if (line && line.getBoundingClientRect().height > 0) {
-            const frames = item.bounce.keyframes.map(({ marginBottom, ...frame }) => ({ ...frame, marginTop: marginBottom }));
-            animate.call(line, frames, { duration: FOLDER_SPRING_MS });
-          } else {
-            animate.call(item.bounce.container, item.bounce.keyframes, { duration: FOLDER_SPRING_MS });
-          }
-        }
-        return animate.call(this, item.keyframes, item.options);
-      }
-      if (spring.closing && !spring.plain) {
-        bounceUpAfterClosing(this.parentElement, animate);
-      }
-      let margin = null;
-      try {
-        margin = holdFolderContents(this, spring, animate);
-      } catch (err) {
-        noteError("folder bounce: hold contents", err);
-      }
-      return animate.call(this, margin || spring.keyframes, spring.options);
-    };
-    patched.__zia = true;
-    Element.prototype.animate = patched;
-    window.addEventListener("TabGroupCollapse", noteFolderMotion, true);
-    window.addEventListener("TabGroupExpand", noteFolderMotion, true);
-  }
-
   function hideWwwInUrlbar() {
     const original = gURLBar?._zenTrimURL;
     if (typeof original !== "function" || original.__zia) {
       return;
     }
     const wrapped = function (url) {
-      const trimmed = original.call(this, url);
-      return typeof trimmed === "string" ? plainAddress(trimmed) : trimmed;
+      let trimmed = original.call(this, url);
+      if (typeof trimmed !== "string") {
+        return trimmed;
+      }
+      trimmed = plainAddress(trimmed);
+      if (gURLBar.hasAttribute("breakout-extend")) {
+        return trimmed;
+      }
+      return trimmed;
     };
     wrapped.__zia = true;
     gURLBar._zenTrimURL = wrapped;
@@ -3238,443 +2682,6 @@
       gURLBar.setURI();
     } catch (err) {
       noteError("tab animations and folder bounce: hideWwwInUrlbar", err);
-    }
-  }
-
-  // A collapsed space keeps the names of folders its open tab is in
-  // (06-folders-and-sidebar.css), from collapsing until it has finished opening.
-  const SPACE_OPEN_MS = 700;
-
-  // A closed folder showing its selected tab keeps the other tabs see-through. When Zen
-  // stops showing the tab (unloaded, or a tab chosen elsewhere), they showed piled on one
-  // row as it shut: the folder keeps its layout while they fade, then shrinks shut.
-  function keepTabsHiddenAfterActiveLeaves() {
-    const tabs = gBrowser.tabContainer;
-    if (!tabs) {
-      return;
-    }
-    // (which tab it shows, and which folders in it keep their names: Zen
-    // may clear its own marks for them as it lets go)
-    const unmark = (folder) => {
-      for (const el of folder.querySelectorAll("[zia-kept-tab], [zia-keeps-name]")) {
-        el.removeAttribute("zia-kept-tab");
-        el.removeAttribute("zia-keeps-name");
-      }
-    };
-    const mark = (folder) => {
-      unmark(folder);
-      for (const tab of folder.querySelectorAll('.tabbrowser-tab:is([selected], [folder-active="true"])')) {
-        tab.setAttribute("zia-kept-tab", "true");
-        for (let el = tab.parentElement?.closest(FOLDER_SELECTOR); el && el !== folder; el = el.parentElement?.closest(FOLDER_SELECTOR)) {
-          el.setAttribute("zia-keeps-name", "true");
-        }
-      }
-    };
-    const clear = (folder) => {
-      clearTimeout(folder.ziaWasActiveTimer);
-      folder.removeAttribute("zia-was-active");
-      unmark(folder);
-    };
-    // Faded out, the folder lets go of them: Zen had already pulled them
-    // out of sight, all at once, and the folder's box shrinks to match
-    const settle = (folder) => {
-      const container = folder.groupContainer;
-      const before = container?.getBoundingClientRect().height ?? 0;
-      clear(folder);
-      if (!container || container.ziaHold || !folder.hasAttribute("collapsed")) {
-        return;
-      }
-      const after = container.getBoundingClientRect().height;
-      if (before - after < 0.5) {
-        return;
-      }
-      animateFolderHeight(container, before, after, { duration: 220, easing: "cubic-bezier(0.42, 0, 0.58, 1)" });
-    };
-    new MutationObserver((records) => {
-      for (const { target, oldValue } of records) {
-        if (!isFolder(target)) {
-          continue;
-        }
-        if (target.hasAttribute("has-active")) {
-          if (target.hasAttribute("collapsed")) {
-            clear(target);
-            mark(target);
-          }
-          continue;
-        }
-        if (oldValue === null || !target.hasAttribute("collapsed")) {
-          // (opening, the names stay while it does: gone at once, the tab
-          // under one jumped up and back down)
-          if (!target.hasAttribute("zia-revealing")) {
-            unmark(target);
-          }
-          continue;
-        }
-        target.setAttribute("zia-was-active", "true");
-        clearTimeout(target.ziaWasActiveTimer);
-        target.ziaWasActiveTimer = setTimeout(() => settle(target), 170);
-      }
-    }).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["has-active"], attributeOldValue: true });
-    window.addEventListener(
-      "TabGroupExpand",
-      (event) => {
-        const folder = event.target;
-        if (folder?.hasAttribute?.("zia-was-active")) {
-          clear(folder);
-        }
-        // Opening a folder that showed just its open tab, it's marked for a
-        // moment, so the inner folder names it kept stay while it opens
-        if (isFolder(folder) && folder.hasAttribute("has-active")) {
-          folder.setAttribute("zia-revealing", "true");
-          clearTimeout(folder.ziaRevealTimer);
-          folder.ziaRevealTimer = setTimeout(() => {
-            folder.removeAttribute("zia-revealing");
-            if (!folder.hasAttribute("has-active")) {
-              unmark(folder);
-            }
-          }, 500);
-        }
-      },
-      true
-    );
-  }
-
-  // Clicking the name of a folder kept inside a closed folder (it holds the tab the
-  // closed one shows) opens it where it is: its tabs show under its name, and the rest
-  // of the closed folder stays hidden (zia-open-in-closed, 06-folders-and-sidebar.css).
-  // The folders round it had opened too, bringing back every other folder in them.
-  // Clicked again, it closes back to the tab it shows.
-  const OPEN_IN_CLOSED = "zia-open-in-closed";
-  // (while one shuts: its tabs still let show, for the shrink)
-  const CLOSING_IN_CLOSED = "zia-closing-in-closed";
-  const IN_CLOSED_MS = 200;
-
-  function openKeptFolderNames() {
-    const inShowingClosedFolder = (folder) => {
-      for (let el = folder.parentElement?.closest(FOLDER_SELECTOR); el; el = el.parentElement?.closest(FOLDER_SELECTOR)) {
-        if (el.hasAttribute("collapsed") && el.hasAttribute("has-active")) {
-          return true;
-        }
-      }
-      return false;
-    };
-    const unmarkWithin = (folder) => {
-      for (const el of folder.querySelectorAll(`[${OPEN_IN_CLOSED}]`)) {
-        el.removeAttribute(OPEN_IN_CLOSED);
-      }
-    };
-
-    // Its tabs come and go as it opens and shuts (all but the one it keeps showing).
-    // Zen's grow and shrink go nowhere for them, as it's the closed folder's rules
-    // that hide them, not Zen: shutting, they dropped to nothing at once and faded on
-    // top of the tab shown; opening again, they were there at once. So Zia moves them,
-    // each tab's height and fade together, measured now and started before the next
-    // paint, over whatever Zen starts.
-    const passing = (folder) =>
-      [...(folder.groupContainer?.children || [])].filter(
-        (item) =>
-          (item.matches(".tabbrowser-tab:not([zen-empty-tab])") || item.matches("tab-group[split-view-group]")) &&
-          !item.matches('[selected], [visuallyselected], [folder-active="true"], [zia-kept-tab]') &&
-          !item.querySelector?.('.tabbrowser-tab:is([selected], [folder-active="true"])')
-      );
-    const swing = (folder, opening) => {
-      const items = passing(folder).map((item) => {
-        const style = item.style;
-        const saved = [style.height, style.minHeight];
-        style.height = "";
-        style.minHeight = "";
-        const height = item.getBoundingClientRect().height;
-        [style.height, style.minHeight] = saved;
-        return { item, height };
-      });
-      const moving = [];
-      requestAnimationFrame(() => {
-        for (const { item, height } of items) {
-          if (!height) {
-            continue;
-          }
-          // (opening, from under whatever hid them shut, below)
-          if (opening) {
-            for (const prop of ["height", "min-height", "opacity"]) {
-              item.style.removeProperty(prop);
-            }
-          }
-          const open = { height: `${height}px`, minHeight: `${height}px`, opacity: 1 };
-          const shut = { height: "0px", minHeight: "0px", opacity: 0 };
-          moving.push(item.animate(opening ? [shut, open] : [open, shut], { duration: IN_CLOSED_MS, easing: "ease-in-out", fill: opening ? "none" : "forwards" }));
-        }
-      });
-      return moving;
-    };
-
-    window.addEventListener(
-      "click",
-      (event) => {
-        if (event.button !== 0) {
-          return;
-        }
-        const label = event.target?.closest?.(".tab-group-label-container");
-        const folder = label?.parentElement;
-        if (!isFolder(folder) || folder.hasAttribute(OPEN_IN_CLOSED) || !folder.querySelector('.tabbrowser-tab:is([selected], [folder-active="true"])')) {
-          return;
-        }
-        if (event.target.closest(".tab-group-label-container toolbarbutton, .tab-close-button, .tab-reset-button, [anonid], button")) {
-          return;
-        }
-        if (!inShowingClosedFolder(folder)) {
-          return;
-        }
-        const box = folder.groupContainer;
-        const before = box?.getBoundingClientRect().height ?? 0;
-        folder.setAttribute(OPEN_IN_CLOSED, "true");
-        // (open already, hidden with the rest as the folder round it closed: shown as
-        // it is, rather than Zen closing it, growing to its height)
-        if (!folder.hasAttribute("collapsed")) {
-          event.stopPropagation();
-          event.preventDefault();
-          const hidden = (folder.allItems || []).filter((item) => item.style.height === "0px" || item.style.opacity === "0");
-          if (hidden.length) {
-            window.gZenFolders?.styleCleanup?.(hidden);
-          }
-          const after = box?.getBoundingClientRect().height ?? 0;
-          if (Math.abs(after - before) > 0.5) {
-            animateFolderHeight(box, before, after, { duration: 220, easing: "cubic-bezier(0.42, 0, 0.58, 1)" });
-          }
-        }
-      },
-      true
-    );
-
-    // Closed again, or a folder round it opened or closed, or the closed folder no
-    // longer showing a tab, it's back to how Zen has it
-    window.addEventListener(
-      "TabGroupCollapse",
-      (event) => {
-        const folder = event.target;
-        if (!isFolder(folder)) {
-          return;
-        }
-        unmarkWithin(folder);
-        if (!folder.hasAttribute(OPEN_IN_CLOSED)) {
-          return;
-        }
-        // (the closed folder's rules take them once they've shrunk away)
-        folder.setAttribute(CLOSING_IN_CLOSED, "true");
-        const moving = swing(folder, false);
-        clearTimeout(folder.ziaClosingTimer);
-        folder.ziaClosingTimer = setTimeout(() => {
-          folder.removeAttribute(CLOSING_IN_CLOSED);
-          if (folder.hasAttribute("collapsed")) {
-            folder.removeAttribute(OPEN_IN_CLOSED);
-          }
-          // shut as Zen leaves the tabs it hides, held so in their own style: left to
-          // the closed folder's rules alone, they sprang back to full height for a
-          // moment as the folder round it next opened, the tab shown dropping down
-          for (const animation of moving) {
-            try {
-              animation.commitStyles();
-            } catch (err) {}
-            animation.cancel();
-          }
-        }, IN_CLOSED_MS + 40);
-      },
-      true
-    );
-    window.addEventListener(
-      "TabGroupExpand",
-      (event) => {
-        const folder = event.target;
-        if (!isFolder(folder)) {
-          return;
-        }
-        unmarkWithin(folder);
-        if (folder.hasAttribute(OPEN_IN_CLOSED)) {
-          clearTimeout(folder.ziaClosingTimer);
-          folder.removeAttribute(CLOSING_IN_CLOSED);
-          swing(folder, true);
-        }
-      },
-      true
-    );
-    const tabs = gBrowser.tabContainer;
-    if (tabs) {
-      new MutationObserver((records) => {
-        for (const { target } of records) {
-          if (isFolder(target) && !target.hasAttribute("has-active")) {
-            unmarkWithin(target);
-          }
-        }
-      }).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["has-active"] });
-    }
-  }
-
-  // Pinned tabs tucked away keep showing the open tab among them, as a closed folder
-  // does. Once a tab outside is chosen they all shut at the name's speed, and folders
-  // that were showing the tab are closed properly once out of sight.
-  function tuckAwayUnopenedPins() {
-    gBrowser.tabContainer.addEventListener("TabSelect", async (event) => {
-      const tab = event.target;
-      if (!tab || (tab.pinned && !tab.hasAttribute("zen-essential"))) {
-        return;
-      }
-      const pins = window.gZenWorkspaces?.activeWorkspaceElement?.collapsiblePins;
-      const zen = window.gZenFolders;
-      if (!zen || !pins?.collapsed || !pins.hasAttribute("has-active") || pins.contains(tab)) {
-        return;
-      }
-      try {
-        // As its "-" does (the tab left open): the tab shown goes, its folder
-        // and the pinned tabs shutting round it together
-        const shown = [...(pins.groupContainer?.querySelectorAll?.(".tabbrowser-tab[folder-active]") || [])];
-        if (shown.length && zen.animateUnload) {
-          await Promise.all(
-            shown.map((one) => {
-              const folder = one.group?.hasAttribute("split-view-group") ? one.group.group : one.group;
-              return zen.animateUnload(folder || pins, one);
-            })
-          );
-          return;
-        }
-        const folders = pins.childActiveGroups || [];
-        pins.removeAttribute("has-active");
-        pins.activeTabs = [];
-        await zen.animateCollapse(pins);
-        if (!pins.collapsed || pins.hasAttribute("has-active")) {
-          return;
-        }
-        for (const folder of folders) {
-          if (!folder.isConnected || !folder.hasAttribute("has-active")) {
-            continue;
-          }
-          folder.removeAttribute("has-active");
-          folder.activeTabs = [];
-          for (const shown of folder.querySelectorAll("[folder-active]")) {
-            shown.removeAttribute("folder-active");
-            (shown.group?.hasAttribute("split-view-group") ? shown.group : shown).style.removeProperty("--zen-folder-indent");
-          }
-          zen.styleCleanup(folder.allItemsRecursive || folder.allItems || []);
-          if (folder.collapsed) {
-            folder.groupContainer?.setAttribute("hidden", "true");
-            if (folder.groupStartElement) {
-              folder.groupStartElement.style.marginTop = "-4px";
-            }
-          }
-        }
-      } catch (err) {
-        noteError("tuck away pins", err);
-      }
-    });
-  }
-
-  // Pinned tabs tucked away with none shown any more: Zen measured the push while the
-  // folders were still squashed, so pushed too little and the separator went with
-  // them. Once Zen is done they're pushed their whole height, the separator staying.
-  function keepSeparatorWhenPinsTuck() {
-    const fix = (pins) => {
-      if (!pins?.isConnected || !pins.collapsed || pins.hasAttribute("has-active")) {
-        return;
-      }
-      const start = pins.groupStartElement;
-      const box = pins.groupContainer;
-      const sep = box?.separatorElement || box?.querySelector?.(".pinned-tabs-container-separator");
-      if (!start || !box || box.hasAttribute("hidden")) {
-        return;
-      }
-      if (start.getAnimations().some((a) => a.playState === "running")) {
-        requestAnimationFrame(() => fix(pins));
-        return;
-      }
-      const items = pins.allItems || [];
-      window.gZenFolders?.styleCleanup?.(items.filter((item) => item.style.height === "0px" || item.style.opacity === "0"));
-      start.style.marginTop = "0px";
-      const full = box.getBoundingClientRect().height - (sep ? sep.getBoundingClientRect().height : 0);
-      start.style.marginTop = `${-(full + 4)}px`;
-    };
-    // (the moment the list shrinks, before it's drawn: put right later, the separator
-    // went and came back)
-    const watched = new WeakSet();
-    const watch = () => {
-      const pins = window.gZenWorkspaces?.activeWorkspaceElement?.collapsiblePins;
-      const box = pins?.groupContainer;
-      if (!box || watched.has(box)) {
-        return;
-      }
-      watched.add(box);
-      new ResizeObserver(() => {
-        const sep = box.separatorElement || box.querySelector(".pinned-tabs-container-separator");
-        if (sep && sep.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1) {
-          fix(pins);
-        }
-      }).observe(box);
-    };
-    watch();
-    window.addEventListener("ZenWorkspacesUIUpdate", watch);
-    gBrowser.tabContainer.addEventListener("TabSelect", watch);
-    new MutationObserver((records) => {
-      for (const record of records) {
-        const pins = record.target;
-        if (pins === window.gZenWorkspaces?.activeWorkspaceElement?.collapsiblePins && record.oldValue !== null && !pins.hasAttribute("has-active")) {
-          requestAnimationFrame(() => fix(pins));
-        }
-      }
-    }).observe(document.documentElement, {
-      subtree: true,
-      attributes: true,
-      attributeOldValue: true,
-      attributeFilter: ["has-active"],
-    });
-  }
-
-  // A folder opening round an open inner folder: Zen reveals only its own rows, so
-  // the inner folder's tabs stayed hidden until tidied, then snapped in.
-  function revealOpenSubfolders() {
-    window.addEventListener(
-      "TabGroupExpand",
-      (event) => {
-        const folder = event.target;
-        if (folder?.localName !== "zen-folder") {
-          return;
-        }
-        for (const inner of folder.querySelectorAll("zen-folder:not([collapsed]):not([has-active])")) {
-          const hidden = (inner.allItems || []).filter((item) => item.style.height === "0px" || item.style.opacity === "0");
-          if (hidden.length) {
-            window.gZenFolders?.styleCleanup?.(hidden);
-          }
-        }
-      },
-      true
-    );
-  }
-
-  function keepFolderNamesInCollapsedSpaces() {
-    const timers = new WeakMap();
-    const update = (space) => {
-      clearTimeout(timers.get(space));
-      if (space.hasAttribute("collapsedpinnedtabs")) {
-        space.setAttribute("zia-keep-folder-names", "true");
-        return;
-      }
-      if (space.hasAttribute("zia-keep-folder-names")) {
-        timers.set(space, setTimeout(() => {
-          if (!space.hasAttribute("collapsedpinnedtabs")) {
-            space.removeAttribute("zia-keep-folder-names");
-          }
-        }, SPACE_OPEN_MS));
-      }
-    };
-    new MutationObserver((records) => {
-      for (const record of records) {
-        if (record.target.localName === "zen-workspace") {
-          update(record.target);
-        }
-      }
-    }).observe(document.documentElement, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["collapsedpinnedtabs"],
-    });
-    for (const space of document.querySelectorAll("zen-workspace[collapsedpinnedtabs]")) {
-      update(space);
     }
   }
   let edgeFrame = null;
@@ -6752,8 +5759,6 @@
     }
     // Ultra's effects, on unless switched off (the stylesheet reads it too)
     set("zia.ultra", true);
-    // Downloads a model the first time, so it's something to opt into
-    set("zia.features.folder-icon-suggest", false);
 
     for (const name of ZIA_OPTIONS) {
       set(name, true);
@@ -7316,7 +6321,7 @@
     watchPrefs(WATCHED_OPTIONS, onChange);
   }
 
-  const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "folder-icon-suggest", "tab-hover-cards", "tab-numbers"];
+  const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "tab-hover-cards", "tab-numbers"];
 
   function featureOn(name) {
     try {
@@ -8453,771 +7458,8 @@
     syncPanelOpen();
   }
 
-  const ICON_SYNONYMS = {
-    flight: "plane", flights: "plane", fly: "plane", airline: "plane",
-    travel: "plane", trip: "luggage", holiday: "luggage", vacation: "luggage",
-    hike: "mountain", hikes: "mountain", hiking: "mountain", trail: "mountain",
-    walk: "mountain", climb: "mountain", outdoors: "tree", camping: "tent",
-    shop: "shopping-cart", shopping: "shopping-cart", buy: "shopping-cart",
-    order: "package", orders: "package", delivery: "truck",
-    money: "wallet", bank: "building-bank", budget: "wallet", invoice: "file-invoice",
-    pay: "credit-card", payment: "credit-card", finance: "chart-line",
-    code: "code", coding: "code", github: "brand-github", git: "git-branch",
-    dev: "terminal", api: "braces", server: "server",
-    docs: "file-text", doc: "file-text", notes: "note", note: "note",
-    read: "book", reading: "book", book: "book", books: "books",
-    music: "music", song: "music", playlist: "playlist",
-    video: "video", videos: "video", film: "movie", movie: "movie",
-    movies: "movie", watch: "device-tv", stream: "broadcast",
-    game: "device-gamepad-2", games: "device-gamepad-2", gaming: "device-gamepad-2",
-    health: "heartbeat", medical: "first-aid-kit", doctor: "stethoscope",
-    fitness: "barbell", gym: "barbell", run: "run",
-    food: "tools-kitchen-2", recipe: "chef-hat", recipes: "chef-hat",
-    cook: "chef-hat", coffee: "coffee", drink: "beer",
-    work: "briefcase", job: "briefcase", jobs: "briefcase", career: "briefcase",
-    meeting: "users-group", team: "users-group", email: "mail",
-    mail: "mail", inbox: "inbox", calendar: "calendar", schedule: "calendar",
-    home: "home", house: "home", rent: "home", property: "building",
-    car: "car", cars: "car", drive: "car", train: "train", transport: "bus",
-    photo: "photo", photos: "brand-cohost", picture: "photo", design: "palette",
-    art: "palette", draw: "pencil", ai: "sparkles", chat: "message-circle",
-    news: "news", weather: "cloud", forecast: "cloud",
-    learn: "school", course: "school", study: "school",
-    school: "school", plan: "list-check", todo: "list-check",
-    tasks: "list-check", project: "layout-kanban", idea: "bulb",
-    settings: "settings", tools: "tool", security: "shield-check",
-    password: "key", login: "login", account: "user-circle",
-    pet: "paw", dog: "dog", cat: "cat", garden: "plant",
-    gift: "gift", wedding: "heart", baby: "baby-bottle", kids: "baby-bottle",
-  };
-
-  const ICON_STOPWORDS = new Set([
-    "the", "and", "for", "with", "from", "your", "you", "that", "this", "new",
-    "how", "what", "when", "why", "are", "was", "will", "can", "all", "our",
-    "www", "com", "net", "org", "html", "php", "index", "home", "page", "site",
-    "search", "google", "best", "top", "free", "online", "official", "site",
-    "folder", "group", "tab", "tabs", "untitled",
-  ]);
-
-  function iconWords(text) {
-    return String(text || "")
-      .toLowerCase()
-      .split(/[^a-z]+/)
-      .filter((word) => word.length > 2 && !ICON_STOPWORDS.has(word));
-  }
-
-  function folderWordWeights(folder) {
-    const weights = new Map();
-    const add = (text, weight) => {
-      for (const word of iconWords(text)) {
-        weights.set(word, (weights.get(word) || 0) + weight);
-      }
-    };
-    add(folder.label || folder.getAttribute("label"), 3);
-    for (const tab of folder.tabs || []) {
-      add(tab.label, 1);
-      try {
-        add(tab.linkedBrowser?.currentURI?.host?.replace(/^www\./, ""), 0.5);
-      } catch (err) {
-        noteError("folder names local model: add", err);
-      }
-    }
-    return weights;
-  }
-
-  // The icon names the suggestions choose from: Tabler's outline icons
-  // (icon picker)
-  const suggestableIcons = () => tablerIcons().filter((icon) => icon.outline);
-  const iconURL = (name) => `${ICON_DIR}/outline/${name}.svg`;
-
-  function suggestFolderIcon(folder) {
-    const weights = folderWordWeights(folder);
-    if (!weights.size) {
-      return null;
-    }
-    const names = suggestableIcons().map((icon) => icon.name);
-    if (!names.length) {
-      return null;
-    }
-    let best = null;
-    let bestScore = 0;
-    for (const name of names) {
-      const parts = name.split("-");
-      let score = 0;
-      for (const [word, weight] of weights) {
-        if (name === word) {
-          score += weight * 4;
-        } else if (parts.includes(word)) {
-          score += weight * 2;
-        } else if (ICON_SYNONYMS[word] === name) {
-          score += weight * 3;
-        }
-      }
-      if (!score) {
-        continue;
-      }
-      score -= (parts.length - 1) * 0.1;
-      if (score > bestScore) {
-        bestScore = score;
-        best = name;
-      }
-    }
-    return bestScore >= 2 ? iconURL(best) : null;
-  }
-
-  const DEFAULT_FOLDER_NAMES = /^(new folder|folder|untitled|new group)$/i;
-
-  function titleCase(text) {
-    return text
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => (word.length > 3 ? word[0].toUpperCase() + word.slice(1) : word.toUpperCase()))
-      .join(" ");
-  }
-
-  function folderTabHosts(folder) {
-    const hosts = [];
-    for (const tab of folder.tabs || []) {
-      try {
-        const host = tab.linkedBrowser?.currentURI?.host?.replace(/^www\./, "");
-        if (host) {
-          hosts.push(host);
-        }
-      } catch (err) {
-        noteError("folder names local model: folderTabHosts", err);
-      }
-    }
-    return hosts;
-  }
-
-  function suggestFolderName(folder) {
-    const tabs = folder.tabs || [];
-    if (tabs.length < 2) {
-      return null;
-    }
-    const hosts = folderTabHosts(folder);
-    if (hosts.length === tabs.length && new Set(hosts).size === 1) {
-      const parts = hosts[0].split(".");
-      const brand = parts.length > 2 ? parts[parts.length - 2] : parts[0];
-      if (brand && brand.length > 2) {
-        return titleCase(brand);
-      }
-    }
-
-    const pieces = new Map();
-    for (const tab of tabs) {
-      const seen = new Set();
-      for (const piece of String(tab.label || "").split(/\s[-|—·]\s/)) {
-        const trimmed = piece.trim();
-        if (trimmed.length > 2 && trimmed.length < 30 && !seen.has(trimmed)) {
-          seen.add(trimmed);
-          pieces.set(trimmed, (pieces.get(trimmed) || 0) + 1);
-        }
-      }
-    }
-    for (const [piece, count] of pieces) {
-      if (count === tabs.length) {
-        return piece;
-      }
-    }
-
-    const inside = new Map();
-    for (const tab of tabs) {
-      for (const word of iconWords(tab.label)) {
-        inside.set(word, (inside.get(word) || 0) + 1);
-      }
-    }
-    const outside = new Map();
-    for (const tab of gBrowser.tabs) {
-      if (tabs.includes(tab)) {
-        continue;
-      }
-      for (const word of new Set(iconWords(tab.label))) {
-        outside.set(word, (outside.get(word) || 0) + 1);
-      }
-    }
-    const top = [...inside.entries()]
-      .filter(([, count]) => count > 1)
-      .map(([word, count]) => [word, count / (1 + (outside.get(word) || 0))])
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 2)
-      .map(([word]) => word);
-    return top.length ? titleCase(top.join(" ")) : null;
-  }
-
-  const EMBED_CACHE = "zia-icon-vectors-tabler.json";
-  const EMBED_MODEL = "Xenova/all-MiniLM-L6-v2";
-  let embedEngine = null;
-  let iconVectors = null;
-
-  async function textEmbedder() {
-    if (embedEngine) {
-      return embedEngine;
-    }
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    embedEngine = await createEngine({
-      taskName: "feature-extraction",
-      featureId: "simple-text-embedder",
-      modelId: EMBED_MODEL,
-      dtype: "q8",
-    });
-    return embedEngine;
-  }
-
-  function readVectors(result, count) {
-    if (!result) {
-      return null;
-    }
-    if (Array.isArray(result) && Array.isArray(result[0])) {
-      return result;
-    }
-    const flat = result.data || result.output || result;
-    if (!flat || typeof flat.length !== "number") {
-      return null;
-    }
-    const dims = Math.floor(flat.length / count);
-    const out = [];
-    for (let i = 0; i < count; i++) {
-      out.push(Array.from(flat.slice(i * dims, (i + 1) * dims)));
-    }
-    return out;
-  }
-
-  function normalise(vector) {
-    let sum = 0;
-    for (const value of vector) {
-      sum += value * value;
-    }
-    const length = Math.sqrt(sum) || 1;
-    return vector.map((value) => value / length);
-  }
-
-  async function embedTexts(texts) {
-    const engine = await textEmbedder();
-    const result = await engine.run({
-      args: [texts],
-      options: { pooling: "mean", normalize: true },
-    });
-    const vectors = readVectors(result, texts.length);
-    return vectors ? vectors.map(normalise) : null;
-  }
-
-  function cachePath() {
-    return PathUtils.join(PathUtils.profileDir, EMBED_CACHE);
-  }
-
-  async function loadIconVectors() {
-    if (iconVectors) {
-      return iconVectors;
-    }
-    try {
-      const raw = JSON.parse(await IOUtils.readUTF8(cachePath()));
-      if (raw.model === EMBED_MODEL && raw.names?.length === suggestableIcons().length && raw.data) {
-        const bytes = Uint8Array.from(atob(raw.data), (c) => c.charCodeAt(0));
-        iconVectors = { names: raw.names, dims: raw.dims, data: new Int8Array(bytes.buffer) };
-        return iconVectors;
-      }
-    } catch (err) {
-      noteError("folder names local model: loadIconVectors", err);
-    }
-    return null;
-  }
-
-  // An icon's name and its first few search tags, which say more about what
-  // it means than the name alone
-  function iconPhrase(icon) {
-    const tags = icon.words.split(" ").filter(Boolean).slice(0, 4);
-    return `${icon.name.split("-").join(" ")} icon${tags.length ? `: ${tags.join(", ")}` : ""}`;
-  }
-
-  async function buildIconVectors() {
-    const icons = suggestableIcons();
-    const names = icons.map((icon) => icon.name);
-    if (!names.length) {
-      return null;
-    }
-    const all = [];
-    let dims = 0;
-    for (let i = 0; i < icons.length; i += 64) {
-      const batch = icons.slice(i, i + 64);
-      const vectors = await embedTexts(batch.map(iconPhrase));
-      if (!vectors) {
-        return null;
-      }
-      dims = vectors[0].length;
-      all.push(...vectors);
-    }
-    const data = new Int8Array(all.length * dims);
-    all.forEach((vector, row) => {
-      vector.forEach((value, col) => {
-        data[row * dims + col] = Math.max(-127, Math.min(127, Math.round(value * 127)));
-      });
-    });
-    iconVectors = { names, dims, data };
-    try {
-      await IOUtils.writeUTF8(
-        cachePath(),
-        JSON.stringify({
-          model: EMBED_MODEL,
-          dims,
-          names,
-          data: base64(new Uint8Array(data.buffer)),
-        })
-      );
-    } catch (err) {
-      console.warn("[Zia] Couldn't save the icon vectors; they'll be built again next time.", err);
-    }
-    return iconVectors;
-  }
-
-  // In chunks: all the bytes at once are too many arguments for one call
-  function base64(bytes) {
-    let text = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(text);
-  }
-
-  function nearestIcon(vector, vectors) {
-    const { names, dims, data } = vectors;
-    let best = null;
-    let bestScore = -1;
-    for (let row = 0; row < names.length; row++) {
-      let score = 0;
-      for (let col = 0; col < dims; col++) {
-        score += vector[col] * (data[row * dims + col] / 127);
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        best = names[row];
-      }
-    }
-    return { name: best, score: bestScore };
-  }
-
-  function folderText(folder) {
-    const parts = [];
-    const label = (folder.name || folder.label || "").trim();
-    if (label && !DEFAULT_FOLDER_NAMES.test(label)) {
-      parts.push(label);
-    }
-    for (const tab of (folder.tabs || []).slice(0, 8)) {
-      const title = String(tab.label || "").trim();
-      if (title) {
-        parts.push(title);
-      }
-    }
-    return parts.join(". ");
-  }
-
-  async function suggestIconByMeaning(folder) {
-    const text = folderText(folder);
-    if (!text) {
-      return null;
-    }
-    const vectors = (await loadIconVectors()) || (await buildIconVectors());
-    if (!vectors) {
-      return null;
-    }
-    const embedded = await embedTexts([text]);
-    if (!embedded) {
-      return null;
-    }
-    const { name, score } = nearestIcon(embedded[0], vectors);
-    return score >= 0.28 ? iconURL(name) : null;
-  }
-
-  let nameEngine = null;
-  let nameEngineTried = false;
-
-  async function namingEngine() {
-    if (nameEngineTried) {
-      return nameEngine;
-    }
-    nameEngineTried = true;
-    const { createEngine } = ChromeUtils.importESModule(
-      "chrome://global/content/ml/EngineProcess.sys.mjs"
-    );
-    for (const options of [
-      { taskName: "text2text-generation", featureId: "smart-tab-topic" },
-      { taskName: "text2text-generation" },
-    ]) {
-      try {
-        nameEngine = await createEngine(options);
-        return nameEngine;
-      } catch (err) {
-        console.warn("[Zia] Naming engine not available:", options, err.message);
-      }
-    }
-    return null;
-  }
-
-  function readGeneratedText(result) {
-    if (!result) {
-      return "";
-    }
-    if (typeof result === "string") {
-      return result;
-    }
-    if (Array.isArray(result)) {
-      return readGeneratedText(result[0]);
-    }
-    return result.generated_text || result.text || result.output || "";
-  }
-
-  function tidyName(raw, tabs) {
-    let name = String(raw || "")
-      .replace(/["'`]/g, "")
-      .replace(/^(a|an|the)\s+/i, "")
-      .split(/[\n.:;]/)[0]
-      .trim();
-    if (!name) {
-      return null;
-    }
-    name = name.split(/\s+/).slice(0, 3).join(" ");
-    const echoed = tabs.some((tab) => String(tab.label || "").toLowerCase().startsWith(name.toLowerCase()));
-    if (name.length < 3 || name.length > 28 || echoed) {
-      return null;
-    }
-    return titleCase(name);
-  }
-
-  async function suggestNameByModel(folder) {
-    const tabs = (folder.tabs || []).slice(0, 8);
-    if (tabs.length < 2) {
-      return null;
-    }
-    const engine = await namingEngine();
-    if (!engine) {
-      return null;
-    }
-    const titles = tabs.map((tab) => `- ${String(tab.label || "").slice(0, 80)}`).join("\n");
-    const prompt = `Give a short two word label for this group of browser tabs:\n${titles}\nLabel:`;
-    const result = await engine.run({ args: [prompt], options: { max_new_tokens: 8 } });
-    return tidyName(readGeneratedText(result), tabs);
-  }
-
-  function findNameEditor(folder) {
-    const roots = [folder.labelElement, folder.labelElement?.shadowRoot, folder, folder.shadowRoot];
-    for (const root of roots) {
-      const editor = root?.querySelector?.("input, textarea, [contenteditable='true']");
-      if (editor) {
-        return editor;
-      }
-    }
-    const active = folder.ownerDocument.activeElement;
-    return folder.contains(active) || folder.labelElement?.contains?.(active) ? active : null;
-  }
-
-  function renameFolder(folder, name) {
-    const label = folder.labelElement;
-    const editor = findNameEditor(folder);
-    if (editor) {
-      if ("value" in editor) {
-        editor.value = name;
-      } else {
-        editor.textContent = name;
-      }
-      editor.dispatchEvent(new Event("input", { bubbles: true }));
-      editor.dispatchEvent(new Event("change", { bubbles: true }));
-      for (const type of ["keydown", "keypress", "keyup"]) {
-        editor.dispatchEvent(
-          new KeyboardEvent(type, { key: "Enter", keyCode: 13, bubbles: true })
-        );
-      }
-      editor.blur?.();
-    }
-    if (typeof label?.onRenameFinished === "function") {
-      label.onRenameFinished(name);
-    } else {
-      folder.name = name;
-      folder.dispatchEvent(new CustomEvent("ZenFolderRenamed", { bubbles: true }));
-    }
-    for (const method of ["finishRename", "stopRename", "stopEditing", "blur"]) {
-      try {
-        label?.[method]?.();
-      } catch (err) {
-        noteError("folder names local model: renameFolder", err);
-      }
-    }
-    label?.removeAttribute?.("editing");
-    folder.removeAttribute("editing");
-    folder.ownerDocument.activeElement?.blur?.();
-  }
-
-  function showFolderSkeleton(folder) {
-    try {
-      const container = folder.querySelector(".tab-group-label-container") || folder;
-      if (container.querySelector(".zia-skeleton-overlay")) {
-        return;
-      }
-      const doc = folder.ownerDocument;
-      const containerRect = container.getBoundingClientRect();
-      const iconEl = folder.querySelector(".tab-group-folder-icon");
-      const iconRect = iconEl?.getBoundingClientRect();
-      const label = folder.labelElement;
-      const fontSize = parseFloat(getComputedStyle(label || container).fontSize) || 13;
-      const size = Math.max(9, Math.round(fontSize * 0.85));
-      const iconCentre = iconRect?.width
-        ? iconRect.left - containerRect.left + iconRect.width / 2
-        : 16;
-      const iconLeft = Math.round(iconCentre - size / 2);
-      const labelRect = label?.getBoundingClientRect();
-      const textLeft = Math.round(
-        labelRect?.width
-          ? labelRect.left - containerRect.left
-          : (iconRect?.right || 0) - containerRect.left + 8
-      );
-      const overlay = doc.createElement("div");
-      overlay.className = "zia-skeleton-overlay";
-      overlay.style.cssText = `position:absolute;inset:0;pointer-events:none;z-index:5;`;
-      const block = (left, width, height, radius) => {
-        const el = doc.createElement("div");
-        el.className = "zia-skeleton-block";
-        el.style.cssText =
-          `position:absolute;left:${left}px;top:50%;transform:translateY(-50%);` +
-          `width:${width}px;height:${height}px;border-radius:${radius}px;`;
-        return el;
-      };
-      overlay.appendChild(block(iconLeft, size, size, Math.round(size / 3.5)));
-      overlay.appendChild(block(textLeft, 88, size, Math.round(size / 3.5)));
-      if (getComputedStyle(container).position === "static") {
-        container.style.position = "relative";
-      }
-      container.setAttribute("zia-skeleton-on", "true");
-      container.appendChild(overlay);
-    } catch (err) {
-      console.warn("[Zia] Couldn't show the folder placeholder:", err);
-    }
-  }
-
-  function hideFolderSkeleton(folder) {
-    const container = folder.querySelector(".tab-group-label-container") || folder;
-    container.querySelector(".zia-skeleton-overlay")?.remove();
-    container.removeAttribute("zia-skeleton-on");
-    container.style.removeProperty("position");
-  }
-  const isDefaultName = (name) => !name || DEFAULT_FOLDER_NAMES.test(name);
-
-  function currentFolderName(folder) {
-    const editor = findNameEditor(folder);
-    const name = editor ? ("value" in editor ? editor.value : editor.textContent) : folder.name;
-    return (name || "").trim();
-  }
-
-  function folderIconURL(folder) {
-    if (folder.localName === "zen-folder") {
-      return folder.iconURL;
-    }
-    const icon = folder.querySelector(":scope > .tab-group-label-container .tab-group-icon > :is(.group-icon, label)");
-    if (icon) {
-      return icon.localName === "label" ? icon.textContent : icon.getAttribute("src");
-    }
-    return window.advancedTabGroups?.savedIcons?.[folder.id] || "";
-  }
-
-  function setFolderIcon(folder, icon) {
-    if (folder.localName === "zen-folder") {
-      window.gZenFolders?.setFolderUserIcon(folder, icon);
-    } else {
-      window.advancedTabGroups?.applyGroupIcon(folder, icon);
-    }
-  }
-
-  // A folder mostly of one site gets that site's own icon when Tabler has
-  // it (a folder of YouTube videos gets YouTube's, not one guessed from the
-  // videos' titles). The site is its name without subdomains or the ending
-  // (music.youtube.com and youtu.be are both YouTube).
-  const BRAND_ALIASES = { youtu: "youtube", twitter: "x", fb: "facebook", ycombinator: "ycombinator", googleusercontent: "google" };
-  const BRAND_MAJORITY = 0.5;
-
-  function siteBrand(host) {
-    const parts = String(host || "").toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
-    if (parts.length < 2) {
-      return null;
-    }
-    // co.uk, com.au and the like: the name is one further in
-    const secondLevel = parts.length > 2 && parts[parts.length - 2].length <= 3 && parts[parts.length - 1].length === 2;
-    const name = parts[parts.length - (secondLevel ? 3 : 2)];
-    return BRAND_ALIASES[name] || name;
-  }
-
-  function brandIconForFolder(folder) {
-    const tabs = folder.tabs || [];
-    if (!tabs.length) {
-      return null;
-    }
-    const counts = new Map();
-    for (const tab of tabs) {
-      let brand = null;
-      try {
-        brand = siteBrand(tab.linkedBrowser?.currentURI?.host);
-      } catch (err) {
-        brand = null;
-      }
-      if (brand) {
-        counts.set(brand, (counts.get(brand) || 0) + 1);
-      }
-    }
-    const [brand, count] = [...counts].sort((a, b) => b[1] - a[1])[0] || [];
-    if (!brand || count / tabs.length < BRAND_MAJORITY) {
-      return null;
-    }
-    const name = `brand-${brand}`;
-    return suggestableIcons().some((icon) => icon.name === name) ? iconURL(name) : null;
-  }
-
-  function applySuggestedFolderIcon(folder) {
-    if (!featureOn("folder-icon-suggest") || !isFolder(folder) || folderIconURL(folder)) {
-      return;
-    }
-    // A folder made empty (New Folder) has nothing to go by but its own
-    // default name, which only ever suggested a plain folder icon
-    // (Zen keeps a hidden placeholder tab in an empty folder: not a tab)
-    if (!(folder.tabs || []).some((tab) => !tab.hasAttribute("zen-empty-tab"))) {
-      return;
-    }
-    folder.setAttribute("zia-suggesting", "true");
-    showFolderSkeleton(folder);
-    setTimeout(async () => {
-      try {
-        if (!folder.isConnected) {
-          return;
-        }
-        if (!folderIconURL(folder)) {
-          let icon = brandIconForFolder(folder);
-          if (!icon) {
-            try {
-              icon = await suggestIconByMeaning(folder);
-            } catch (err) {
-              console.warn("[Zia] The embedding model wasn't available:", err);
-            }
-          }
-          icon = icon || suggestFolderIcon(folder);
-          if (icon && !folderIconURL(folder)) {
-            setFolderIcon(folder, icon);
-            folder.dispatchEvent(new CustomEvent("TabGroupUpdate", { bubbles: true }));
-          }
-        }
-        if (isDefaultName(currentFolderName(folder))) {
-          let name = null;
-          try {
-            name = await suggestNameByModel(folder);
-          } catch (err) {
-            console.warn("[Zia] Couldn't name the folder with the model:", err);
-          }
-          name = name || suggestFolderName(folder);
-          if (name && isDefaultName(currentFolderName(folder))) {
-            renameFolder(folder, name);
-          }
-        }
-      } catch (err) {
-        console.error("[Zia] Could not suggest a folder icon or name:", err);
-      } finally {
-        folder.removeAttribute("zia-suggesting");
-        hideFolderSkeleton(folder);
-      }
-    }, 600);
-  }
-
-  // Only a folder you've just made is named. Zen announces every folder it
-  // brings back at start-up the same way as a new one, and Cmd+Z can bring
-  // a deleted one back, so a restored "New Folder" was being renamed: the
-  // naming waits until the window's tabs are back, and sits out an undo.
-  const FOLDER_NAMING_SETTLE_MS = 3000;
-
-  function watchNewFolders() {
-    let ready = false;
-    const settle = () => setTimeout(() => (ready = true), FOLDER_NAMING_SETTLE_MS);
-    const restored = window.SessionStore?.promiseAllWindowsRestored;
-    if (restored) {
-      restored.then(settle, settle);
-    } else {
-      settle();
-    }
-    gBrowser.tabContainer.addEventListener("TabGroupCreate", (event) => {
-      if (!ready || Date.now() < (window.ziaReopeningUntil || 0) || wasDeletedFolder(event.target)) {
-        return;
-      }
-      requestAnimationFrame(() => requestAnimationFrame(() => applySuggestedFolderIcon(event.target)));
-    });
-  }
-
-  const FOLDER_DEFAULT_COLOR = "white";
-
-  const FOLDER_COLORS = [
-    ["white", "#fbfbfb"],
-    ["green", "#008b5d"],
-    ["blue", "#007fbd"],
-    ["purple", "#625da5"],
-    ["amber", "#c98400"],
-    ["pink", "#bd556b"],
-    ["red", "#cc4a55"],
-    ["orange", "#c95125"],
-  ];
-
-  const FOLDER_COLOR_PREF = "zia.folder-colors";
-
-  function readFolderColors() {
-    try {
-      return JSON.parse(Services.prefs.getStringPref(FOLDER_COLOR_PREF, "{}")) || {};
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function writeFolderColors(map) {
-    try {
-      Services.prefs.setStringPref(FOLDER_COLOR_PREF, JSON.stringify(map));
-    } catch (err) {
-      console.error("[Zia] Could not save the folder colours:", err);
-    }
-  }
-
-  function folderColorOf(value) {
-    if (!value) {
-      return null;
-    }
-    if (typeof value === "string") {
-      return value;
-    }
-    return value.color || null;
-  }
-
-  function paintFolder(folder, value) {
-    if (!folder) {
-      return;
-    }
-    const color = folderColorOf(value);
-    setAttr(folder, "zia-folder-color", color || null);
-  }
-
-  function setFolderColor(folder, color) {
-    if (!folder?.id) {
-      return;
-    }
-    const map = readFolderColors();
-    if (color) {
-      map[folder.id] = color;
-    } else {
-      delete map[folder.id];
-    }
-    writeFolderColors(map);
-    paintFolder(folder, color);
-  }
-
-  function restoreFolderColors() {
-    const map = readFolderColors();
-    for (const folder of document.querySelectorAll("zen-folder")) {
-      if (map[folder.id]) {
-        paintFolder(folder, map[folder.id]);
-      }
-    }
-  }
-
+// Excluded in fork: local AI folder naming disabled.
+// Excluded in fork: native Zen folder colors retained.
   function folderFromNode(node) {
     if (!node) {
       return null;
@@ -9233,812 +7475,8 @@
     }
     return node.closest?.("zen-folder") || null;
   }
-
-  function colorDotIcon(hex) {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7" fill="${hex}"/></svg>`;
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  }
-
-  function buildFolderColorMenu() {
-    const submenu = document.createXULElement("menu");
-    submenu.id = "zia-folder-color-menu";
-    submenu.setAttribute("label", "Folder Color");
-    const popup = document.createXULElement("menupopup");
-    for (const [name, hex] of FOLDER_COLORS) {
-      const item = document.createXULElement("menuitem");
-      item.className = "menuitem-iconic";
-      item.setAttribute("type", "radio");
-      item.setAttribute("name", "zia-folder-color");
-      item.setAttribute("label", name[0].toUpperCase() + name.slice(1));
-      item.setAttribute("image", colorDotIcon(hex));
-      item.setAttribute("zia-color", name);
-      item.addEventListener("command", () => {
-        const folder = submenu.ziaFolder;
-        const same = folder?.getAttribute("zia-folder-color") === name;
-        const clear = name === FOLDER_DEFAULT_COLOR || same;
-        setFolderColor(folder, clear ? null : name);
-      });
-      popup.appendChild(item);
-    }
-    submenu.appendChild(popup);
-    return submenu;
-  }
-
-  function addFolderColorPicker() {
-    let submenu = null;
-    document.addEventListener(
-      "popupshowing",
-      (event) => {
-        const menu = event.target;
-        if (menu?.id !== "zenFolderActions") {
-          return;
-        }
-
-        const trigger = menu.triggerNode || event.explicitOriginalTarget;
-        const folder = folderFromNode(trigger);
-        if (!folder?.isZenFolder) {
-          if (submenu) {
-            submenu.hidden = true;
-          }
-          return;
-        }
-
-        if (!submenu) {
-          submenu = buildFolderColorMenu();
-          const rename = document.getElementById("context_zenFolderRename");
-          if (rename?.parentElement === menu) {
-            menu.insertBefore(submenu, rename);
-          } else {
-            menu.appendChild(submenu);
-          }
-        }
-
-        submenu.hidden = false;
-        submenu.ziaFolder = folder;
-        const current = folder.getAttribute("zia-folder-color") || FOLDER_DEFAULT_COLOR;
-        for (const item of submenu.querySelector("menupopup").children) {
-          item.toggleAttribute("checked", item.getAttribute("zia-color") === current);
-        }
-      },
-      true
-    );
-  }
-
-  function watchFolderColors() {
-    restoreFolderColors();
-    setTimeout(restoreFolderColors, 1500);
-    gBrowser.tabContainer.addEventListener("TabGroupCreate", (event) => {
-      const saved = readFolderColors()[event.target?.id];
-      if (saved) {
-        paintFolder(event.target, saved);
-      }
-    });
-  }
-
-  const GROUP_COLOR_TOKEN = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/i;
-
-  // Advanced Tab Groups' picker colours are gradients, which color-mix can't take: the group gets
-  // the first stop. A group it leaves without a colour gets "transparent", which drew the folder
-  // icon and the name in nothing (#568): that group takes Zia's plain folder colour instead.
-  const clearColor = (color) => {
-    if (!color || color === "transparent") {
-      return true;
-    }
-    try {
-      return InspectorUtils.colorToRGBA(color)?.a === 0;
-    } catch (err) {
-      return false;
-    }
-  };
-  function paintGroupSwatch(group) {
-    if (group?.localName !== "tab-group" || group.hasAttribute("split-view-group")) {
-      return;
-    }
-    const style = getComputedStyle(group);
-    const color = style.getPropertyValue("--tab-group-color").trim();
-    const native = style.getPropertyValue("--tab-group-background-color").trim();
-    const stop = color.includes("gradient") ? color.match(GROUP_COLOR_TOKEN)?.[0] : null;
-    let swatch = stop ? `rgb(from ${stop} r g b)` : "";
-    if (!stop && clearColor(native) && clearColor(color)) {
-      swatch = "var(--zia-fc-white)";
-    }
-    if (group.style.getPropertyValue("--zia-group-swatch") === swatch) {
-      return;
-    }
-    setStyle(group, "--zia-group-swatch", swatch || null);
-  }
-
-  function watchGroupColors() {
-    const paintAll = () => document.querySelectorAll("tab-group:not([split-view-group])").forEach(paintGroupSwatch);
-    for (const type of ["TabGroupCreate", "TabGroupUpdate"]) {
-      gBrowser.tabContainer.addEventListener(type, (event) => paintGroupSwatch(event.target));
-    }
-    // Advanced Tab Groups recolours by writing --tab-group-color inline, without an event
-    new MutationObserver((records) => {
-      for (const record of records) {
-        paintGroupSwatch(record.target);
-      }
-    }).observe(gBrowser.tabContainer, { subtree: true, attributes: true, attributeFilter: ["style"] });
-    paintAll();
-    setTimeout(paintAll, 1500);
-  }
-
-  function addFolderCloseButton(folder) {
-    if (!folder?.isZenFolder) {
-      return;
-    }
-    const header = folder.querySelector(":scope > .tab-group-label-container");
-    if (!header || header.querySelector(":scope > .zia-folder-close")) {
-      return;
-    }
-    const button = document.createXULElement("image");
-    button.className = "zia-folder-close";
-    button.setAttribute("role", "button");
-    button.setAttribute("keyNav", "false");
-    button.setAttribute("tooltiptext", "Delete Folder");
-    button.addEventListener("mousedown", (event) => event.stopPropagation());
-    button.addEventListener("click", (event) => {
-      if (event.button !== 0) {
-        return;
-      }
-      event.stopPropagation();
-      event.preventDefault();
-      const removal =
-        typeof folder.delete === "function"
-          ? folder.delete()
-          : gBrowser.removeTabGroup(folder, { isUserTriggered: true });
-      Promise.resolve(removal).catch((err) => console.error("[Zia] Couldn't delete the folder:", err));
-    });
-    header.appendChild(button);
-  }
-
-  // Zia lets you make a folder before it has any tabs (Dia doesn't), so an
-  // empty one says so: open, it shows a dashed "Drag tabs here" slot, which
-  // steps aside for a tab dragged into it (chrome.css).
-  // Zen keeps a hidden placeholder tab in every empty folder, so a folder
-  // counts as empty when that's all it holds.
-  function isEmptyFolder(folder) {
-    const container = folder.querySelector(":scope > .tab-group-container");
-    if (!container) {
-      return false;
-    }
-    return ![...container.children].some(
-      (child) =>
-        child.localName === "zen-folder" ||
-        // (a split in it too: it kept its slot, showing under the split)
-        child.localName === "tab-group" ||
-        (child.classList.contains("tabbrowser-tab") && !child.hasAttribute("zen-empty-tab"))
-    );
-  }
-
-  // The slot is sized from a real tab in the sidebar (its background, the gaps
-  // around it and how far it's inset in a folder), so it's exactly where the
-  // first tab will sit, and a tab dragged in replaces it without anything
-  // moving. Measured from a tab inside an open folder when there is one.
-  const FOLDER_SLOT_INSET = { start: 14, end: 5 };
-  const rootPx = (name, fallback) => parseFloat(getComputedStyle(root).getPropertyValue(name)) || fallback;
-  let slotSize = "";
-  function measureFolderSlot() {
-    // (not a glance: its tab sits inside the one it came from, drawn as a
-    // small picture, and the slot shrank to that while a glance was open)
-    const visible = (tab) =>
-      tab.getBoundingClientRect().height > 8 &&
-      !tab.hasAttribute("zen-empty-tab") &&
-      !tab.hasAttribute("zen-glance-tab") &&
-      !tab.parentElement?.closest(".tabbrowser-tab");
-    const inFolder = [...document.querySelectorAll("zen-folder:not([collapsed]) > .tab-group-container > .tabbrowser-tab")].find(visible);
-    const tab =
-      inFolder || [...document.querySelectorAll("#tabbrowser-tabs .tabbrowser-tab:not([zen-essential])")].find(visible);
-    const bg = tab?.querySelector(":scope > .tab-stack > .tab-background");
-    if (!tab || !bg) {
-      return;
-    }
-    const t = tab.getBoundingClientRect();
-    const b = bg.getBoundingClientRect();
-    const style = getComputedStyle(tab);
-    const top = (parseFloat(style.marginTop) || 0) + (b.top - t.top);
-    const bottom = (parseFloat(style.marginBottom) || 0) + (t.bottom - b.bottom);
-    let start;
-    let end;
-    if (inFolder) {
-      const box = tab.parentElement.getBoundingClientRect();
-      start = b.left - box.left;
-      end = box.right - b.right;
-    } else {
-      start = FOLDER_SLOT_INSET.start + (b.left - t.left);
-      end = FOLDER_SLOT_INSET.end + (t.right - b.right);
-    }
-    // Same gap on the right as at the bottom, inside an open empty folder's box
-    const probe = document.querySelector("zen-folder[zia-empty]:not([collapsed])");
-    const container = probe?.querySelector(":scope > .tab-group-container");
-    if (probe && container) {
-      const box = getComputedStyle(probe, "::before");
-      const folderBox = probe.getBoundingClientRect();
-      const inner = container.getBoundingClientRect();
-      const boxRight = folderBox.right - (parseFloat(box.right) || 0);
-      const boxBottom = folderBox.bottom - (parseFloat(box.bottom) || 0);
-      // (the list's own padding below the slot is part of that gap)
-      const gap = boxBottom - (inner.bottom - (parseFloat(getComputedStyle(container).paddingBottom) || 0) - bottom);
-      if (gap > 0 && gap < 20) {
-        end = inner.right - (boxRight - gap);
-      }
-    }
-    const values = [top, bottom, start, end, b.height].map((n) => `${Math.round(n * 2) / 2}px`);
-    if (values.join(" ") === slotSize) {
-      return;
-    }
-    slotSize = values.join(" ");
-    ["mt", "mb", "ms", "me", "h"].forEach((name, i) => root.style.setProperty(`--zia-slot-${name}`, values[i]));
-  }
-
-  // The slot's dashes, drawn to its size so they're even all the way round
-  // at any sidebar width: two dashes centred on each corner, and on each
-  // side as many as fit, spread evenly between the corners' (each set on a
-  // whole screen pixel, so none blurs). Firefox's own dashes, spread to fit
-  // each side, fell between pixels and greyed; a fixed pattern drawn round
-  // the box came back to its start uneven.
-  const SLOT_DASH = 3;
-  const SLOT_GAP = 3;
-  function slotDashesPath(width, height, radius, dpr) {
-    const snap = (n) => Math.round(n * dpr) / dpr;
-    const c = radius - 0.5;
-    const arc = (Math.PI / 2) * c;
-    // the corner's two dashes, centred on its arc, a gap between them
-    const cornerPad = (arc - 2 * SLOT_DASH - SLOT_GAP) / 2;
-    const parts = [];
-    const corner = (cx, cy, from) => {
-      for (const start of [cornerPad, cornerPad + SLOT_DASH + SLOT_GAP]) {
-        const a1 = from + (start / arc) * (Math.PI / 2);
-        const a2 = from + ((start + SLOT_DASH) / arc) * (Math.PI / 2);
-        const x1 = cx + c * Math.cos(a1);
-        const y1 = cy + c * Math.sin(a1);
-        const x2 = cx + c * Math.cos(a2);
-        const y2 = cy + c * Math.sin(a2);
-        parts.push(`M${x1.toFixed(2)} ${y1.toFixed(2)}A${c} ${c} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`);
-      }
-    };
-    // a side from its start to its end, along x or y at a fixed other
-    const side = (from, to, fixed, horizontal) => {
-      const length = to - from;
-      // the gap at each end makes up a whole gap with the corner's pad
-      const end = Math.max(0, SLOT_GAP - cornerPad);
-      const n = Math.max(1, Math.round((length - 2 * end + SLOT_GAP) / (SLOT_DASH + SLOT_GAP)));
-      const gap = n > 1 ? (length - 2 * end - n * SLOT_DASH) / (n - 1) : 0;
-      for (let i = 0; i < n; i++) {
-        const a = n > 1 ? snap(from + end + i * (SLOT_DASH + gap)) : snap(from + (length - SLOT_DASH) / 2);
-        const b = a + SLOT_DASH;
-        parts.push(horizontal ? `M${a} ${fixed}H${b}` : `M${fixed} ${a}V${b}`);
-      }
-    };
-    const right = width - 0.5;
-    const bottom = height - 0.5;
-    corner(radius, radius, Math.PI);
-    side(radius, width - radius, 0.5, true);
-    corner(width - radius, radius, -Math.PI / 2);
-    side(radius, height - radius, right, false);
-    corner(width - radius, height - radius, 0);
-    side(radius, width - radius, bottom, true);
-    corner(radius, height - radius, Math.PI / 2);
-    side(radius, height - radius, 0.5, false);
-    return parts.join("");
-  }
-
-  function slotDashesImage(width, height, radius, dpr) {
-    const svg =
-      `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' viewBox='0 0 ${width} ${height}' preserveAspectRatio='none'>` +
-      `<path d='${slotDashesPath(width, height, radius, dpr)}' fill='none' stroke='context-stroke' stroke-width='1'/></svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  }
-
-  // The slot shows its dashes from a canvas of its folder's (-moz-element),
-  // redrawn to size at every step of a sidebar resize: a canvas shows its
-  // new drawing at once, where a new picture blanked while it loaded, and
-  // the last one stretched while it waited. The canvases sit off screen.
-  let slotCanvasHolder = null;
-  let slotCanvasCount = 0;
-  const slotCanvases = new Set();
-
-  function drawSlotCanvas(folder, container, width, height, radius, dpr) {
-    let canvas = folder.ziaSlotCanvas;
-    if (!canvas) {
-      if (!slotCanvasHolder) {
-        slotCanvasHolder = document.createElementNS(XHTML_NS, "div");
-        slotCanvasHolder.id = "zia-slot-canvases";
-        slotCanvasHolder.setAttribute("aria-hidden", "true");
-        slotCanvasHolder.style.cssText = "position: fixed; top: 0; left: -10000px; pointer-events: none;";
-        (document.body || document.documentElement).appendChild(slotCanvasHolder);
-      }
-      canvas = document.createElementNS(XHTML_NS, "canvas");
-      canvas.id = `zia-slot-dashes-${++slotCanvasCount}`;
-      canvas.style.display = "block";
-      slotCanvasHolder.appendChild(canvas);
-      canvas.ziaFolder = folder;
-      folder.ziaSlotCanvas = canvas;
-      slotCanvases.add(canvas);
-      folder.style.setProperty("--zia-slot-dashes-live", `-moz-element(#${canvas.id})`);
-    }
-    const color = getComputedStyle(container, "::after").stroke;
-    const key = `${width}x${height}@${dpr}:${color}`;
-    if (canvas.ziaKey === key) {
-      return;
-    }
-    canvas.ziaKey = key;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    const context = canvas.getContext("2d");
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.clearRect(0, 0, width, height);
-    context.lineWidth = 1;
-    // (a colour the canvas can't read leaves the stand-in)
-    context.strokeStyle = "rgba(255, 255, 255, 0.13)";
-    if (color && color !== "none") {
-      context.strokeStyle = color;
-    }
-    context.stroke(new Path2D(slotDashesPath(width, height, radius, dpr)));
-  }
-
-  function dropGoneSlotCanvases() {
-    for (const canvas of slotCanvases) {
-      if (!canvas.ziaFolder.isConnected) {
-        canvas.remove();
-        slotCanvases.delete(canvas);
-      }
-    }
-  }
-
-  // Each empty folder's slot gets its own (a folder inside another is
-  // narrower); the page's keeps the latest, for a tab dragged in from
-  // outside any folder. The slot's canvas is redrawn at once; the picture
-  // a dragged tab wears is drawn afresh once the width has held still for
-  // a moment, swapped in only once it's ready: drawn at every step, each
-  // new one blanked the dashes while it loaded.
-  const SLOT_DASHES_SETTLE_MS = 200;
-  let lastSlotDashes = "";
-  let slotDashesTimer = 0;
-  function drawSlotDashes() {
-    clearTimeout(slotDashesTimer);
-    drawSlotDashesNow(true);
-    // (a slot not drawn yet, a folder just made or opened, is drawn at once)
-    if ([...document.querySelectorAll("zen-folder[zia-empty]")].some((folder) => !folder.ziaSlotDashes)) {
-      drawSlotDashesNow();
-      return;
-    }
-    slotDashesTimer = setTimeout(() => drawSlotDashesNow(), SLOT_DASHES_SETTLE_MS);
-  }
-
-  function useSlotDashes(target, image) {
-    const url = image.slice(5, -2);
-    const picture = new Image();
-    picture.src = url;
-    picture.decode().catch(() => {}).then(() => target.style.setProperty("--zia-slot-dashes-image", image));
-  }
-
-  function drawSlotDashesNow(canvasOnly = false) {
-    dropGoneSlotCanvases();
-    const height = rootPx("--zia-slot-h", 35);
-    const inset = rootPx("--zia-slot-ms", 16) + rootPx("--zia-slot-me", 7);
-    const radius = rootPx("--zia-tab-radius", 9.5);
-    const dpr = window.devicePixelRatio || 1;
-    for (const folder of document.querySelectorAll("zen-folder[zia-empty]")) {
-      const container = folder.querySelector(":scope > .tab-group-container");
-      const style = container && getComputedStyle(container);
-      const box = container?.getBoundingClientRect();
-      const width = box
-        ? Math.round((box.width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - inset) * dpr) / dpr
-        : 0;
-      if (width < 2 * radius + 2 * SLOT_DASH || height < 2 * radius) {
-        continue;
-      }
-      drawSlotCanvas(folder, container, width, height, radius, dpr);
-      if (canvasOnly) {
-        continue;
-      }
-      const key = `${width}x${height}@${dpr}`;
-      if (folder.ziaSlotDashes !== key) {
-        folder.ziaSlotDashes = key;
-        const image = slotDashesImage(width, height, radius, dpr);
-        useSlotDashes(folder, image);
-        if (!folder.parentElement?.closest("zen-folder") && image !== lastSlotDashes) {
-          lastSlotDashes = image;
-          useSlotDashes(root, image);
-        }
-      }
-    }
-  }
-
-  // A folder emptied by moving its last tab out collapses; an open empty
-  // folder (new, or opened by hand) shows the slot.
-  const wasEmpty = new WeakMap();
-
-  function markEmptyFolders() {
-    let open = false;
-    for (const folder of document.querySelectorAll("zen-folder")) {
-      const empty = isEmptyFolder(folder);
-      folder.toggleAttribute("zia-empty", empty);
-      if (empty && wasEmpty.get(folder) === false && !folder.hasAttribute("collapsed")) {
-        try {
-          folder.collapsed = true;
-        } catch (err) {
-          noteError("folder empty: collapse", err);
-        }
-      }
-      wasEmpty.set(folder, empty);
-      open ||= empty && !folder.hasAttribute("collapsed");
-    }
-    if (open) {
-      measureFolderSlot();
-      drawSlotDashes();
-    }
-  }
-
-  function watchEmptyFolders() {
-    const tabs = document.getElementById("tabbrowser-tabs");
-    if (!tabs) {
-      return;
-    }
-    let frame = 0;
-    const schedule = () => {
-      if (!frame) {
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          markEmptyFolders();
-        });
-      }
-    };
-    new MutationObserver(schedule).observe(tabs, { childList: true, subtree: true });
-    // (the slot's canvas takes its dashes' colour: redrawn when a folder's
-    // colour changes, or the space turns light or dark)
-    new MutationObserver(schedule).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["zia-folder-color"] });
-    new MutationObserver(schedule).observe(root, { attributes: true, attributeFilter: ["zia-light"] });
-    // An empty folder opens by sliding its slot down into view, as a folder
-    // does its tabs. Emptied (its last tab dragged out) and shut, Zen had
-    // measured it with no slot showing, so it was only 4px up out of view
-    // and opened with a snap. It's put a slot's height up before Zen opens it.
-    window.addEventListener(
-      "TabGroupExpand",
-      (event) => {
-        const folder = event.target;
-        if (folder?.localName !== "zen-folder" || !folder.hasAttribute("zia-empty")) {
-          return;
-        }
-        const start = folder.groupStartElement;
-        if (!start) {
-          return;
-        }
-        const room = rootPx("--zia-slot-h", 35) + rootPx("--zia-slot-mt", 2) + rootPx("--zia-slot-mb", 2);
-        if ((parseFloat(getComputedStyle(start).marginTop) || 0) > -room) {
-          start.style.marginTop = `${-(room + 4)}px`;
-        }
-      },
-      true
-    );
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabClose", "TabMove", "TabGroupExpand"]) {
-      gBrowser.tabContainer.addEventListener(type, schedule);
-    }
-    window.addEventListener("ZenWorkspacesUIUpdate", schedule);
-    // The sidebar's width changes a tab's size
-    new ResizeObserver(schedule).observe(tabs);
-    schedule();
-  }
-
-  // Folders show a glass folder in their colour
-  // (or the space's) holding a sheet of paper for each tab in it, up to
-  // three: an empty folder is just the folder. It opens and closes with the
-  // folder, and a tab dropped in drops a sheet in with it. A folder given
-  // an icon of its own wears it on the glass front (or, right-clicked,
-  // shows it alone).
-  //
-  // Past three it becomes a glass archive box: the folder shrinks and blurs
-  // away and the box grows into focus. For each tab added the lid opens, a
-  // sheet drops in and the lid shuts; for each one taken out a sheet rises
-  // out. The box shows up to eight sheets; past that a sheet still goes in
-  // or out each time, without the pile growing. Its lid stays open while
-  // the folder is.
-  const FOLDER_ICON_MAX_SHEETS = 3;
-  const FOLDER_BOX_MAX_SHEETS = 8;
-  const FOLDER_ICON_DROP_MS = 650;
-  // the box's timings (ms): the morph, a sheet's way in, the lid open around it
-  const FOLDER_BOX_MORPH_MS = 560;
-  const FOLDER_BOX_LID_LEAD_MS = 120;
-  const FOLDER_BOX_SHEET_MS = 600;
-  const FOLDER_BOX_LID_MS = FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS + 120;
-
-  function folderIconBox(folder) {
-    return folder?.querySelector?.(":scope > .tab-group-label-container .tab-group-folder-icon");
-  }
-
-  function folderIconPart(parent, className) {
-    const el = document.createElementNS(XHTML_NS, "div");
-    el.className = className;
-    parent.append(el);
-    return el;
-  }
-
-  function addFolderIcon(folder) {
-    const box = folderIconBox(folder);
-    if (!box || box.querySelector(":scope > .zia-fi")) {
-      return;
-    }
-    const icon = document.createElementNS(XHTML_NS, "div");
-    icon.className = "zia-fi";
-    // the folder, back to front: its back, the sheets, the glass front
-    const fold = folderIconPart(icon, "zia-fi-fold");
-    for (const part of ["back", "sheet zia-fi-s3", "sheet zia-fi-s2", "sheet zia-fi-s1", "front"]) {
-      folderIconPart(fold, `zia-fi-${part}`);
-    }
-    // the folder's own icon, on the front of each (it tips with the front)
-    folderIconMark(fold.querySelector(".zia-fi-front"));
-    // the box, back to front: its inside, the pile, a passing sheet, the
-    // glass front, the lid
-    const archive = folderIconPart(icon, "zia-fb");
-    folderIconPart(archive, "zia-fb-back");
-    for (let i = 0; i < FOLDER_BOX_MAX_SHEETS; i++) {
-      folderIconPart(archive, "zia-fb-sheet").style.setProperty("--i", i);
-    }
-    folderIconPart(archive, "zia-fb-pass");
-    folderIconMark(folderIconPart(archive, "zia-fb-front"));
-    folderIconPart(archive, "zia-fb-lid");
-    box.append(icon);
-  }
-
-  function folderIconMark(front) {
-    const mark = document.createElementNS(XHTML_NS, "img");
-    mark.className = "zia-fi-mark";
-    mark.alt = "";
-    front.append(mark);
-  }
-
-  // A folder's own icon (Zen keeps it in its folder picture, an SVG
-  // <image>), shown alone in the folder's place; or, a folder at a time
-  // (right-click it, Show Icon on Folder), worn on the glass folder's
-  // front. Kept by folder id, as its colour is.
-  const FOLDER_ICON_ON_FOLDER_PREF = "zia.folder-icon-on-folder";
-
-  function readIconOnFolder() {
-    try {
-      return JSON.parse(Services.prefs.getStringPref(FOLDER_ICON_ON_FOLDER_PREF, "{}")) || {};
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function setIconOnFolder(folder, on) {
-    if (!folder?.id) {
-      return;
-    }
-    const map = readIconOnFolder();
-    if (on) {
-      map[folder.id] = true;
-    } else {
-      delete map[folder.id];
-    }
-    try {
-      Services.prefs.setStringPref(FOLDER_ICON_ON_FOLDER_PREF, JSON.stringify(map));
-    } catch (err) {
-      noteError("folder icon: save icon on folder", err);
-    }
-    folder.toggleAttribute("zia-icon-on-folder", on);
-  }
-
-  function restoreIconOnFolder() {
-    const map = readIconOnFolder();
-    for (const folder of document.querySelectorAll("zen-folder")) {
-      folder.toggleAttribute("zia-icon-on-folder", !!map[folder.id]);
-    }
-  }
-
-  function folderHasOwnIcon(folder) {
-    return !!folderIconBox(folder)?.querySelector("svg .icon image")?.getAttribute("href");
-  }
-
-  function addIconOnFolderMenuItem() {
-    let item = null;
-    document.addEventListener(
-      "popupshowing",
-      (event) => {
-        const menu = event.target;
-        if (menu?.id !== "zenFolderActions") {
-          return;
-        }
-        const folder = folderFromNode(menu.triggerNode || event.explicitOriginalTarget);
-        if (!item) {
-          item = document.createXULElement("menuitem");
-          item.id = "zia-folder-icon-on-folder";
-          item.setAttribute("type", "checkbox");
-          // (Zia ticks it from the folder, not the menu: a menu tick is
-          // there for any "checked", even "false")
-          item.setAttribute("autocheck", "false");
-          item.setAttribute("label", "Show Icon on Folder");
-          item.addEventListener("command", () => {
-            const folder = item.ziaFolder;
-            setIconOnFolder(folder, !folder?.hasAttribute("zia-icon-on-folder"));
-          });
-          const after = document.getElementById("zia-folder-color-menu") || document.getElementById("context_zenFolderRename");
-          if (after?.parentElement === menu) {
-            after.after(item);
-          } else {
-            menu.appendChild(item);
-          }
-        }
-        // only for a folder with an icon of its own
-        const shown = !!folder?.isZenFolder && folderHasOwnIcon(folder);
-        item.hidden = !shown;
-        item.ziaFolder = shown ? folder : null;
-        setAttr(item, "checked", shown && folder.hasAttribute("zia-icon-on-folder") ? "true" : null);
-      },
-      true
-    );
-  }
-
-  function syncFolderMark(folder) {
-    const box = folderIconBox(folder);
-    const href = box?.querySelector("svg .icon image")?.getAttribute("href") || null;
-    const icon = box?.querySelector(":scope > .zia-fi");
-    if (!icon) {
-      return;
-    }
-    folder.toggleAttribute("zia-fi-marked", !!href);
-    for (const mark of icon.querySelectorAll(".zia-fi-mark")) {
-      if (mark.getAttribute("src") !== href) {
-        setAttr(mark, "src", href);
-      }
-    }
-  }
-
-  // What's in a folder: its tabs (a split counts once) and folders
-  function folderItemCount(folder) {
-    const container = folder.querySelector(":scope > .tab-group-container");
-    if (!container) {
-      return 0;
-    }
-    return [...container.children].filter(
-      (el) =>
-        (el.classList.contains("tabbrowser-tab") && !el.hasAttribute("zen-empty-tab")) ||
-        el.localName === "zen-folder" ||
-        el.localName === "tab-group"
-    ).length;
-  }
-
-  // An animation attribute put on afresh, after a delay, and taken off once
-  // it's run, so the same one can play again next time
-  function replayFolderIcon(el, attr, delay, length) {
-    clearTimeout(el.ziaReplayOff);
-    el.removeAttribute(attr);
-    void el.offsetWidth;
-    el.style.animationDelay = `${delay}ms`;
-    el.setAttribute(attr, "");
-    el.ziaReplayOff = setTimeout(() => el.removeAttribute(attr), delay + length + 60);
-  }
-
-  function countFolderBox(folder, count, before) {
-    const icon = folderIconBox(folder)?.querySelector(":scope > .zia-fi");
-    if (!icon) {
-      return;
-    }
-    const shown = count > FOLDER_ICON_MAX_SHEETS ? Math.min(count, FOLDER_BOX_MAX_SHEETS) : 0;
-    const wasShown = before > FOLDER_ICON_MAX_SHEETS ? Math.min(before, FOLDER_BOX_MAX_SHEETS) : 0;
-    const full = count > FOLDER_ICON_MAX_SHEETS;
-    const wasFull = before > FOLDER_ICON_MAX_SHEETS;
-    // how full the box looks: none at four, all of it at eight
-    icon.style.setProperty("--fb-full", full ? ((shown - FOLDER_ICON_MAX_SHEETS - 1) / (FOLDER_BOX_MAX_SHEETS - FOLDER_ICON_MAX_SHEETS - 1)).toFixed(3) : "0");
-    const sheets = [...icon.querySelectorAll(".zia-fb-sheet")];
-    const quiet = before === null || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (quiet) {
-      folder.toggleAttribute("zia-fi-full", full);
-      sheets.forEach((sheet, i) => sheet.toggleAttribute("zia-on", i < shown));
-      return;
-    }
-    const up = full && !wasFull;
-    const down = !full && wasFull;
-    const adding = count > before;
-    // the box comes in once the folder has gone; going back, its last sheet
-    // comes out first
-    const start = up ? FOLDER_BOX_MORPH_MS : 0;
-    if (up || down) {
-      const wait = down ? FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS : 0;
-      const [out, into] = up ? [".zia-fi-fold", ".zia-fb"] : [".zia-fb", ".zia-fi-fold"];
-      setTimeout(() => folder.toggleAttribute("zia-fi-full", full), wait);
-      replayFolderIcon(icon.querySelector(out), "zia-morph-out", wait, 200);
-      replayFolderIcon(icon.querySelector(into), "zia-morph-in", wait + 140, 420);
-    }
-    if (full || down) {
-      // the lid opens for the sheet (it's already open with the folder open)
-      replayFolderIcon(icon, "zia-fb-peek", start, FOLDER_BOX_LID_MS);
-    }
-    sheets.forEach((sheet, i) => {
-      const on = i < shown;
-      const was = sheet.hasAttribute("zia-on");
-      // going back to the folder, the sheets it'll hold stay in the box
-      // until it's gone
-      if (down && was && i < count) {
-        clearTimeout(sheet.ziaKeep);
-        sheet.ziaKeep = setTimeout(() => sheet.toggleAttribute("zia-on", folder.ziaFolderItems > FOLDER_ICON_MAX_SHEETS && i < Math.min(folder.ziaFolderItems, FOLDER_BOX_MAX_SHEETS)), FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS + 200);
-        return;
-      }
-      clearTimeout(sheet.ziaKeep);
-      sheet.toggleAttribute("zia-on", on);
-      if (on && !was && (!up || i === shown - 1)) {
-        replayFolderIcon(sheet, "zia-fall", start + FOLDER_BOX_LID_LEAD_MS, FOLDER_BOX_SHEET_MS);
-      } else if (!on && was) {
-        replayFolderIcon(sheet, "zia-rise", 100, 500);
-      }
-    });
-    // past eight, a sheet still passes in or out
-    if (full && wasFull && shown === wasShown) {
-      replayFolderIcon(icon.querySelector(".zia-fb-pass"), adding ? "zia-in" : "zia-out", FOLDER_BOX_LID_LEAD_MS, FOLDER_BOX_SHEET_MS);
-    }
-  }
-
-  function countFolderSheets(folder) {
-    addFolderIcon(folder);
-    syncFolderMark(folder);
-    const items = folderItemCount(folder);
-    const itemsBefore = folder.ziaFolderItems ?? null;
-    folder.ziaFolderItems = items;
-    if (itemsBefore !== items) {
-      countFolderBox(folder, items, itemsBefore);
-    }
-    const count = Math.min(FOLDER_ICON_MAX_SHEETS, items);
-    const before = folder.hasAttribute("zia-fi-count") ? Number(folder.getAttribute("zia-fi-count")) : null;
-    if (before === count) {
-      return;
-    }
-    folder.setAttribute("zia-fi-count", String(count));
-    if (before === null) {
-      return;
-    }
-    // a sheet more than before: it drops in. A sheet fewer: the top one
-    // lifts out and away, as if pulled from the folder with the tab.
-    clearTimeout(folder.ziaFolderDropTimer);
-    folder.removeAttribute("zia-fi-drop");
-    folder.removeAttribute("zia-fi-lift");
-    if (count > before) {
-      folder.setAttribute("zia-fi-drop", String(count));
-    } else {
-      folder.setAttribute("zia-fi-lift", String(before));
-    }
-    folder.ziaFolderDropTimer = setTimeout(() => {
-      folder.removeAttribute("zia-fi-drop");
-      folder.removeAttribute("zia-fi-lift");
-    }, FOLDER_ICON_DROP_MS);
-  }
-
-  function countAllFolderSheets() {
-    document.querySelectorAll("zen-folder, tab-group:not([split-view-group])").forEach(countFolderSheets);
-  }
-
-  // Counted once the folders have stopped changing: while Zen drops a tab
-  // in, the folder holds an extra child for a moment, and counting then
-  // put down two sheets before settling on one, the sheet jumping wider.
-  const FOLDER_ICON_SETTLE_MS = 150;
-
-  function watchFolderIcon() {
-    let timer = null;
-    const recount = () => {
-      clearTimeout(timer);
-      timer = setTimeout(countAllFolderSheets, FOLDER_ICON_SETTLE_MS);
-    };
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabOpen", "TabClose", "TabMove", "TabGroupRemoved"]) {
-      gBrowser.tabContainer.addEventListener(type, recount);
-    }
-    window.addEventListener("ZenWorkspacesUIUpdate", recount);
-    // tabs moved in and out by Zen's own drag and drop, without an event;
-    // and a folder given an icon, or its icon changed
-    new MutationObserver(recount).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
-    // (the old per-folder "icon only" choice is the default now)
-    Services.prefs.clearUserPref("zia.folder-icon-only");
-    restoreIconOnFolder();
-    setTimeout(restoreIconOnFolder, 1500);
-    gBrowser.tabContainer.addEventListener("TabGroupCreate", (event) => {
-      event.target?.toggleAttribute?.("zia-icon-on-folder", !!readIconOnFolder()[event.target.id]);
-    });
-    addIconOnFolderMenuItem();
-    countAllFolderSheets();
-    // folders restored at start-up
-    setTimeout(countAllFolderSheets, 1500);
-  }
+// Excluded in fork: native empty folder behavior retained.
+// Excluded in fork: native Zen folder icons retained.
   // ---------- Folders brought back after being deleted
   // Firefox keeps a deleted folder as a plain tab group and reopens it as one: it
   // wouldn't collapse, Zia's animations passed it by, and it was named afresh. One
@@ -10069,7 +7507,6 @@
       at: now,
       label: folder.label,
       icon: folder.iconURL || "",
-      color: readFolderColors()[folder.id] || null,
       workspaceId: folder.getAttribute("zen-workspace-id") || undefined,
     });
   }
@@ -10097,9 +7534,6 @@
       }
       if (saved.icon) {
         window.gZenFolders.setFolderUserIcon?.(made, saved.icon);
-      }
-      if (saved.color) {
-        setFolderColor(made, saved.color);
       }
     } catch (err) {
       console.warn("[Zia] Couldn't make the reopened folder a folder again:", err);
@@ -11753,10 +9187,55 @@
     }
   }
 
+  const FOLDER_CARD_LIFT = 2;
+
   function buildFolderCard(onPick) {
     const card = document.createElementNS(XHTML_NS, "div");
     card.id = "zia-folder-card";
     card.hidden = true;
+    const searchBar = document.createElementNS(XHTML_NS, "div");
+    searchBar.className = "zia-folder-card-search-bar";
+    const searchField = document.createElementNS(XHTML_NS, "div");
+    searchField.className = "zia-folder-card-search-field";
+    const searchIcon = document.createElementNS(XHTML_NS, "span");
+    searchIcon.className = "zia-folder-card-search-icon";
+    searchIcon.setAttribute("aria-hidden", "true");
+    const search = document.createElementNS(XHTML_NS, "input");
+    search.type = "search";
+    search.tabIndex = -1;
+    search.className = "zia-folder-card-search";
+    search.setAttribute("autocomplete", "off");
+    search.addEventListener("input", () => filterFolderCard(card));
+    searchField.append(searchIcon, search);
+    searchField.addEventListener("click", () => search.focus());
+    const copy = document.createElementNS(XHTML_NS, "button");
+    copy.type = "button";
+    copy.tabIndex = -1;
+    copy.className = "zia-folder-card-copy";
+    copy.title = "Copy all tab URLs in this folder";
+    copy.setAttribute("aria-label", copy.title);
+    copy.append(folderCardIcon("chrome://sine/content/zia/icons/ui/card-paperclip.svg", "zia-folder-card-copy-icon"));
+    copy.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const urls = folderTabURLs(card.ziaFolder);
+      if (!urls.length) {
+        return;
+      }
+      card.dispatchEvent(new CustomEvent("zia-card-acting"));
+      try {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(urls.join("\n"));
+        showCopiedIcon(copy, copy.querySelector("img"));
+      } catch (err) {
+        noteError("hover cards: copy folder links", err);
+      }
+    });
+    searchBar.append(searchField, copy);
+    const list = document.createElementNS(XHTML_NS, "div");
+    list.className = "zia-folder-card-list";
+    list.tabIndex = -1;
+    const footer = document.createElementNS(XHTML_NS, "div");
+    footer.className = "zia-folder-card-footer";
+    card.append(searchBar, list, footer);
     card.addEventListener("click", (event) => {
       const row = event.target.closest?.(".zia-folder-card-row");
       if (!row) {
@@ -11810,14 +9289,31 @@
   }
 
   function fillFolderCard(card, folder) {
+    const sameFolder = card.ziaFolder === folder && !card.hidden && !card.hasAttribute("zia-closing");
+    const search = card.querySelector(".zia-folder-card-search");
+    if (!sameFolder) {
+      search.value = "";
+    }
+    const name = folder.label || "folder";
+    search.placeholder = "Search";
+    search.setAttribute("aria-label", `Search tabs in ${name}`);
+    const copy = card.querySelector(".zia-folder-card-copy");
+    copy.disabled = !folderTabURLs(folder).length;
+    if (!sameFolder) {
+      clearTimeout(copy.ziaCopiedTimer);
+      copy.removeAttribute("zia-copied");
+      const icon = copy.querySelector("img");
+      icon.ziaPop?.cancel();
+      icon.setAttribute("src", "chrome://sine/content/zia/icons/ui/card-paperclip.svg");
+    }
     card.ziaFolder = folder;
-    const color = folder.getAttribute("zia-folder-color");
-    setAttr(card, "zia-folder-color", color || null);
+    card.removeAttribute("zia-folder-color");
     const rows = [];
     for (const tab of tabsInFolder(folder)) {
       const row = document.createElementNS(XHTML_NS, "div");
       row.className = "zia-folder-card-row";
       row.ziaTab = tab;
+      row.ziaSearchText = `${tab.label || "New Tab"} ${tab.linkedBrowser?.currentURI?.spec || ""}`.toLocaleLowerCase();
       row.toggleAttribute("zia-selected", tab.selected);
       row.append(folderCardIcon(gBrowser.getIcon(tab) || DEFAULT_TAB_ICON, "zia-folder-card-icon"));
       if (tab.hasAttribute("soundplaying") || tab.hasAttribute("muted")) {
@@ -11848,6 +9344,8 @@
       rows.push(row);
     }
     const add = document.createElementNS(XHTML_NS, "div");
+    add.setAttribute("role", "button");
+    add.tabIndex = -1;
     add.className = "zia-folder-card-row";
     add.setAttribute("zia-new-tab", "true");
     add.append(newTabButtonIcon());
@@ -11865,18 +9363,48 @@
       );
     }
     add.append(addLabel);
-    rows.push(add);
 
-    const list = document.createElementNS(XHTML_NS, "div");
-    list.className = "zia-folder-card-list";
+    const list = card.querySelector(".zia-folder-card-list");
     const inset = tabEdgeInset();
     if (inset) {
-      list.style.setProperty("--zia-folder-card-inset", `${inset}px`);
+      card.style.setProperty("--zia-folder-card-inset", `${inset}px`);
     }
-    const scrolled = card.querySelector(".zia-folder-card-list")?.scrollTop || 0;
-    list.append(...rows);
-    card.replaceChildren(list);
-    list.scrollTop = scrolled;
+    // Reserve the unfiltered list's height so the fixed footer stays put while searching.
+    card.style.setProperty("--zia-folder-card-rows", Math.min(10, Math.max(1, rows.length)));
+    list.replaceChildren(...rows);
+    const empty = document.createElementNS(XHTML_NS, "div");
+    empty.className = "zia-folder-card-empty";
+    empty.setAttribute("role", "status");
+    list.append(empty);
+    card.querySelector(".zia-folder-card-footer").replaceChildren(add);
+    filterFolderCard(card, !sameFolder);
+  }
+
+  function folderTabURLs(folder) {
+    // Copy the entire folder in tab order, independently of the search filter.
+    return (folder?.tabs || [])
+      .filter((tab) => !tab.closing && !tab.hasAttribute("zen-empty-tab"))
+      .map((tab) => tab.linkedBrowser?.currentURI?.spec || "")
+      .filter(Boolean);
+  }
+
+  function filterFolderCard(card, resetScroll = true) {
+    const query = card.querySelector(".zia-folder-card-search").value.trim().toLocaleLowerCase();
+    const list = card.querySelector(".zia-folder-card-list");
+    const rows = [...list.querySelectorAll(".zia-folder-card-row")];
+    let matches = 0;
+    for (const row of rows) {
+      row.hidden = !!query && !row.ziaSearchText.includes(query);
+      if (!row.hidden) {
+        matches++;
+      }
+    }
+    const empty = list.querySelector(".zia-folder-card-empty");
+    empty.hidden = matches > 0;
+    empty.textContent = rows.length ? "No matching tabs" : "No tabs in this folder";
+    if (resetScroll) {
+      list.scrollTop = 0;
+    }
   }
 
   // a tab's icon inset in the sidebar, which the folder card keeps on all sides
@@ -11902,6 +9430,7 @@
     const style = shown ? getComputedStyle(shown) : null;
     const url = style?.listStyleImage?.match(/^url\("?(.*?)"?\)$/)?.[1];
     const icon = folderCardIcon(url || "chrome://sine/content/zia/icons/ui/plus.svg", "zia-folder-card-icon");
+    icon.setAttribute("zia-plus", "true");
     if (style) {
       const size = (value) => (parseFloat(value) > 0 ? value : "");
       icon.style.width = size(style.width) || "16px";
@@ -11919,12 +9448,15 @@
     const box = label.getBoundingClientRect();
     const sidebar = document.getElementById("navigator-toolbox")?.getBoundingClientRect() || box;
     const onRight = root.getAttribute("zen-right-side") === "true";
-    const x = onRight ? sidebar.left - card.offsetWidth - TAB_CARD_GAP : sidebar.right + TAB_CARD_GAP;
-    // first row level with the folder, so a one-tab card centres on it like a tab's
-    const first = card.querySelector(".zia-folder-card-row");
-    const middle = first ? first.offsetTop + first.offsetHeight / 2 : card.offsetHeight / 2;
-    const y = moveCard(card, x, box.top + box.height / 2 - middle);
-    card.style.transformOrigin = `${onRight ? "right" : "left"} ${Math.round(box.top + box.height / 2 - y)}px`;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    let x = onRight ? sidebar.left - width - TAB_CARD_GAP : sidebar.right + TAB_CARD_GAP;
+    let y = box.top - FOLDER_CARD_LIFT;
+    x = Math.max(TAB_CARD_GAP, Math.min(x, window.innerWidth - width - TAB_CARD_GAP));
+    y = Math.max(TAB_CARD_GAP, Math.min(y, window.innerHeight - height - TAB_CARD_GAP));
+    card.style.left = `${Math.round(x)}px`;
+    card.style.top = `${Math.round(y)}px`;
+    card.style.transformOrigin = onRight ? "top right" : "top left";
   }
 
   function hoveredFolderLabel(target) {
@@ -11933,17 +9465,35 @@
     return folder?.isZenFolder && folder.collapsed && !folder.hasAttribute("split-view-group") ? label : null;
   }
 
-  function quietZenFolderPopup() {
+  function keepNativeFolderPopupAsFallback() {
     const folders = window.gZenFolders;
-    if (!folders || typeof folders.openTabsPopup !== "function" || folders.openTabsPopup.ziaWrapped) {
+    if (!folders || typeof folders.openTabsPopup !== "function" || folders.openTabsPopup.ziaOriginalFolderPopup) {
       return;
     }
     const original = folders.openTabsPopup;
-    const wrapped = function (...args) {
-      return featureOn("tab-hover-cards") ? undefined : original.apply(this, args);
+    // Zen installs document-wide key handlers before opening this popup and
+    // removes them only on popuphidden. Canceling popupshowing leaves them live.
+    // Skip the entire native open path while our hover cards are enabled.
+    const gated = function (...args) {
+      if (featureOn("tab-hover-cards")) {
+        return undefined;
+      }
+      return original.apply(this, args);
     };
-    wrapped.ziaWrapped = true;
-    folders.openTabsPopup = wrapped;
+    gated.ziaOriginalFolderPopup = original;
+    folders.openTabsPopup = gated;
+    if (featureOn("tab-hover-cards")) {
+      document.getElementById("zen-folder-tabs-popup")?.hidePopup();
+    }
+    window.addEventListener(
+      "unload",
+      () => {
+        if (folders.openTabsPopup === gated) {
+          folders.openTabsPopup = original;
+        }
+      },
+      { once: true }
+    );
   }
 
   function addTabHoverCards() {
@@ -11951,7 +9501,7 @@
     if (!toolbox) {
       return;
     }
-    quietZenFolderPopup();
+    keepNativeFolderPopupAsFallback();
     readPictureList().catch((err) => noteError("hover card: saved pictures", err));
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => keepPictureOf(event.detail?.previousTab));
     let card = null;
@@ -11963,7 +9513,9 @@
     const CARD_OUT_MS = 120;
     let closeTimer = 0;
     const cardUp = () => [card, folderCard].some((each) => each && !each.hidden && !each.hasAttribute("zia-closing"));
-    const cardHovered = () => [card, folderCard].some((each) => each && !each.hidden && each.matches(":hover"));
+    const cardHovered = () =>
+      [card, folderCard].some((each) => each && !each.hidden && each.matches(":hover")) ||
+      (!!folderCard && !folderCard.hidden && folderCard.matches(":focus-within"));
 
     // Compact mode hides the sidebar once the pointer leaves it, and the cards sit
     // outside it: hold it open, as Zen does for its own menus, while on a card.
@@ -12010,6 +9562,9 @@
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
       current = null;
+      if (folderCard?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       for (const each of [card, folderCard]) {
         if (each && !each.hidden && !each.hasAttribute("zia-closing")) {
           each.removeAttribute("zia-snap");
@@ -12028,9 +9583,23 @@
       }, CARD_OUT_MS);
     };
 
+    const onFeatureChange = () => {
+      if (!featureOn("tab-hover-cards")) {
+        hide(true);
+      }
+    };
+    Services.prefs.addObserver("zia.features.tab-hover-cards", onFeatureChange);
+    window.addEventListener("unload", () => Services.prefs.removeObserver("zia.features.tab-hover-cards", onFeatureChange), { once: true });
+
     const openCard = (shown, other, wasUp) => {
       clearTimeout(closeTimer);
       if (other) {
+        if (other === folderCard) {
+          if (other.contains(document.activeElement)) {
+            document.activeElement.blur();
+          }
+          holdSidebar(false);
+        }
         other.hidden = true;
         other.removeAttribute("zia-open");
         other.removeAttribute("zia-closing");
@@ -12068,6 +9637,10 @@
         holdSidebar(true);
       });
       node.addEventListener("mouseleave", () => {
+        if (node === folderCard && folderCard.matches(":focus-within")) {
+          hideSoon();
+          return;
+        }
         holdSidebar(false);
         hideSoon();
       });
@@ -12091,6 +9664,19 @@
           }
         });
         watchCard(folderCard);
+        folderCard.addEventListener("focusin", () => {
+          clearTimeout(hideTimer);
+          holdSidebar(true);
+        });
+        folderCard.addEventListener("focusout", () => {
+          setTimeout(() => {
+            if (!folderCard.hidden && !folderCard.hasAttribute("zia-closing") &&
+                !folderCard.matches(":hover, :focus-within")) {
+              holdSidebar(false);
+              hideSoon();
+            }
+          }, 0);
+        });
         folderCard.addEventListener("zia-card-acting", () => {
           keepCardUntil = Date.now() + 1200;
           clearTimeout(hideTimer);
@@ -12178,6 +9764,11 @@
     toolbox.addEventListener("mousedown", () => hide(), true);
     toolbox.addEventListener("dragstart", () => hide(true), true);
     toolbox.addEventListener("wheel", () => hide(), { passive: true, capture: true });
+    window.addEventListener("mousedown", (event) => {
+      if (folderCard && !folderCard.hidden && !folderCard.contains(event.target)) {
+        hide(true);
+      }
+    }, true);
     for (const type of ["TabSelect", "TabClose"]) {
       gBrowser.tabContainer.addEventListener(type, () => {
         if ((Date.now() < keepCardUntil && folderCard && !folderCard.hidden) || cardHovered()) {
@@ -12188,7 +9779,7 @@
     }
     window.addEventListener("blur", () => {
       if (Date.now() >= keepCardUntil) {
-        hide();
+        hide(!!folderCard?.matches(":focus-within"));
       }
     });
   }
@@ -22685,7 +20276,6 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.features.tab-hover-cards": ["Hover cards", "For tabs and folders."],
     "zia.cards.blur": ["See-through hover cards", "What's behind is blurred. Solid while a video shows, which keeps its colours."],
     "zia.cards.page-picture": ["Page pictures", "A picture of the tab's page at the top of its hover card."],
-    "zia.folders.tint-card": ["Folder-coloured cards", "A coloured folder's hover card takes its colour."],
     "zia.tabs.sound-bars": ["Sound bars", "On playing tabs. Off: Zen's speaker."],
     "zia.sound-bars.color": ["Sound bars' colour", "As the glow, the music's artwork, or plain."],
     "zia.sound-bars.always-move": ["Always animate sound bars", "Even when your system asks for less motion."],
@@ -22704,10 +20294,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.sidebar.text-size": ["Sidebar text size", ""],
     "zia.sidebar.space-label": ["Space name and icon", "Where the open space's name and icon show. Hidden, or the icon only, the spaces at the foot of the sidebar keep their icons."],
     "zia.spaces.collapse-icons": ["Space switcher as dots", "The spaces at the foot of the sidebar show as dots, with the open space's icon. Each icon shows as you point at it."],
-    "zia.folders.bounce": ["Springy folders", "Folders open and close with a spring."],
-    "zia.folders.tint-when-open": ["Folder colour on hover only", "Coloured folders show their colour when hovered or open."],
     "zia.features.icon-picker": ["Icon picker", "For folders and spaces, with 5,166 icons."],
-    "zia.features.folder-icon-suggest": ["Smart folder names", "Names new folders and picks their icons with a local model. A one-time ~25 MB download."],
     "zia.sidebar-panels.style": ["Zia-style panels", "Bookmarks, History and Synced Tabs."],
     "zia.sidebar-panels.beside": ["Panels beside the page", "Full height, as a second sidebar."],
     "zia.library.zen-look": ["Zen's Library look", "Off: Zia's."],
@@ -23699,17 +21286,9 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("closeSplitTabsInPlace", closeSplitTabsInPlace);
     safely("moveTabsLikeDia", moveTabsLikeDia);
     safely("hideTabListScrollbars", hideTabListScrollbars);
-    safely("addFolderBounce", addFolderBounce);
-    safely("keepFolderNamesInCollapsedSpaces", keepFolderNamesInCollapsedSpaces);
-    safely("tuckAwayUnopenedPins", tuckAwayUnopenedPins);
-    safely("revealOpenSubfolders", revealOpenSubfolders);
-    safely("keepSeparatorWhenPinsTuck", keepSeparatorWhenPinsTuck);
-    safely("keepTabsHiddenAfterActiveLeaves", keepTabsHiddenAfterActiveLeaves);
-    safely("openKeptFolderNames", openKeptFolderNames);
     safely("nameNewGroupsInPlace", nameNewGroupsInPlace);
     safely("hintNameFields", hintNameFields);
     safely("holdSidebarAfterNaming", holdSidebarAfterNaming);
-    safely("allowEmojiFolderIcons", allowEmojiFolderIcons);
     safely("addFolderBookmarkItem", addFolderBookmarkItem);
     safely("addSettingsMenuItem", addSettingsMenuItem);
     safely("hideWwwInUrlbar", hideWwwInUrlbar);
@@ -23755,15 +21334,8 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     ifOn("icon-picker", "addIconPicker", addIconPicker);
     safely("watchCompactTopRow", watchCompactTopRow);
     safely("watchOldIcons", watchOldIcons);
-    safely("watchNewFolders", watchNewFolders);
     safely("watchReopenedFolders", watchReopenedFolders);
     safely("keepRoomForEssentials", keepRoomForEssentials);
-    safely("watchFolderColors", watchFolderColors);
-    safely("watchFolderIcon", watchFolderIcon);
-    safely("addFolderColorPicker", addFolderColorPicker);
-    safely("watchGroupColors", watchGroupColors);
-    safely("watchFolderCloseButtons", watchFolderCloseButtons);
-    safely("watchEmptyFolders", watchEmptyFolders);
     safely("watchEssentialRows", watchEssentialRows);
     safely("watchSplitEssentials", watchSplitEssentials);
     safely("watchLightSpace", watchLightSpace);

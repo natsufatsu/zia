@@ -51,7 +51,12 @@
 }
 
 #zia-folder-card {
+  --zia-folder-card-inset: 9.5px;
+  --zia-folder-card-gap: calc(2 * var(--zia-tab-gap));
+  display: flex;
+  flex-direction: column;
   width: 222px;
+  max-height: calc(100vh - 16px);
   padding: 0;
   overflow: hidden;
 }
@@ -70,15 +75,165 @@
 }
 
 .zia-folder-card-list {
-  /* a tab's icon inset (measured: 27-hover-cards.js), less each row's own margin */
-  --zia-folder-card-inset: 9.5px;
-  padding: calc(var(--zia-folder-card-inset) - var(--zia-folder-card-gap)) var(--zia-folder-card-inset);
-  /* ten rows exactly: ten tab heights and eleven margins */
-  --zia-folder-card-gap: calc(2 * var(--zia-tab-gap));
-  max-height: calc(10 * var(--zia-tab-height) + 11 * var(--zia-folder-card-gap) + 2 * (var(--zia-folder-card-inset) - var(--zia-folder-card-gap)));
+  /* Keep the original horizontal inset. The row margins provide vertical
+     spacing between the search header, tabs and fixed New Tab row. */
+  padding: 0 var(--zia-folder-card-inset);
+  /* Only the tab list shrinks and scrolls; search and New Tab stay visible.
+     Keep its unfiltered height during searches to avoid moving the footer. */
+  flex: 0 1 auto;
+  min-height: 0;
+  height: calc(var(--zia-folder-card-rows) * var(--zia-tab-height) + (var(--zia-folder-card-rows) + 1) * var(--zia-folder-card-gap));
   box-sizing: border-box;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+
+  &:hover {
+    scrollbar-color: rgba(255, 255, 255, 0.4) transparent;
+  }
+}
+
+.zia-folder-card-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: var(--zia-folder-card-inset);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.zia-folder-card-search-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding-inline: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+#zia-folder-card .zia-folder-card-search {
+  /* Reset the browser's rounded input theme inside our shared field. */
+  appearance: none !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.9) !important;
+  color-scheme: dark;
+  font: inherit !important;
+  font-size: 12px !important;
+  line-height: normal !important;
+
+  &::placeholder {
+    color: rgba(255, 255, 255, 0.55);
+  }
+}
+
+.zia-folder-card-search-field:focus-within {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+#zia-folder-card .zia-folder-card-copy {
+  appearance: none !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 32px !important;
+  height: 32px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  border-radius: 8px !important;
+  corner-shape: round !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  box-shadow: none !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08) !important;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+  }
+}
+
+.zia-folder-card-copy-icon {
+  width: 17px;
+  height: 17px;
+  -moz-context-properties: fill, fill-opacity;
+  fill: rgb(255, 255, 255);
+  fill-opacity: 1;
+  opacity: 0.55;
+  pointer-events: none;
+
+  .zia-folder-card-copy:hover:not(:disabled) > & {
+    opacity: 1;
+  }
+}
+
+.zia-folder-card-search-icon {
+  position: relative;
+  flex: none;
+  width: 14px;
+  height: 14px;
+
+  &::before {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    left: 9px;
+    top: 9px;
+    width: 5px;
+    height: 1.5px;
+    background: currentColor;
+    transform: rotate(45deg);
+    transform-origin: left center;
+  }
+}
+
+.zia-folder-card-footer {
+  flex: none;
+  padding: 0 var(--zia-folder-card-inset) var(--zia-folder-card-inset);
+
+  & > .zia-folder-card-row {
+    margin-block: 0;
+  }
+}
+
+.zia-folder-card-empty {
+  padding: 10px 9px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.zia-folder-card-row[hidden],
+.zia-folder-card-empty[hidden] {
+  display: none !important;
 }
 
 .zia-folder-card-row {
@@ -533,6 +688,46 @@
     &[zia-new-tab] {
       color: rgba(28, 28, 32, 0.55);
     }
+  }
+
+  & .zia-folder-card-list {
+    scrollbar-color: rgba(0, 0, 0, 0.22) transparent;
+
+    &:hover {
+      scrollbar-color: rgba(0, 0, 0, 0.36) transparent;
+    }
+  }
+
+  & .zia-folder-card-search-bar,
+  & .zia-folder-card-empty {
+    color: rgba(28, 28, 32, 0.55);
+  }
+
+  & .zia-folder-card-search-field,
+  & #zia-folder-card .zia-folder-card-copy {
+    border-color: rgba(0, 0, 0, 0.1) !important;
+    background: rgba(0, 0, 0, 0.04) !important;
+  }
+
+  & #zia-folder-card .zia-folder-card-search {
+    color: rgb(28, 28, 32) !important;
+    color-scheme: light;
+
+    &::placeholder {
+      color: rgba(28, 28, 32, 0.45);
+    }
+  }
+
+  & .zia-folder-card-search-field:focus-within {
+    border-color: rgba(0, 0, 0, 0.24);
+  }
+
+  & #zia-folder-card .zia-folder-card-copy:hover:not(:disabled) {
+    background: rgba(0, 0, 0, 0.08) !important;
+  }
+
+  & .zia-folder-card-copy-icon {
+    fill: rgb(28, 28, 32);
   }
 
   & .zia-folder-card-act {

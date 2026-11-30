@@ -114,20 +114,6 @@
   },
   {
     "type": "checkbox",
-    "label": "A coloured folder's hover card takes its colour",
-    "property": "zia.folders.tint-card",
-    "defaultValue": false,
-    "conditions": [
-      {
-        "if": {
-          "property": "zia.features.tab-hover-cards",
-          "value": true
-        }
-      }
-    ]
-  },
-  {
-    "type": "checkbox",
     "label": "Sound bars on playing tabs (off: Zen's speaker)",
     "property": "zia.tabs.sound-bars",
     "defaultValue": true
@@ -369,27 +355,9 @@
   },
   {
     "type": "checkbox",
-    "label": "Folders open and close with a spring",
-    "property": "zia.folders.bounce",
-    "defaultValue": true
-  },
-  {
-    "type": "checkbox",
-    "label": "Coloured folders show their colour only when hovered or open",
-    "property": "zia.folders.tint-when-open",
-    "defaultValue": false
-  },
-  {
-    "type": "checkbox",
     "label": "Icon picker for folders and spaces (5,166 icons)",
     "property": "zia.features.icon-picker",
     "defaultValue": true
-  },
-  {
-    "type": "checkbox",
-    "label": "Name new folders and pick their icons with a local model (a ~25MB download, once)",
-    "property": "zia.features.folder-icon-suggest",
-    "defaultValue": false
   },
   {
     "type": "checkbox",

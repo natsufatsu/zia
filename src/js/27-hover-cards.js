@@ -376,10 +376,55 @@
     }
   }
 
+  const FOLDER_CARD_LIFT = 2;
+
   function buildFolderCard(onPick) {
     const card = document.createElementNS(XHTML_NS, "div");
     card.id = "zia-folder-card";
     card.hidden = true;
+    const searchBar = document.createElementNS(XHTML_NS, "div");
+    searchBar.className = "zia-folder-card-search-bar";
+    const searchField = document.createElementNS(XHTML_NS, "div");
+    searchField.className = "zia-folder-card-search-field";
+    const searchIcon = document.createElementNS(XHTML_NS, "span");
+    searchIcon.className = "zia-folder-card-search-icon";
+    searchIcon.setAttribute("aria-hidden", "true");
+    const search = document.createElementNS(XHTML_NS, "input");
+    search.type = "search";
+    search.tabIndex = -1;
+    search.className = "zia-folder-card-search";
+    search.setAttribute("autocomplete", "off");
+    search.addEventListener("input", () => filterFolderCard(card));
+    searchField.append(searchIcon, search);
+    searchField.addEventListener("click", () => search.focus());
+    const copy = document.createElementNS(XHTML_NS, "button");
+    copy.type = "button";
+    copy.tabIndex = -1;
+    copy.className = "zia-folder-card-copy";
+    copy.title = "Copy all tab URLs in this folder";
+    copy.setAttribute("aria-label", copy.title);
+    copy.append(folderCardIcon("chrome://sine/content/zia/icons/ui/card-paperclip.svg", "zia-folder-card-copy-icon"));
+    copy.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const urls = folderTabURLs(card.ziaFolder);
+      if (!urls.length) {
+        return;
+      }
+      card.dispatchEvent(new CustomEvent("zia-card-acting"));
+      try {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(urls.join("\n"));
+        showCopiedIcon(copy, copy.querySelector("img"));
+      } catch (err) {
+        noteError("hover cards: copy folder links", err);
+      }
+    });
+    searchBar.append(searchField, copy);
+    const list = document.createElementNS(XHTML_NS, "div");
+    list.className = "zia-folder-card-list";
+    list.tabIndex = -1;
+    const footer = document.createElementNS(XHTML_NS, "div");
+    footer.className = "zia-folder-card-footer";
+    card.append(searchBar, list, footer);
     card.addEventListener("click", (event) => {
       const row = event.target.closest?.(".zia-folder-card-row");
       if (!row) {
@@ -433,14 +478,31 @@
   }
 
   function fillFolderCard(card, folder) {
+    const sameFolder = card.ziaFolder === folder && !card.hidden && !card.hasAttribute("zia-closing");
+    const search = card.querySelector(".zia-folder-card-search");
+    if (!sameFolder) {
+      search.value = "";
+    }
+    const name = folder.label || "folder";
+    search.placeholder = "Search";
+    search.setAttribute("aria-label", `Search tabs in ${name}`);
+    const copy = card.querySelector(".zia-folder-card-copy");
+    copy.disabled = !folderTabURLs(folder).length;
+    if (!sameFolder) {
+      clearTimeout(copy.ziaCopiedTimer);
+      copy.removeAttribute("zia-copied");
+      const icon = copy.querySelector("img");
+      icon.ziaPop?.cancel();
+      icon.setAttribute("src", "chrome://sine/content/zia/icons/ui/card-paperclip.svg");
+    }
     card.ziaFolder = folder;
-    const color = folder.getAttribute("zia-folder-color");
-    setAttr(card, "zia-folder-color", color || null);
+    card.removeAttribute("zia-folder-color");
     const rows = [];
     for (const tab of tabsInFolder(folder)) {
       const row = document.createElementNS(XHTML_NS, "div");
       row.className = "zia-folder-card-row";
       row.ziaTab = tab;
+      row.ziaSearchText = `${tab.label || "New Tab"} ${tab.linkedBrowser?.currentURI?.spec || ""}`.toLocaleLowerCase();
       row.toggleAttribute("zia-selected", tab.selected);
       row.append(folderCardIcon(gBrowser.getIcon(tab) || DEFAULT_TAB_ICON, "zia-folder-card-icon"));
       if (tab.hasAttribute("soundplaying") || tab.hasAttribute("muted")) {
@@ -471,6 +533,8 @@
       rows.push(row);
     }
     const add = document.createElementNS(XHTML_NS, "div");
+    add.setAttribute("role", "button");
+    add.tabIndex = -1;
     add.className = "zia-folder-card-row";
     add.setAttribute("zia-new-tab", "true");
     add.append(newTabButtonIcon());
@@ -488,18 +552,48 @@
       );
     }
     add.append(addLabel);
-    rows.push(add);
 
-    const list = document.createElementNS(XHTML_NS, "div");
-    list.className = "zia-folder-card-list";
+    const list = card.querySelector(".zia-folder-card-list");
     const inset = tabEdgeInset();
     if (inset) {
-      list.style.setProperty("--zia-folder-card-inset", `${inset}px`);
+      card.style.setProperty("--zia-folder-card-inset", `${inset}px`);
     }
-    const scrolled = card.querySelector(".zia-folder-card-list")?.scrollTop || 0;
-    list.append(...rows);
-    card.replaceChildren(list);
-    list.scrollTop = scrolled;
+    // Reserve the unfiltered list's height so the fixed footer stays put while searching.
+    card.style.setProperty("--zia-folder-card-rows", Math.min(10, Math.max(1, rows.length)));
+    list.replaceChildren(...rows);
+    const empty = document.createElementNS(XHTML_NS, "div");
+    empty.className = "zia-folder-card-empty";
+    empty.setAttribute("role", "status");
+    list.append(empty);
+    card.querySelector(".zia-folder-card-footer").replaceChildren(add);
+    filterFolderCard(card, !sameFolder);
+  }
+
+  function folderTabURLs(folder) {
+    // Copy the entire folder in tab order, independently of the search filter.
+    return (folder?.tabs || [])
+      .filter((tab) => !tab.closing && !tab.hasAttribute("zen-empty-tab"))
+      .map((tab) => tab.linkedBrowser?.currentURI?.spec || "")
+      .filter(Boolean);
+  }
+
+  function filterFolderCard(card, resetScroll = true) {
+    const query = card.querySelector(".zia-folder-card-search").value.trim().toLocaleLowerCase();
+    const list = card.querySelector(".zia-folder-card-list");
+    const rows = [...list.querySelectorAll(".zia-folder-card-row")];
+    let matches = 0;
+    for (const row of rows) {
+      row.hidden = !!query && !row.ziaSearchText.includes(query);
+      if (!row.hidden) {
+        matches++;
+      }
+    }
+    const empty = list.querySelector(".zia-folder-card-empty");
+    empty.hidden = matches > 0;
+    empty.textContent = rows.length ? "No matching tabs" : "No tabs in this folder";
+    if (resetScroll) {
+      list.scrollTop = 0;
+    }
   }
 
   // a tab's icon inset in the sidebar, which the folder card keeps on all sides
@@ -525,6 +619,7 @@
     const style = shown ? getComputedStyle(shown) : null;
     const url = style?.listStyleImage?.match(/^url\("?(.*?)"?\)$/)?.[1];
     const icon = folderCardIcon(url || "chrome://sine/content/zia/icons/ui/plus.svg", "zia-folder-card-icon");
+    icon.setAttribute("zia-plus", "true");
     if (style) {
       const size = (value) => (parseFloat(value) > 0 ? value : "");
       icon.style.width = size(style.width) || "16px";
@@ -542,12 +637,15 @@
     const box = label.getBoundingClientRect();
     const sidebar = document.getElementById("navigator-toolbox")?.getBoundingClientRect() || box;
     const onRight = root.getAttribute("zen-right-side") === "true";
-    const x = onRight ? sidebar.left - card.offsetWidth - TAB_CARD_GAP : sidebar.right + TAB_CARD_GAP;
-    // first row level with the folder, so a one-tab card centres on it like a tab's
-    const first = card.querySelector(".zia-folder-card-row");
-    const middle = first ? first.offsetTop + first.offsetHeight / 2 : card.offsetHeight / 2;
-    const y = moveCard(card, x, box.top + box.height / 2 - middle);
-    card.style.transformOrigin = `${onRight ? "right" : "left"} ${Math.round(box.top + box.height / 2 - y)}px`;
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    let x = onRight ? sidebar.left - width - TAB_CARD_GAP : sidebar.right + TAB_CARD_GAP;
+    let y = box.top - FOLDER_CARD_LIFT;
+    x = Math.max(TAB_CARD_GAP, Math.min(x, window.innerWidth - width - TAB_CARD_GAP));
+    y = Math.max(TAB_CARD_GAP, Math.min(y, window.innerHeight - height - TAB_CARD_GAP));
+    card.style.left = `${Math.round(x)}px`;
+    card.style.top = `${Math.round(y)}px`;
+    card.style.transformOrigin = onRight ? "top right" : "top left";
   }
 
   function hoveredFolderLabel(target) {
@@ -556,17 +654,35 @@
     return folder?.isZenFolder && folder.collapsed && !folder.hasAttribute("split-view-group") ? label : null;
   }
 
-  function quietZenFolderPopup() {
+  function keepNativeFolderPopupAsFallback() {
     const folders = window.gZenFolders;
-    if (!folders || typeof folders.openTabsPopup !== "function" || folders.openTabsPopup.ziaWrapped) {
+    if (!folders || typeof folders.openTabsPopup !== "function" || folders.openTabsPopup.ziaOriginalFolderPopup) {
       return;
     }
     const original = folders.openTabsPopup;
-    const wrapped = function (...args) {
-      return featureOn("tab-hover-cards") ? undefined : original.apply(this, args);
+    // Zen installs document-wide key handlers before opening this popup and
+    // removes them only on popuphidden. Canceling popupshowing leaves them live.
+    // Skip the entire native open path while our hover cards are enabled.
+    const gated = function (...args) {
+      if (featureOn("tab-hover-cards")) {
+        return undefined;
+      }
+      return original.apply(this, args);
     };
-    wrapped.ziaWrapped = true;
-    folders.openTabsPopup = wrapped;
+    gated.ziaOriginalFolderPopup = original;
+    folders.openTabsPopup = gated;
+    if (featureOn("tab-hover-cards")) {
+      document.getElementById("zen-folder-tabs-popup")?.hidePopup();
+    }
+    window.addEventListener(
+      "unload",
+      () => {
+        if (folders.openTabsPopup === gated) {
+          folders.openTabsPopup = original;
+        }
+      },
+      { once: true }
+    );
   }
 
   function addTabHoverCards() {
@@ -574,7 +690,7 @@
     if (!toolbox) {
       return;
     }
-    quietZenFolderPopup();
+    keepNativeFolderPopupAsFallback();
     readPictureList().catch((err) => noteError("hover card: saved pictures", err));
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => keepPictureOf(event.detail?.previousTab));
     let card = null;
@@ -586,7 +702,9 @@
     const CARD_OUT_MS = 120;
     let closeTimer = 0;
     const cardUp = () => [card, folderCard].some((each) => each && !each.hidden && !each.hasAttribute("zia-closing"));
-    const cardHovered = () => [card, folderCard].some((each) => each && !each.hidden && each.matches(":hover"));
+    const cardHovered = () =>
+      [card, folderCard].some((each) => each && !each.hidden && each.matches(":hover")) ||
+      (!!folderCard && !folderCard.hidden && folderCard.matches(":focus-within"));
 
     // Compact mode hides the sidebar once the pointer leaves it, and the cards sit
     // outside it: hold it open, as Zen does for its own menus, while on a card.
@@ -633,6 +751,9 @@
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
       current = null;
+      if (folderCard?.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       for (const each of [card, folderCard]) {
         if (each && !each.hidden && !each.hasAttribute("zia-closing")) {
           each.removeAttribute("zia-snap");
@@ -651,9 +772,23 @@
       }, CARD_OUT_MS);
     };
 
+    const onFeatureChange = () => {
+      if (!featureOn("tab-hover-cards")) {
+        hide(true);
+      }
+    };
+    Services.prefs.addObserver("zia.features.tab-hover-cards", onFeatureChange);
+    window.addEventListener("unload", () => Services.prefs.removeObserver("zia.features.tab-hover-cards", onFeatureChange), { once: true });
+
     const openCard = (shown, other, wasUp) => {
       clearTimeout(closeTimer);
       if (other) {
+        if (other === folderCard) {
+          if (other.contains(document.activeElement)) {
+            document.activeElement.blur();
+          }
+          holdSidebar(false);
+        }
         other.hidden = true;
         other.removeAttribute("zia-open");
         other.removeAttribute("zia-closing");
@@ -691,6 +826,10 @@
         holdSidebar(true);
       });
       node.addEventListener("mouseleave", () => {
+        if (node === folderCard && folderCard.matches(":focus-within")) {
+          hideSoon();
+          return;
+        }
         holdSidebar(false);
         hideSoon();
       });
@@ -714,6 +853,19 @@
           }
         });
         watchCard(folderCard);
+        folderCard.addEventListener("focusin", () => {
+          clearTimeout(hideTimer);
+          holdSidebar(true);
+        });
+        folderCard.addEventListener("focusout", () => {
+          setTimeout(() => {
+            if (!folderCard.hidden && !folderCard.hasAttribute("zia-closing") &&
+                !folderCard.matches(":hover, :focus-within")) {
+              holdSidebar(false);
+              hideSoon();
+            }
+          }, 0);
+        });
         folderCard.addEventListener("zia-card-acting", () => {
           keepCardUntil = Date.now() + 1200;
           clearTimeout(hideTimer);
@@ -801,6 +953,11 @@
     toolbox.addEventListener("mousedown", () => hide(), true);
     toolbox.addEventListener("dragstart", () => hide(true), true);
     toolbox.addEventListener("wheel", () => hide(), { passive: true, capture: true });
+    window.addEventListener("mousedown", (event) => {
+      if (folderCard && !folderCard.hidden && !folderCard.contains(event.target)) {
+        hide(true);
+      }
+    }, true);
     for (const type of ["TabSelect", "TabClose"]) {
       gBrowser.tabContainer.addEventListener(type, () => {
         if ((Date.now() < keepCardUntil && folderCard && !folderCard.hidden) || cardHovered()) {
@@ -811,7 +968,7 @@
     }
     window.addEventListener("blur", () => {
       if (Date.now() >= keepCardUntil) {
-        hide();
+        hide(!!folderCard?.matches(":focus-within"));
       }
     });
   }
