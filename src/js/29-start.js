@@ -615,6 +615,7 @@
     safely("revertTypedTextOnLeave", () => revertTypedTextOnLeave(urlbar));
     safely("neverShowScheme", neverShowScheme);
     afterStartup("dressLibrary", dressLibrary);
+    safely("patchZenLibraryCore", patchZenLibraryCore);
     safely("clearLibraryBadgeSoon", clearLibraryBadgeSoon);
     afterStartup("loadTidyDownloads", loadTidyDownloads);
     safely("watchLiquidGlass", watchLiquidGlass);
