@@ -3947,6 +3947,12 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 #zen-media-controls-toolbar {
   --zia-media-ease: var(--zen-media-stack-easing, cubic-bezier(0.25, 1, 0.5, 1));
 
+  /* Clear Zen's bottom sidebar overflow line (arrowscrollbox[overflowing]::after)
+     with the same gap kept below the player above the footer buttons. */
+  &:not([hidden]) {
+    margin-top: var(--zia-bottom-row-space) !important;
+  }
+
   /* Zia's squircle, as its other cards (the card, its glow, the stack) */
   border-radius: calc(var(--zia-media-radius) * var(--zia-squircle-grow)) !important;
   corner-shape: var(--zia-squircle) !important;
