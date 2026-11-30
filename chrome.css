@@ -8730,6 +8730,21 @@ zen-folder .tab-reset-button {
     }
   }
 
+  /* Keep Zen's hover download preview size & layout, while lifting the stack
+     clear of the bottom sidebar buttons and aligning the thumbnail's inset
+     and concentric corner radius inside each hovered row (16px - 6px = 10px
+     at 2x scale -> 5px layout radius). */
+  :root:not(#zia-none) #zen-library-download-list {
+    padding-bottom: 6px !important;
+
+    & .zen-library-download-list-download {
+      & .zen-library-download-badge:not([downloading]) {
+        margin-inline: 12px var(--zen-space-20) !important;
+        border-radius: 5px !important;
+      }
+    }
+  }
+
   /* Clear, beside the downloads' filter (zia.uc.js): as the filter is drawn */
   /* With Clear beside it, Filter's name squeezed the search field until its
      placeholder was cut off: both are square icon buttons, named on hover */
