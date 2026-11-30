@@ -9233,6 +9233,8 @@
     const list = document.createElementNS(XHTML_NS, "div");
     list.className = "zia-folder-card-list";
     list.tabIndex = -1;
+    list.addEventListener("scroll", () => syncFolderCardScrollCue(card), { passive: true });
+    new ResizeObserver(() => syncFolderCardScrollCue(card)).observe(list);
     const footer = document.createElementNS(XHTML_NS, "div");
     footer.className = "zia-folder-card-footer";
     card.append(searchBar, list, footer);
@@ -9405,6 +9407,20 @@
     if (resetScroll) {
       list.scrollTop = 0;
     }
+    syncFolderCardScrollCue(card);
+    requestAnimationFrame(() => syncFolderCardScrollCue(card));
+  }
+
+  function syncFolderCardScrollCue(card) {
+    const list = card?.querySelector(".zia-folder-card-list");
+    if (!list) {
+      return;
+    }
+    const moreBelow =
+      !card.hidden &&
+      list.scrollHeight - list.clientHeight > 1 &&
+      list.scrollTop + list.clientHeight < list.scrollHeight - 1;
+    card.toggleAttribute("zia-more-below", moreBelow);
   }
 
   // a tab's icon inset in the sidebar, which the folder card keeps on all sides
@@ -9687,6 +9703,7 @@
       fillFolderCard(folderCard, label.parentElement);
       folderCard.hidden = false;
       placeFolderCard(folderCard, label);
+      syncFolderCardScrollCue(folderCard);
       openCard(folderCard, card, wasUp);
     };
 

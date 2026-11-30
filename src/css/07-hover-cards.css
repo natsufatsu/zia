@@ -217,8 +217,26 @@
 }
 
 .zia-folder-card-footer {
+  position: relative;
   flex: none;
-  padding: 0 var(--zia-folder-card-inset) var(--zia-folder-card-inset);
+  padding: calc(var(--zia-folder-card-gap) + 2px) var(--zia-folder-card-inset) var(--zia-folder-card-inset);
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: var(--zia-folder-card-inset);
+    right: var(--zia-folder-card-inset);
+    height: 1px;
+    background: rgba(255, 255, 255, 0.16);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s ease;
+  }
+
+  #zia-folder-card[zia-more-below] &::before {
+    opacity: 1;
+  }
 
   & > .zia-folder-card-row {
     margin-block: 0;
@@ -728,6 +746,10 @@
 
   & .zia-folder-card-copy-icon {
     fill: rgb(28, 28, 32);
+  }
+
+  & .zia-folder-card-footer::before {
+    background: rgba(0, 0, 0, 0.12);
   }
 
   & .zia-folder-card-act {
