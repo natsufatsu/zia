@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.34] — 2026-11-30
+
+### Fixed
+
+- Smooth 60fps Zen Library opening, closing, and rapid toggling across all sections:
+  - Avoided scaling/fading `#navigator-toolbox` (30k–75k sidebar tab nodes) during expanded-mode Library transitions in `ZenLibrary.prototype.openProgress`, using non-inherited `clip-path: inset(100%)` instead so rapid toggling doesn't force full-window restyles.
+  - Cached initial `matchLibraryRowsToTabs()` measurement across repeat toggles.
+
 ## [2.122.33] — 2026-11-30
 
 ### Fixed

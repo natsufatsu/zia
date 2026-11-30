@@ -619,6 +619,56 @@
         }
         proto.__ziaPatched = true;
 
+        // Avoid scaling/fading #navigator-toolbox (30k-75k tab nodes) during Library
+        // open/close slides in expanded mode; clip non-inherited paint instead.
+        const tb = document.getElementById("navigator-toolbox");
+        if (tb && !tb.__ziaClipGuarded) {
+          tb.__ziaClipGuarded = true;
+          const origTbSet = tb.style.setProperty.bind(tb.style);
+          const origTbRem = tb.style.removeProperty.bind(tb.style);
+          const inCompactLib = () =>
+            !!window.gZenCompactModeManager?.preference &&
+            (Services.prefs.getBoolPref("zen.view.compact.hide-tabbar", false) ||
+              Services.prefs.getBoolPref("zen.view.use-single-toolbar", false));
+          let inLibProgress = false;
+          const opDesc = Object.getOwnPropertyDescriptor(proto, "openProgress");
+          if (opDesc?.set && opDesc?.get) {
+            Object.defineProperty(proto, "openProgress", {
+              configurable: true,
+              get: opDesc.get,
+              set(value) {
+                inLibProgress = true;
+                try {
+                  if (!value && tb.style.clipPath) {
+                    tb.style.clipPath = "";
+                  }
+                  return opDesc.set.call(this, value);
+                } finally {
+                  inLibProgress = false;
+                }
+              },
+            });
+          }
+          tb.style.setProperty = function (prop, val, priority) {
+            if (inLibProgress && !inCompactLib() && (prop === "transform" || prop === "opacity")) {
+              if (prop === "opacity") {
+                const clip = Number(val) < 0.85 ? "inset(100%)" : "";
+                if (tb.style.clipPath !== clip) {
+                  tb.style.clipPath = clip;
+                }
+              }
+              return;
+            }
+            return origTbSet(prop, val, priority);
+          };
+          tb.style.removeProperty = function (prop) {
+            if ((prop === "transform" || prop === "opacity") && tb.style.clipPath) {
+              tb.style.clipPath = "";
+            }
+            return origTbRem(prop);
+          };
+        }
+
         const hiddenDesc = Object.getOwnPropertyDescriptor(proto, "isHidden");
         if (hiddenDesc?.set) {
           Object.defineProperty(proto, "isHidden", {
@@ -1101,13 +1151,16 @@
       }
       if (pendingOverlap) {
         pendingOverlap = false;
-        clearTimeout(watched.__ziaRowsTimer);
-        watched.__ziaRowsTimer = setTimeout(() => {
-          watched.__ziaRowsTimer = 0;
-          if (watched?.hasAttribute("open")) {
-            safely("library: rows", () => matchLibraryRowsToTabs(watched));
-          }
-        }, 480);
+        if (!watched.__ziaRowsMeasured) {
+          clearTimeout(watched.__ziaRowsTimer);
+          watched.__ziaRowsTimer = setTimeout(() => {
+            watched.__ziaRowsTimer = 0;
+            if (watched?.hasAttribute("open")) {
+              watched.__ziaRowsMeasured = true;
+              safely("library: rows", () => matchLibraryRowsToTabs(watched));
+            }
+          }, 480);
+        }
         safely("library: page overlap", () => fitLibraryToPage(watched));
       }
     };
