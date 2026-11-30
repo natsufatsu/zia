@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.26] — 2026-11-30
+
+### Added
+
+- Modular Library addons in `library-addons/` and `src/css/99b-library-masonry.css` /
+  `src/css/99c-library-bookmarks.css`: 3-column Media masonry grid with Zia hover tilt support
+  and standalone Bookmarks tab in Zen's native Library.
+
 ## [2.122.18] — 2026-11-28
 
 ### Added

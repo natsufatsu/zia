@@ -387,6 +387,91 @@
   },
   {
     "type": "checkbox",
+    "label": "Library Media: 3-column masonry grid",
+    "property": "zen.library.masonry.media",
+    "defaultValue": true,
+    "description": "Three columns with original image proportions, video previews, and duration badges."
+  },
+  {
+    "type": "checkbox",
+    "label": "Library Bookmarks tab",
+    "property": "zen.library.bookmarks.enabled",
+    "defaultValue": true,
+    "description": "Adds a Bookmarks tab to Zen's native Library with folders, search, tags, and drag-and-drop."
+  },
+  {
+    "type": "checkbox",
+    "label": "Drop browser tabs onto the Library button to bookmark them",
+    "property": "zen.library.bookmarks.drop-tabs",
+    "defaultValue": true,
+    "conditions": [
+      {
+        "if": {
+          "property": "zen.library.bookmarks.enabled",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Ctrl+Shift+B / Cmd+Shift+B opens Library Bookmarks",
+    "property": "zen.library.bookmarks.shortcut",
+    "defaultValue": false,
+    "conditions": [
+      {
+        "if": {
+          "property": "zen.library.bookmarks.enabled",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Ctrl+D / Cmd+D uses Smart Save",
+    "property": "zen.library.bookmarks.smart-save",
+    "defaultValue": false,
+    "conditions": [
+      {
+        "if": {
+          "property": "zen.library.bookmarks.enabled",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Bookmark suggestions in the address bar",
+    "property": "zen.library.bookmarks.urlbar",
+    "defaultValue": false,
+    "conditions": [
+      {
+        "if": {
+          "property": "zen.library.bookmarks.enabled",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Use the configured Tidy Downloads AI provider for Bookmarks",
+    "property": "zen.library.bookmarks.ai",
+    "defaultValue": false,
+    "description": "Sends titles, URLs, and candidate bookmark information to your configured AI provider for Smart Save or address-bar suggestions.",
+    "conditions": [
+      {
+        "if": {
+          "property": "zen.library.bookmarks.enabled",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
     "label": "Compact mode: the sidebar is see-through, the page blurred behind",
     "property": "zia.compact.sidebar-blur",
     "defaultValue": true

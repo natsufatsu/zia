@@ -5,12 +5,36 @@
   "image": "https://raw.githubusercontent.com/z1n-k/zia/readme-images/hero.webp",
   "readme": "https://raw.githubusercontent.com/natsufatsu/zia/main/README.md",
   "author": "z1n-k, natsufatsu",
-  "version": "2.122.25",
-  "updatedAt": "2026-11-30T07:45:00Z",
+  "version": "2.122.26",
+  "updatedAt": "2026-11-30T08:02:00Z",
   "style": {
     "chrome": "chrome.css"
   },
   "scripts": {
+    "library-addons/urlbar.sys.mjs": {
+      "name": "Optional bookmark search provider"
+    },
+    "library-addons/masonry.uc.js": {
+      "name": "Library Masonry",
+      "include": [
+        "chrome://browser/content/browser.xhtml"
+      ],
+      "loadOrder": 50
+    },
+    "library-addons/bookmarks.uc.js": {
+      "name": "Bookmarks renderer",
+      "include": [
+        "chrome://browser/content/browser.xhtml"
+      ],
+      "loadOrder": 10
+    },
+    "library-addons/bookmarks-integration.uc.js": {
+      "name": "Native Bookmarks integration",
+      "include": [
+        "chrome://browser/content/browser.xhtml"
+      ],
+      "loadOrder": 20
+    },
     "zia.uc.js": {
       "include": [
         "chrome://browser/content/browser.xhtml"
