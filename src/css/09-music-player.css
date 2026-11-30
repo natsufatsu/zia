@@ -3,8 +3,8 @@
   --zia-media-ease: var(--zen-media-stack-easing, cubic-bezier(0.25, 1, 0.5, 1));
 
   /* Clear Zen's bottom sidebar overflow line (arrowscrollbox[overflowing]::after)
-     with the same gap kept below the player above the footer buttons. */
-  &:not([hidden]) {
+     only while a media card is actually shown. */
+  &:not([hidden]):has(.zen-media-card) {
     margin-top: var(--zia-bottom-row-space) !important;
   }
 

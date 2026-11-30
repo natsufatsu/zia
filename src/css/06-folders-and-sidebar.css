@@ -292,8 +292,11 @@
   margin-block-start: calc(var(--zia-top-row-space) - 2.5px + var(--zia-card-top-gap) - 6px) !important;
 }
 
+/* #TabsToolbar already puts a 5px flex gap above #zen-sidebar-foot-buttons and
+   #navigator-toolbox puts 5px padding below it, so subtract both here to keep
+   top and bottom footer spacing balanced (~6.5px each). */
 #zen-sidebar-foot-buttons {
-  margin-block: var(--zia-bottom-row-space) calc(var(--zia-bottom-row-space) - 4.5px) !important;
+  margin-block: calc(var(--zia-bottom-row-space) - 5px) calc(var(--zia-bottom-row-space) - 4.5px) !important;
 }
 
 
