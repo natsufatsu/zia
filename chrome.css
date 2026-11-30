@@ -8596,22 +8596,22 @@ zen-folder .tab-reset-button {
     & .zen-library-media-item {
       padding: 10px !important;
       border-radius: calc(var(--zia-essential-radius) * var(--zia-squircle-grow)) !important;
-      corner-shape: var(--zia-squircle) !important;
       background: var(--zia-lib-tile) !important;
+      border: var(--zia-shine-width, 1px) solid color-mix(in srgb, var(--zia-lib-ink) 7%, transparent) !important;
 
       &:hover {
         background: var(--zia-lib-tile-hover) !important;
+      }
+
+      &:not(:hover, [zia-lifting], [zia-settling], [menu-open]) {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 130px;
       }
     }
 
     & .zen-library-media-thumb {
       border-radius: 6px !important;
-      /* a soft shadow of a few thin layers, each fainter and wider, as a
-         real one falls, rather than one dark blur */
-      box-shadow:
-        0 0.5px 1px rgba(0, 0, 0, 0.1),
-        0 1px 2px rgba(0, 0, 0, 0.08),
-        0 3px 6px -2px rgba(0, 0, 0, 0.1) !important;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
     }
 
     & .zen-library-media-file {
@@ -8622,41 +8622,43 @@ zen-folder .tab-reset-button {
        the cursor, its fine edge lights up nearest it with a faint glow
        beneath, and the picture lifts a touch, its shadow falling the other
        way (28k-library.js says where the cursor is), all springing back as
-       it leaves */
+       it leaves. Expensive squircle/mask/3D transforms mount only while
+       lifting/settling so scrolling stays on WebRender's fast quad path. */
     & .zen-library-media-item {
       position: relative;
-      transform: perspective(500px) rotateX(var(--zia-lift-rx, 0deg)) rotateY(var(--zia-lift-ry, 0deg));
-      transition: transform 0.45s var(--zia-spring), background-color 0.12s ease !important;
+      transition: background-color 0.12s ease !important;
+
+      &:is([zia-lifting], [zia-settling]) {
+        corner-shape: var(--zia-squircle) !important;
+        border-color: transparent !important;
+        transform: perspective(500px) rotateX(var(--zia-lift-rx, 0deg)) rotateY(var(--zia-lift-ry, 0deg));
+        transition: transform 0.45s var(--zia-spring), background-color 0.12s ease !important;
+      }
 
       &::before,
       &::after {
-        content: "";
+        content: none;
         position: absolute;
         inset: 0;
         border-radius: inherit;
-        corner-shape: var(--zia-squircle) !important;
         pointer-events: none;
         opacity: var(--zia-lift, 0);
         transition: opacity 0.3s ease;
       }
 
-      /* the faint glow */
-      &::before {
+      &:is([zia-lifting], [zia-settling])::before {
+        content: "";
+        corner-shape: var(--zia-squircle) !important;
         background: radial-gradient(circle at var(--zia-lift-mx, 50%) var(--zia-lift-my, 50%), color-mix(in srgb, var(--zia-lib-ink) 8%, transparent), transparent 55%);
       }
 
-      /* the edge, lit nearest the cursor */
-      /* the essentials' shine round the edge, always there, fading into
-         the corners, and lit nearest the cursor (Zia's own fine edge, no
-         thicker) */
-      &::after {
+      &:is([zia-lifting], [zia-settling])::after {
+        content: "";
         opacity: 1;
+        corner-shape: var(--zia-squircle) !important;
         background:
           radial-gradient(circle at var(--zia-lift-mx, 50%) var(--zia-lift-my, 50%), color-mix(in srgb, var(--zia-lib-ink) calc(70% * var(--zia-lift, 0)), transparent), transparent 45%),
           var(--zia-shine-layers);
-        /* (its outside the tile's squircle, its inside the same squircle a
-           hairline in, as on the essentials, 27b: a plain content-box cut
-           left the inside square, thick at each corner) */
         --zia-media-hole: calc(var(--zia-essential-radius) * var(--zia-squircle-grow) - var(--zia-shine-width));
         mask:
           linear-gradient(#000 0 0),
@@ -8674,7 +8676,7 @@ zen-folder .tab-reset-button {
       scale: 1 !important;
     }
 
-    & .zen-library-media-frame {
+    & .zen-library-media-item:is([zia-lifting], [zia-settling]) .zen-library-media-frame {
       transform: scale(calc(1 + var(--zia-lift, 0) * 0.04));
       transition: transform 0.45s var(--zia-spring);
     }
@@ -10515,6 +10517,9 @@ zen-library-media-section[zm-enabled] .zm-card {
   scale: 1 !important;
   transition: background .15s ease;
   -moz-window-dragging: no-drag;
+}
+zen-library zen-library-media-section[zm-enabled] .zm-card:not(:hover, [zia-lifting], [zia-settling], [menu-open]) {
+  contain-intrinsic-size: var(--zm-width, 220px) var(--zm-height, 220px);
 }
 zen-library-media-section[zm-enabled] .zm-card:hover {
   background: var(--zen-library-pill-hover-bg);

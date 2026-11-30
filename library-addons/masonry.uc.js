@@ -35,11 +35,22 @@
       : `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
     if (badge.textContent !== label) badge.textContent = label;
   }
+  function isSectionVisible(section) {
+    return section.isConnected && !section.hidden && (!section.library || section.library.hasAttribute("open"));
+  }
   function schedule(state) {
-    if (!state.active || state.frame) return;
+    if (!state.active) return;
+    if (!isSectionVisible(state.section)) {
+      state.dirty = true;
+      return;
+    }
+    if (state.frame) return;
     state.frame = requestAnimationFrame(() => {
       state.frame = 0;
-      if (state.active && state.section.isConnected && enabled(state.section)) layout(state);
+      if (state.active && isSectionVisible(state.section) && enabled(state.section)) {
+        state.dirty = false;
+        layout(state);
+      }
     });
   }
   function ratio(card, width, height, state) {
@@ -214,11 +225,24 @@
     card.querySelector(".zm-duration")?.remove();
     info.delete(card);
   }
+  function syncGridObserver(state) {
+    const grid = state.section.querySelector(".zen-library-media-grid, .zen-library-group");
+    if (grid && state.gridTarget !== grid) {
+      state.mutations.disconnect();
+      state.gridTarget = grid;
+      state.mutations.observe(grid, { childList: true });
+    }
+  }
   function attach(section) {
     if (!section.isConnected || !enabled(section)) return;
-    if (states.has(section)) { schedule(states.get(section)); return; }
+    if (states.has(section)) {
+      const existing = states.get(section);
+      syncGridObserver(existing);
+      schedule(existing);
+      return;
+    }
     section.setAttribute("zm-enabled", "");
-    const state = { section, cards: new Set(), frame: 0, filter: "all", bar: null, active: true };
+    const state = { section, cards: new Set(), frame: 0, filter: "all", bar: null, active: true, dirty: false, gridTarget: null };
     states.set(section, state);
     state.thumbs = new IntersectionObserver(entries => {
       for (const entry of entries) if (entry.isIntersecting) {
@@ -228,9 +252,10 @@
     }, { root: section.querySelector(".zen-library-search-results"), rootMargin: "200px" });
     state.resize = new ResizeObserver(() => schedule(state));
     state.resize.observe(section);
-    // Scope to the native section; no observer of the browser/tab-strip tree.
+    // Watch grid childList directly once mounted so inner thumb loads and badges don't loop layout.
     state.mutations = new MutationObserver(() => schedule(state));
-    state.mutations.observe(section, { childList: true, subtree: true });
+    state.gridTarget = section.querySelector(".zen-library-media-grid, .zen-library-group") || section;
+    state.mutations.observe(state.gridTarget, { childList: true });
     state.load = event => {
       const card = event.target.closest?.(".zm-card");
       if (card) schedule(state);
@@ -285,7 +310,17 @@
       proto._zmPatched = true;
       const updated = proto.updated;
       const disconnected = proto.disconnectedCallback;
+      const onShown = proto.onShown;
+      const onOpening = proto.onLibraryOpening;
+      const flushVisible = (sec) => {
+        const st = states.get(sec);
+        if (st && st.dirty) {
+          schedule(st);
+        }
+      };
       proto.updated = function (...args) { const result = updated?.apply(this, args); attach(this); return result; };
+      proto.onShown = function (...args) { const result = onShown?.apply(this, args); flushVisible(this); return result; };
+      proto.onLibraryOpening = function (...args) { const result = onOpening?.apply(this, args); flushVisible(this); return result; };
       proto.disconnectedCallback = function (...args) { detach(this); return disconnected?.apply(this, args); };
       document.querySelectorAll(name).forEach(attach);
     }).catch(error => console.error("[Library Masonry]", error));

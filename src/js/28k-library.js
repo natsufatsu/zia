@@ -42,16 +42,30 @@
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     const TILT = 8;
     let current = null;
+    let pendingEvent = null;
+    let moveRaf = 0;
     const settle = (item) => {
       if (!item) {
         return;
       }
       item.removeAttribute("zia-lifting");
+      item.setAttribute("zia-settling", "true");
+      clearTimeout(item.__ziaSettleTimer);
+      item.__ziaSettleTimer = setTimeout(() => {
+        item.__ziaSettleTimer = 0;
+        item.removeAttribute("zia-settling");
+      }, 460);
       for (const name of ["--zia-lift-rx", "--zia-lift-ry", "--zia-lift-sx", "--zia-lift-sy", "--zia-lift-mx", "--zia-lift-my", "--zia-lift"]) {
         item.style.removeProperty(name);
       }
     };
-    library.addEventListener("pointermove", (event) => {
+    const applyMove = () => {
+      moveRaf = 0;
+      const event = pendingEvent;
+      pendingEvent = null;
+      if (!event) {
+        return;
+      }
       const item = event.target.closest?.(".zen-library-media-item");
       if (item !== current) {
         settle(current);
@@ -60,7 +74,12 @@
       if (!item || still.matches || libraryZenLook()) {
         return;
       }
+      clearTimeout(item.__ziaSettleTimer);
+      item.removeAttribute("zia-settling");
       const box = item.getBoundingClientRect();
+      if (!box.width || !box.height) {
+        return;
+      }
       const x = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
       const y = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
       item.setAttribute("zia-lifting", "true");
@@ -71,8 +90,19 @@
       item.style.setProperty("--zia-lift-sy", `${(-(y - 0.5) * 8).toFixed(1)}px`);
       item.style.setProperty("--zia-lift-mx", `${(x * 100).toFixed(1)}%`);
       item.style.setProperty("--zia-lift-my", `${(y * 100).toFixed(1)}%`);
+    };
+    library.addEventListener("pointermove", (event) => {
+      pendingEvent = event;
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(applyMove);
+      }
     });
     library.addEventListener("pointerleave", () => {
+      pendingEvent = null;
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
       settle(current);
       current = null;
     });
@@ -917,8 +947,7 @@
       }).catch((err) => noteError("library: patch zen-library-spaces", err));
 
       // Downloads: throttle updates while hidden/closed, and replace full-res disk previews
-      // with lazily decoded 32x32 thumbnails so large image lists don't stutter.
-      const dlThumbCache = new Map();
+      // Shared concurrency-limited thumbnail downscaler for Downloads (32x32) and Media (<=384px).
       const DL_THUMB_CAP = 300;
       const DL_THUMB_CONCURRENCY = 2;
       const DL_REFRESH_DELAY_MS = 1200;
@@ -929,92 +958,121 @@
       const DL_VIRT_MIN = 36;
       const DL_VIRT_OVERSCAN = 10;
       const DL_VIRT_TRIGGER = 4;
-      const dlPending = new Map();
-      const dlThumbQueue = [];
-      let dlThumbActive = 0;
-      let dlThumbCanvas = null;
-      let dlThumbCtx = null;
+      const MEDIA_THUMB_MAX_DIM = 240;
+      const MEDIA_CHUNK_INIT = 24;
+      const MEDIA_CHUNK_STEP = 12;
 
-      function getThumbCanvas() {
-        if (!dlThumbCanvas) {
-          if (typeof OffscreenCanvas === "function") {
-            dlThumbCanvas = new OffscreenCanvas(32, 32);
-          } else {
-            dlThumbCanvas = document.createElementNS(XHTML_NS, "canvas");
-            dlThumbCanvas.width = 32;
-            dlThumbCanvas.height = 32;
-          }
-          dlThumbCtx = dlThumbCanvas.getContext("2d");
-        }
-        return [dlThumbCanvas, dlThumbCtx];
-      }
+      function createThumbResolver({ size, square = true, mime = "image/png", quality, cap = DL_THUMB_CAP, concurrency = DL_THUMB_CONCURRENCY }) {
+        const cache = new Map();
+        const pending = new Map();
+        const queue = [];
+        let active = 0;
+        let canvas = null;
+        let ctx = null;
 
-      async function encodeThumbBlob(bitmap) {
-        const [canvas, ctx] = getThumbCanvas();
-        const w = bitmap.width || 32;
-        const h = bitmap.height || 32;
-        if (canvas.width !== w) canvas.width = w;
-        if (canvas.height !== h) canvas.height = h;
-        ctx?.clearRect(0, 0, w, h);
-        ctx?.drawImage(bitmap, 0, 0);
-        bitmap.close();
-        if (typeof canvas.convertToBlob === "function") {
-          return canvas.convertToBlob({ type: "image/png" });
-        }
-        return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      }
-
-      function pumpThumbQueue() {
-        while (dlThumbActive < DL_THUMB_CONCURRENCY && dlThumbQueue.length) {
-          const item = dlThumbQueue.shift();
-          dlThumbActive++;
-          (async () => {
-            try {
-              const res = await fetch(item.src);
-              const blob = await res.blob();
-              const bitmap = await createImageBitmap(blob, { resizeWidth: 32, resizeHeight: 32, resizeQuality: "medium" });
-              const thumbBlob = await encodeThumbBlob(bitmap);
-              if (!thumbBlob) {
-                item.resolve(item.src);
-                return;
-              }
-              const objUrl = URL.createObjectURL(thumbBlob);
-              if (dlThumbCache.size >= DL_THUMB_CAP) {
-                const firstKey = dlThumbCache.keys().next().value;
-                const oldUrl = dlThumbCache.get(firstKey);
-                if (oldUrl?.startsWith("blob:")) {
-                  URL.revokeObjectURL(oldUrl);
-                }
-                dlThumbCache.delete(firstKey);
-              }
-              dlThumbCache.set(item.src, objUrl);
-              item.resolve(objUrl);
-            } catch {
-              dlThumbCache.set(item.src, item.src);
-              item.resolve(item.src);
-            } finally {
-              dlPending.delete(item.src);
-              dlThumbActive--;
-              pumpThumbQueue();
+        const getCanvas = () => {
+          if (!canvas) {
+            if (typeof OffscreenCanvas === "function") {
+              canvas = new OffscreenCanvas(size, size);
+            } else {
+              canvas = document.createElementNS(XHTML_NS, "canvas");
+              canvas.width = size;
+              canvas.height = size;
             }
-          })();
-        }
+            ctx = canvas.getContext("2d");
+          }
+          return [canvas, ctx];
+        };
+
+        const encodeBlob = async (bitmap) => {
+          const [c, cx] = getCanvas();
+          let w = bitmap.width || size;
+          let h = bitmap.height || size;
+          if (!square && (w > size || h > size)) {
+            const scale = size / Math.max(w, h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          if (c.width !== w) c.width = w;
+          if (c.height !== h) c.height = h;
+          cx?.clearRect(0, 0, w, h);
+          cx?.drawImage(bitmap, 0, 0, w, h);
+          bitmap.close();
+          if (typeof c.convertToBlob === "function") {
+            return c.convertToBlob(quality !== undefined ? { type: mime, quality } : { type: mime });
+          }
+          return new Promise((resolve) => c.toBlob(resolve, mime, quality));
+        };
+
+        const pump = () => {
+          while (active < concurrency && queue.length) {
+            const item = queue.shift();
+            active++;
+            (async () => {
+              try {
+                const res = await fetch(item.src);
+                const blob = await res.blob();
+                const bmpOpts = square
+                  ? { resizeWidth: size, resizeHeight: size, resizeQuality: "medium" }
+                  : { resizeWidth: size, resizeQuality: "medium" };
+                const bitmap = await createImageBitmap(blob, bmpOpts);
+                const thumbBlob = await encodeBlob(bitmap);
+                if (!thumbBlob) {
+                  item.resolve(item.src);
+                  return;
+                }
+                const objUrl = URL.createObjectURL(thumbBlob);
+                if (cache.size >= cap) {
+                  const firstKey = cache.keys().next().value;
+                  const oldUrl = cache.get(firstKey);
+                  if (oldUrl?.startsWith("blob:")) {
+                    URL.revokeObjectURL(oldUrl);
+                  }
+                  cache.delete(firstKey);
+                }
+                cache.set(item.src, objUrl);
+                item.resolve(objUrl);
+              } catch {
+                cache.set(item.src, item.src);
+                item.resolve(item.src);
+              } finally {
+                pending.delete(item.src);
+                active--;
+                pump();
+              }
+            })();
+          }
+        };
+
+        const resolve = (src) => {
+          if (cache.has(src)) {
+            return Promise.resolve(cache.get(src));
+          }
+          if (pending.has(src)) {
+            return pending.get(src);
+          }
+          const job = new Promise((done) => {
+            queue.push({ src, resolve: done });
+            pump();
+          });
+          pending.set(src, job);
+          return job;
+        };
+
+        return { cache, resolve };
       }
 
-      function resolveDownscaledThumb(src) {
-        if (dlThumbCache.has(src)) {
-          return Promise.resolve(dlThumbCache.get(src));
-        }
-        if (dlPending.has(src)) {
-          return dlPending.get(src);
-        }
-        const job = new Promise((resolve) => {
-          dlThumbQueue.push({ src, resolve });
-          pumpThumbQueue();
-        });
-        dlPending.set(src, job);
-        return job;
-      }
+      const { cache: dlThumbCache, resolve: resolveDownscaledThumb } = createThumbResolver({
+        size: 32,
+        square: true,
+        mime: "image/png",
+      });
+      const { cache: mediaThumbCache, resolve: resolveMediaThumb } = createThumbResolver({
+        size: MEDIA_THUMB_MAX_DIM,
+        square: false,
+        mime: "image/webp",
+        quality: 0.85,
+      });
 
       let dlSectionInUpdated = null;
       let dlOrigRefresh = null;
@@ -1388,6 +1446,232 @@
           origDisconnected?.call(this);
         };
       }).catch((err) => noteError("library: patch zen-library-downloads", err));
+
+      // Optimize Zen Library Media: hold thumb decoding past open animation, downscale file://
+      // images to <=384px WebP blobs before full-res load, and chunk initial large grids.
+      customElements.whenDefined("zen-library-media-section").then((MediaCtor) => {
+        const proto = MediaCtor?.prototype;
+        if (!proto || proto.__ziaMediaPatched) {
+          return;
+        }
+        proto.__ziaMediaPatched = true;
+
+        const origRequestUpdate = proto.requestUpdate;
+        proto.requestUpdate = function (name, oldValue, options) {
+          if (this.hasUpdated && this.library && (!this.library.hasAttribute("open") || this.hidden)) {
+            this.__ziaMedDirty = true;
+            return;
+          }
+          return origRequestUpdate.call(this, name, oldValue, options);
+        };
+
+        const flushMedDirty = function () {
+          if (this.__ziaMedDirty) {
+            this.__ziaMedDirty = false;
+            origRequestUpdate.call(this);
+          }
+        };
+
+        const origOpening = proto.onLibraryOpening;
+        proto.onLibraryOpening = function () {
+          this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          flushMedDirty.call(this);
+          origOpening?.call(this);
+        };
+
+        const origShown = proto.onShown;
+        proto.onShown = function () {
+          this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          flushMedDirty.call(this);
+          origShown?.call(this);
+        };
+
+        const imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+        const canInterceptImgSrc = !!(imgSrcDesc?.configurable && typeof imgSrcDesc.set === "function");
+
+        const cancelChunking = (sec) => {
+          if (sec.__ziaMedChunkTimer) {
+            clearTimeout(sec.__ziaMedChunkTimer);
+            sec.__ziaMedChunkTimer = 0;
+          }
+          if (sec.__ziaMedChunkRaf) {
+            cancelAnimationFrame(sec.__ziaMedChunkRaf);
+            sec.__ziaMedChunkRaf = 0;
+          }
+          sec.__ziaMedChunkQueue = null;
+        };
+
+        const kickChunkAppend = (sec, grid) => {
+          const pump = () => {
+            sec.__ziaMedChunkRaf = 0;
+            const q = sec.__ziaMedChunkQueue;
+            if (!q || !q.length || !sec.isConnected || !grid.isConnected) {
+              sec.__ziaMedChunkQueue = null;
+              return;
+            }
+            const batch = q.splice(0, MEDIA_CHUNK_STEP);
+            const frag = document.createDocumentFragment();
+            for (const card of batch) {
+              frag.appendChild(card);
+            }
+            grid.appendChild(frag);
+            if (sec.__ziaMedObs) {
+              for (const card of batch) {
+                sec.__ziaMedObs.observe(card);
+              }
+            }
+            if (q.length) {
+              sec.__ziaMedChunkRaf = requestAnimationFrame(pump);
+            } else {
+              sec.__ziaMedChunkQueue = null;
+            }
+          };
+          const delay = Math.max(0, (sec.__ziaAnimHoldUntil || 0) - performance.now());
+          if (delay > 16) {
+            sec.__ziaMedChunkTimer = setTimeout(() => {
+              sec.__ziaMedChunkTimer = 0;
+              pump();
+            }, delay);
+          } else {
+            sec.__ziaMedChunkRaf = requestAnimationFrame(pump);
+          }
+        };
+
+        const OrigIO = window.IntersectionObserver;
+        const origReplaceChildren = Element.prototype.replaceChildren;
+
+        const origUpdated = proto.updated;
+        proto.updated = function (changedProperties) {
+          if (!this.__ziaFirstAnimHeld) {
+            this.__ziaFirstAnimHeld = true;
+            this.__ziaAnimHoldUntil = performance.now() + DL_ANIM_HOLD_MS;
+          }
+          const sec = this;
+          let pendingObsEntries = [];
+          let holdTimer = 0;
+
+          const runIOEntries = (origCb, entries, obs) => {
+            if (canInterceptImgSrc) {
+              Object.defineProperty(HTMLImageElement.prototype, "src", {
+                configurable: true,
+                enumerable: imgSrcDesc.enumerable,
+                get: imgSrcDesc.get,
+                set(val) {
+                  if (typeof val === "string" && val.startsWith("file://") && this.classList?.contains("zen-library-media-thumb")) {
+                    const origUrl = val;
+                    this.dataset.ziaMediaSrc = origUrl;
+                    const cached = mediaThumbCache.get(origUrl);
+                    imgSrcDesc.set.call(this, cached || EMPTY_THUMB_SVG);
+                    if (!cached) {
+                      resolveMediaThumb(origUrl).then((blobUrl) => {
+                        if (this.isConnected && this.dataset.ziaMediaSrc === origUrl) {
+                          this.decoding = "async";
+                          imgSrcDesc.set.call(this, blobUrl);
+                        }
+                      });
+                    }
+                    return;
+                  }
+                  imgSrcDesc.set.call(this, val);
+                },
+              });
+            }
+            try {
+              origCb(entries, obs);
+            } finally {
+              if (canInterceptImgSrc) {
+                Object.defineProperty(HTMLImageElement.prototype, "src", imgSrcDesc);
+              }
+            }
+          };
+
+          window.IntersectionObserver = function (cb, opts) {
+            const wrappedCb = (entries, observer) => {
+              const hit = entries.filter((e) => e.isIntersecting);
+              if (!hit.length) {
+                return;
+              }
+              const waitMs = Math.max(0, (sec.__ziaAnimHoldUntil || 0) - performance.now());
+              if (waitMs > 16) {
+                pendingObsEntries.push(...hit);
+                if (!holdTimer) {
+                  holdTimer = setTimeout(() => {
+                    holdTimer = 0;
+                    const flush = pendingObsEntries;
+                    pendingObsEntries = [];
+                    if (!sec.isConnected || !flush.length) {
+                      return;
+                    }
+                    if (sec.hidden || (sec.library && !sec.library.hasAttribute("open"))) {
+                      for (const entry of flush) {
+                        observer.observe(entry.target);
+                      }
+                      return;
+                    }
+                    runIOEntries(cb, flush, observer);
+                  }, waitMs);
+                }
+                return;
+              }
+              runIOEntries(cb, hit, observer);
+            };
+            const obs = new OrigIO(wrappedCb, opts);
+            sec.__ziaMedObs = obs;
+            const origObsMethod = obs.observe;
+            obs.observe = function (target) {
+              if (sec.__ziaMedChunkQueue && !target?.isConnected) {
+                return;
+              }
+              return origObsMethod.call(this, target);
+            };
+            sec.__ziaMedObsTimerKill = () => {
+              if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = 0;
+              }
+              pendingObsEntries = [];
+            };
+            return obs;
+          };
+
+          Element.prototype.replaceChildren = function (...nodes) {
+            if (
+              this.classList?.contains("zen-library-media-grid") &&
+              nodes.length === 1 &&
+              nodes[0]?.nodeType === Node.DOCUMENT_FRAGMENT_NODE &&
+              nodes[0].childNodes.length > MEDIA_CHUNK_INIT + 6
+            ) {
+              cancelChunking(sec);
+              const all = [...nodes[0].childNodes];
+              const head = document.createDocumentFragment();
+              for (const card of all.slice(0, MEDIA_CHUNK_INIT)) {
+                head.appendChild(card);
+              }
+              origReplaceChildren.call(this, head);
+              sec.__ziaMedChunkQueue = all.slice(MEDIA_CHUNK_INIT);
+              kickChunkAppend(sec, this);
+              return;
+            }
+            return origReplaceChildren.apply(this, nodes);
+          };
+
+          try {
+            origUpdated?.call(this, changedProperties);
+          } finally {
+            window.IntersectionObserver = OrigIO;
+            Element.prototype.replaceChildren = origReplaceChildren;
+          }
+        };
+
+        const origDisconnected = proto.disconnectedCallback;
+        proto.disconnectedCallback = function () {
+          cancelChunking(this);
+          this.__ziaMedObsTimerKill?.();
+          this.__ziaMedObsTimerKill = null;
+          this.__ziaMedObs = null;
+          origDisconnected?.call(this);
+        };
+      }).catch((err) => noteError("library: patch zen-library-media", err));
     }
 
   // ---------- Clear in the Library's Downloads and History

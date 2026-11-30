@@ -50,6 +50,9 @@ zen-library-media-section[zm-enabled] .zm-card {
   transition: background .15s ease;
   -moz-window-dragging: no-drag;
 }
+zen-library zen-library-media-section[zm-enabled] .zm-card:not(:hover, [zia-lifting], [zia-settling], [menu-open]) {
+  contain-intrinsic-size: var(--zm-width, 220px) var(--zm-height, 220px);
+}
 zen-library-media-section[zm-enabled] .zm-card:hover {
   background: var(--zen-library-pill-hover-bg);
 }

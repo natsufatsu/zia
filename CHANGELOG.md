@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.36] — 2026-11-30
+
+### Fixed
+
+- Eliminated Zen Library Media scroll, reopen, and tab-switch lag spikes:
+  - Kept idle `.zen-library-media-item` tiles in `src/css/24-library.css` on WebRender's fast quad border path with `content-visibility: auto`, moving `corner-shape: var(--zia-squircle)`, `transform: perspective(500px)`, 7-layer SVG composite shine masks, and radial cursor glow exclusively onto `:is([zia-lifting], [zia-settling])` cards (with `[zia-settling]` cleaned up after the `460ms` spring settle).
+  - Refactored `src/js/28k-library.js` thumbnail decoding into a shared `createThumbResolver()` (`32×32` PNG for Downloads, `<= 240px` proportional WebP for Media, concurrency `2`, LRU `300`, shared `OffscreenCanvas`), intercepting `HTMLImageElement.prototype.src` inside Media's `IntersectionObserver` before Firefox starts full-res `file://` loads and gating thumbnail/chunked grid work past open/switch animations (`DL_ANIM_HOLD_MS = 280`).
+  - Throttled `liftMediaUnderCursor()` `pointermove` updates with `requestAnimationFrame` and deferred hidden `zen-library-media-section` `requestUpdate()` calls.
+  - Updated `library-addons/masonry.uc.js` and `src/css/99b-library-masonry.css` to skip layout passes while hidden/closed, observe `.zen-library-media-grid` `childList` directly instead of the full subtree, and set `contain-intrinsic-size` from `--zm-width`/`--zm-height`.
+
 ## [2.122.35] — 2026-11-30
 
 ### Fixed
