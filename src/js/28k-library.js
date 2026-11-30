@@ -163,6 +163,10 @@
       rail = document.createElementNS(XHTML_NS, "div");
       rail.className = "zia-library-rail";
       column.appendChild(rail);
+      column.__ziaScrollTop = 0;
+      column.addEventListener("scroll", () => {
+        column.__ziaScrollTop = column.scrollTop;
+      }, { passive: true });
       new ResizeObserver(() => placeRail(column, rail, true)).observe(column);
     }
     placeRail(column, rail, !rail.hasAttribute("placed"));
@@ -185,7 +189,7 @@
     if (!height) {
       return;
     }
-    const top = (tRect && tRect.height > 0 && cRect) ? (tRect.top - cRect.top + column.scrollTop) : tab.offsetTop;
+    const top = (tRect && tRect.height > 0 && cRect) ? (tRect.top - cRect.top + (column.__ziaScrollTop || 0)) : tab.offsetTop;
     const moved = rail.hasAttribute("placed") && rail.style.transform !== `translateY(${top}px)`;
     rail.hidden = false;
     rail.dataset.ziaSection = sectionId;
@@ -578,12 +582,69 @@
       }
       patchZenLibraryCore.done = true;
 
+      // Avoid full-window style invalidation from background --zen-library-stack-height updates
+      // when the hover download stack isn't open or height didn't change.
+      const foot = document.getElementById("zen-sidebar-foot-buttons");
+      if (foot && !foot.__ziaStackGuarded) {
+        foot.__ziaStackGuarded = true;
+        const origSetProp = foot.style.setProperty.bind(foot.style);
+        foot.style.setProperty = function (prop, val, priority) {
+          if (prop === "--zen-library-stack-height") {
+            const next = val ?? "";
+            if (!foot.hasAttribute("zen-library-stack-open")) {
+              foot.__ziaPendingStackHeight = next;
+              return;
+            }
+            if (foot.style.getPropertyValue(prop) === next) {
+              return;
+            }
+          }
+          return origSetProp(prop, val, priority);
+        };
+        new MutationObserver(() => {
+          if (foot.hasAttribute("zen-library-stack-open") && foot.__ziaPendingStackHeight != null) {
+            const pending = foot.__ziaPendingStackHeight;
+            foot.__ziaPendingStackHeight = null;
+            if (foot.style.getPropertyValue("--zen-library-stack-height") !== pending) {
+              origSetProp("--zen-library-stack-height", pending);
+            }
+          }
+        }).observe(foot, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
+      }
+
       customElements.whenDefined("zen-library").then((ZenLibraryCtor) => {
         const proto = ZenLibraryCtor?.prototype;
         if (!proto || proto.__ziaPatched) {
           return;
         }
         proto.__ziaPatched = true;
+
+        const hiddenDesc = Object.getOwnPropertyDescriptor(proto, "isHidden");
+        if (hiddenDesc?.set) {
+          Object.defineProperty(proto, "isHidden", {
+            configurable: true,
+            set(value) {
+              // Prevent ZenLibrary's 30s idle cleanup timer (#scheduleIdleCleanup) from clearing
+              // #contentMounted / #stylesLoaded while we intentionally keep sections cached.
+              if (value && this.__ziaHasRendered) {
+                const origSetTimeout = window.setTimeout;
+                const guarded = function (fn, delay, ...args) {
+                  if (delay >= 25000) {
+                    return 0;
+                  }
+                  return origSetTimeout.call(this, fn, delay, ...args);
+                };
+                window.setTimeout = guarded;
+                queueMicrotask(() => {
+                  if (window.setTimeout === guarded) {
+                    window.setTimeout = origSetTimeout;
+                  }
+                });
+              }
+              return hiddenDesc.set.call(this, value);
+            },
+          });
+        }
 
         const origShouldUpdate = proto.shouldUpdate;
         proto.shouldUpdate = function (changedProperties) {

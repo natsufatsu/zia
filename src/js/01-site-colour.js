@@ -472,7 +472,8 @@
     const browser = gBrowser.selectedBrowser;
     if (checking || document.hidden || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
         scrollTimer || scrollSampling || !colorCache.has(browser) || colorPick || manualSiteColor(browser) ||
-        (showsThrough(browser) && chromeOverPage())) {
+        (showsThrough(browser) && chromeOverPage()) ||
+        document.querySelector("zen-library")?.hasAttribute("open")) {
       return;
     }
     checking = true;

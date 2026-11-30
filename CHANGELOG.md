@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.33] — 2026-11-30
+
+### Fixed
+
+- Eliminated intermittent ~1-in-5 Library opening stutters across all sections:
+  - Blocked `ZenLibrary.#scheduleIdleCleanup` (30s timer) from resetting `#contentMounted` and `#stylesLoaded` after closing when sections are kept cached.
+  - Guarded `#zen-sidebar-foot-buttons` against redundant `--zen-library-stack-height` writes from `ZenLibraryWidget` while the download preview stack isn't open (which previously caused `135ms` window-wide restyles).
+  - Tracked `#zen-library-sidebar-tabs` scroll offset passively so `placeRail()` never reads `scrollTop` during opening frames (`185ms` layout flush removed).
+  - Paused `01-site-colour.js` `checkColor()` sampling while `zen-library[open]` is active so the 3s color timer doesn't flush layout mid-open.
+
 ## [2.122.32] — 2026-11-30
 
 ### Fixed
