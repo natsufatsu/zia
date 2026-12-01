@@ -293,6 +293,12 @@
     "defaultValue": true
   },
   {
+    "type": "checkbox",
+    "label": "Throttle high-polling-rate mice during tab drag (smooths 500Hz+ mice on Windows, Bug 1306925)",
+    "property": "zia.tabs.throttle-high-poll-drag",
+    "defaultValue": false
+  },
+  {
     "type": "separator",
     "label": "Sidebar and folders",
     "id": "zia-section-sidebar"

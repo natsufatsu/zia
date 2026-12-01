@@ -415,6 +415,7 @@
     safely("createWorkspaceSlot", createWorkspaceSlot);
     safely("watchTabAnimations", watchTabAnimations);
     safely("closeSplitTabsInPlace", closeSplitTabsInPlace);
+    safely("throttleHighPollTabDrag", throttleHighPollTabDrag);
     safely("moveTabsLikeDia", moveTabsLikeDia);
     safely("hideTabListScrollbars", hideTabListScrollbars);
     safely("nameNewGroupsInPlace", nameNewGroupsInPlace);

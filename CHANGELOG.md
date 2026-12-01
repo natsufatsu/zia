@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.46] — 2026-12-01
+
+### Added
+- **Opt-in high-polling-rate mouse tab drag throttler** ([`28a-drag-throttle.js`](src/js/28a-drag-throttle.js), [`preferences.json`](preferences.json)):
+  - Added `zia.tabs.throttle-high-poll-drag` (default off, live-toggleable under *Tabs and essentials*, interval tunable via `zia.tabs.drag-throttle-ms`, default `8 ms` / ~125 Hz) to work around Mozilla Bug 1306925 / 1914114 on 500 Hz+ mice by throttling redundant sidebar `dragover` events in capture phase while synchronously preserving `preventDefault()` and `dropEffect` for Windows OLE.
+
 ## [2.122.45] — 2026-12-01
 
 ### Fixed
