@@ -651,33 +651,37 @@
 
       // Avoid full-window style invalidation from background --zen-library-stack-height updates
       // when the hover download stack isn't open or height didn't change.
-      const foot = document.getElementById("zen-sidebar-foot-buttons");
-      if (foot && !foot.__ziaStackGuarded) {
-        foot.__ziaStackGuarded = true;
-        const origSetProp = foot.style.setProperty.bind(foot.style);
-        foot.style.setProperty = function (prop, val, priority) {
+      const guardStackHeightHost = (host) => {
+        if (!host || host.__ziaStackGuarded) {
+          return;
+        }
+        host.__ziaStackGuarded = true;
+        const origSetProp = host.style.setProperty.bind(host.style);
+        host.style.setProperty = function (prop, val, priority) {
           if (prop === "--zen-library-stack-height") {
             const next = val ?? "";
-            if (!foot.hasAttribute("zen-library-stack-open")) {
-              foot.__ziaPendingStackHeight = next;
+            if (!host.hasAttribute("zen-library-stack-open")) {
+              host.__ziaPendingStackHeight = next;
               return;
             }
-            if (foot.style.getPropertyValue(prop) === next) {
+            if (host.style.getPropertyValue(prop) === next) {
               return;
             }
           }
           return origSetProp(prop, val, priority);
         };
         new MutationObserver(() => {
-          if (foot.hasAttribute("zen-library-stack-open") && foot.__ziaPendingStackHeight != null) {
-            const pending = foot.__ziaPendingStackHeight;
-            foot.__ziaPendingStackHeight = null;
-            if (foot.style.getPropertyValue("--zen-library-stack-height") !== pending) {
+          if (host.hasAttribute("zen-library-stack-open") && host.__ziaPendingStackHeight != null) {
+            const pending = host.__ziaPendingStackHeight;
+            host.__ziaPendingStackHeight = null;
+            if (host.style.getPropertyValue("--zen-library-stack-height") !== pending) {
               origSetProp("--zen-library-stack-height", pending);
             }
           }
-        }).observe(foot, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
-      }
+        }).observe(host, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
+      };
+      guardStackHeightHost(document.getElementById("zen-sidebar-foot-buttons"));
+      guardStackHeightHost(document.getElementById("TabsToolbar-customization-target"));
 
       // Patch Library custom elements synchronously on define() so connectedCallback
       // and first render never race customElements.whenDefined().then() microtasks.
@@ -1124,7 +1128,7 @@
               section.__ziaDeferredStashTimer = setTimeout(step, 16);
             }
           };
-          section.__ziaDeferredStashTimer = setTimeout(step, 260);
+          section.__ziaDeferredStashTimer = setTimeout(step, 350);
         };
 
         const pumpStashedCards = (section) => {

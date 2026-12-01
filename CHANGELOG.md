@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.44] — 2026-12-01
+
+### Fixed
+- **Quick-leave stutter when switching away from Spaces shortly after opening** ([`28k-library.js`](src/js/28k-library.js)):
+  - Extended the `--zen-library-stack-height` background guard (`guardStackHeightHost`) to `#TabsToolbar-customization-target`, eliminating the `38 ms` / `6,424`-element style invalidation from `ZenLibraryWidget` when switching tabs right after opening.
+  - Bumped `scheduleDeferredStash`'s initial delay from `260ms` to `350ms` so deferred non-active card stashing waits until the `0.3s` Library width-shrink transition finishes.
+
 ## [2.122.43] — 2026-12-01
 
 ### Fixed
