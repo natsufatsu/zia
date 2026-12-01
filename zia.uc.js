@@ -16939,6 +16939,10 @@
           pendingCards.length = 0;
           return;
         }
+        if (section.library?.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0)) {
+          cardRaf = requestAnimationFrame(pumpCards);
+          return;
+        }
         const next = pendingCards.shift();
         if (next) {
           prepareLargeSpaceCards(section, [next.entry.target]);
@@ -17515,6 +17519,10 @@
             if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
               return;
             }
+            if (section.library?.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0)) {
+              section.__ziaStashRaf = requestAnimationFrame(step);
+              return;
+            }
             const card = queue.shift();
             if (card) {
               const uuid = card.dataset.uuid;
@@ -17583,7 +17591,7 @@
         const origOpening = proto.onLibraryOpening;
         proto.onLibraryOpening = function () {
           guardLibraryWidthStyle(this);
-          this.__ziaOpenHoldUntil = performance.now() + 280;
+          this.__ziaOpenHoldUntil = performance.now() + 310;
           flushSpacesUpdate.call(this);
           flushDirtySpaces(this, true);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
@@ -17649,7 +17657,7 @@
         const origShown = proto.onShown;
         proto.onShown = function () {
           guardLibraryWidthStyle(this);
-          this.__ziaOpenHoldUntil = performance.now() + 280;
+          this.__ziaOpenHoldUntil = performance.now() + 310;
           flushSpacesUpdate.call(this);
           flushDirtySpaces(this, true);
           const activeId = window.gZenWorkspaces?.activeWorkspace;

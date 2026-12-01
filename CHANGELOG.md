@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.43] — 2026-12-01
+
+### Fixed
+- **Mid-animation stutter when switching to Spaces or opening Library onto Spaces** ([`28k-library.js`](src/js/28k-library.js)):
+  - Held `withCardObserverIntercepted`'s `pumpCards` and `pumpStashedCards` until `zen-library[transitioning]` clears and the `310ms` open/expand hold window expires so non-active Space cards never append DOM nodes (`ContentRangeInserted` + style recalc) halfway through the slide-open spring or `0.3s` width expansion.
+
 ## [2.122.42] — 2026-12-01
 
 ### Fixed
