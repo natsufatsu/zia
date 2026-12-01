@@ -10468,12 +10468,16 @@ zen-workspace-creation {
 }
 /* Only sections enabled by masonry.uc.js are restyled. */
 zen-library:has(zen-library-media-section[showing][zm-enabled]) {
-  width: min(790px, 95vw) !important;
+  --zen-library-content-width: 790px !important;
 }
-/* Outrank Zia's 418px-84px cap on non-Spaces sections when masonry is active. */
+/* Lock the masonry section to its final target width so the 0.3s Library width
+   transition reveals the grid cleanly (matching Spaces) instead of squeezing
+   and re-laying out every tile on each frame of the expand animation. */
 zen-library .zen-library-section[data-section="media"][zm-enabled] {
-  max-width: none !important;
-  min-width: 0;
+  width: calc(min(790px, 95vw) - 84px) !important;
+  min-width: calc(min(790px, 95vw) - 84px) !important;
+  max-width: calc(min(790px, 95vw) - 84px) !important;
+  flex: 0 0 auto;
 }
 zen-library-media-section[zm-enabled] .zen-library-search-results {
   padding: 12px 16px 16px !important;

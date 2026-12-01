@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.41] — 2026-12-01
+
+### Fixed
+- **Media tab expand animation** ([`99b-library-masonry.css`](src/css/99b-library-masonry.css)):
+  - Set `--zen-library-content-width: 790px !important` on `zen-library` when Media Masonry is active so it uses the same `--zen-library-width` transition path as Spaces.
+  - Locked `zen-library-media-section[zm-enabled]` to its final target width (`calc(min(790px, 95vw) - 84px)`) so the masonry grid is revealed cleanly during the `0.3s` panel expand instead of stretching and re-laying out cards on every animation frame.
+
 ## [2.122.40] — 2026-12-01
 
 ### Fixed
