@@ -25,14 +25,14 @@
   display: none !important;
 }
 
-#tabbrowser-tabs[movingtab] :is(.tabbrowser-tab, .tab-group-label-container, tab-group, zen-folder):is([zia-dragging], [zia-shift]) {
+#tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, tab-group, zen-folder):is([zia-dragging], [zia-shift]) {
   opacity: 1 !important;
   visibility: visible !important;
 }
 
 /* ...a split's tabs too, which a closed folder it's dragged out of had
    hidden (it's the split that's dragged, not its tabs) */
-#tabbrowser-tabs[movingtab] tab-group[split-view-group]:is([zia-dragging], [zia-shift]):not([zia-to-essential]) .tabbrowser-tab {
+#tabbrowser-tabs tab-group[split-view-group]:is([zia-dragging], [zia-shift]):not([zia-to-essential]) .tabbrowser-tab {
   opacity: 1 !important;
   visibility: visible !important;
 }
@@ -44,7 +44,7 @@
   visibility: visible !important;
 }
 
-:root[zia-dragging-tab] :is(zen-folder, tab-group:not([split-view-group])):has(:is(.tabbrowser-tab, tab-group[split-view-group])[zia-dragging]) {
+:is(zen-folder, tab-group:not([split-view-group]))[zia-drag-host] {
   z-index: 41 !important;
 
   /* (a collapsed folder's clip too: dragging its open tab out of it, the
@@ -97,7 +97,7 @@ zen-folder[collapsed] .tabbrowser-tab:not([selected], [visuallyselected], [folde
   pointer-events: none;
 }
 
-:root[zia-dragging-tab] .tabbrowser-tab[zen-essential] {
+:is(#zen-essentials, .zen-essentials-container)[zia-drag-essentials] .tabbrowser-tab[zen-essential] {
   visibility: inherit !important;
 }
 
@@ -133,7 +133,6 @@ zen-essentials-promo {
 
 :is(#tabs-newtab-button, #vertical-tabs-newtab-button)[zia-shift] {
   position: relative !important;
-  transform: translateY(var(--zia-drag-y)) !important;
   transition: transform 100ms ease-out !important;
 }
 
@@ -170,14 +169,14 @@ zen-essentials-promo {
   display: none !important;
 }
 
-:root[zia-dragging-tab] :is(#zen-essentials, .zen-essentials-container) {
+:is(#zen-essentials, .zen-essentials-container)[zia-drag-essentials] {
   transition: min-height 140ms ease-out;
 }
 
 /* (and the list under them moves at once as Zen's drop cell opens or
    closes a row of essentials: Zen's slide trailed the dragged tab, which
    lagged and dipped the top of the list) */
-:root[zia-dragging-tab] zen-workspace {
+zen-workspace[zia-drag-workspace] {
   transition: none !important;
 }
 
@@ -202,7 +201,6 @@ tab-group[split-view-group][zia-no-glow] > .tab-group-container {
 .pinned-tabs-container-separator[zia-shift],
 #tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, zen-folder)[zia-shift] {
   position: relative !important;
-  transform: translateY(var(--zia-drag-y)) !important;
   transition: transform 100ms ease-out !important;
   z-index: 1 !important;
 }
@@ -213,21 +211,20 @@ tab-group[split-view-group][zia-no-glow] > .tab-group-container {
    Not while it's going into the essentials: raised, the section covered
    them, and Zen saw the tab list under the pointer and refused the drop
    (the row is hidden then anyway, its tile shown instead) */
-:root[zia-dragging-tab]:not([zia-drag-over-essentials]) :is(zen-workspace, .zen-workspace-pinned-tabs-section, .zen-workspace-normal-tabs-section):has([zia-dragging]) {
+:is(zen-workspace, .zen-workspace-pinned-tabs-section, .zen-workspace-normal-tabs-section)[zia-drag-section]:not([zia-drag-over-essentials]) {
   position: relative;
   z-index: 50 !important;
 }
 
 #tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, zen-folder)[zia-dragging] {
   position: relative !important;
-  transform: translateY(var(--zia-drag-y)) !important;
   transition: none !important;
   z-index: 40 !important;
   pointer-events: none !important;
 }
 
 [zia-drop-lock]:not([zia-landing]),
-#tabbrowser-tabs[zia-settling] :is(.tabbrowser-tab, .tab-group-label-container, tab-group, zen-folder):not([zia-landing]) {
+#tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, tab-group, zen-folder)[tabdrop-samewindow]:not([zia-landing]) {
   transition: none !important;
   transform: none !important;
   translate: none !important;
@@ -247,13 +244,13 @@ tab-group[split-view-group][zia-no-glow] > .tab-group-container {
 }
 
 /* (not on the row being dragged, which stays under the pointer) */
-:root[zia-dragging-tab] .tabbrowser-tab:not([zia-hover-held], [zia-dragging], [zia-dragging] *) :is(.tab-close-button, .tab-reset-button),
-#tabbrowser-tabs[zia-settling] .tabbrowser-tab:not([zia-hover-held], :hover) :is(.tab-close-button, .tab-reset-button) {
+.tabbrowser-tab[zia-hide-btn]:not([zia-hover-held], [zia-dragging], [zia-dragging] *) :is(.tab-close-button, .tab-reset-button),
+.tabbrowser-tab[zia-drop-lock]:not([zia-hover-held], :hover) :is(.tab-close-button, .tab-reset-button) {
   opacity: 0 !important;
   transition: none !important;
 }
 
-#tabbrowser-tabs[zia-settling] .tabbrowser-tab {
+.tabbrowser-tab[zia-drop-lock] {
   animation: none !important;
 }
 

@@ -222,15 +222,27 @@
   function keepSidebarUnscrolledSideways() {
     const toolbox = document.getElementById("navigator-toolbox");
     const LISTS = "#zen-tabs-wrapper, .workspace-arrowscrollbox, #tabbrowser-arrowscrollbox, .zen-essentials-container";
+    const pending = new Set();
+    let rafId = 0;
+    const flush = () => {
+      rafId = 0;
+      for (const target of pending) {
+        for (const el of [target, target.scrollbox]) {
+          if (el?.scrollLeft) {
+            el.scrollLeft = 0;
+          }
+        }
+      }
+      pending.clear();
+    };
     toolbox?.addEventListener("scroll", (event) => {
       const target = event.target;
       if (!target?.matches?.(LISTS)) {
         return;
       }
-      for (const el of [target, target.scrollbox]) {
-        if (el?.scrollLeft) {
-          el.scrollLeft = 0;
-        }
+      pending.add(target);
+      if (!rafId) {
+        rafId = requestAnimationFrame(flush);
       }
     }, { capture: true, passive: true });
   }

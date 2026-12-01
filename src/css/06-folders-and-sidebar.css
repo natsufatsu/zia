@@ -61,7 +61,7 @@
 }
 
 
-:root #tabbrowser-tabs:is([zia-settling], [movingtab]) .tabbrowser-tab[zia-drag-away],
+:root #tabbrowser-tabs[movingtab] .tabbrowser-tab[zia-drag-away],
 :root #tabbrowser-tabs .tabbrowser-tab[zia-drag-away][zia-dragging],
 .tabbrowser-tab[zia-drag-away] {
   opacity: 0 !important;
@@ -126,7 +126,7 @@
   visibility: hidden !important;
 }
 
-:root #tabbrowser-tabs:is([zia-settling], [movingtab]) .tabbrowser-tab[zia-to-essential],
+:root #tabbrowser-tabs[movingtab] .tabbrowser-tab[zia-to-essential],
 :root #tabbrowser-tabs .tabbrowser-tab[zia-to-essential][zia-dragging],
 .tabbrowser-tab[zia-to-essential],
 [split-view-group][zia-to-essential],

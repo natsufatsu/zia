@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.47] — 2026-12-01
+
+### Fixed
+- **Sidebar freeze/stutter when releasing a dragged tab on large tab counts** ([`28-tab-dragging.js`](src/js/28-tab-dragging.js), [`05-tab-dragging.css`](src/css/05-tab-dragging.css), [`06-folders-and-sidebar.css`](src/css/06-folders-and-sidebar.css), [`29-start.js`](src/js/29-start.js)):
+  - Replaced global `:root[zia-dragging-tab]` and `#tabbrowser-tabs[zia-settling]` ancestor selectors with targeted O(1) attributes (`[zia-drag-workspace]`, `[zia-drag-essentials]`, `[zia-drag-host]`, `[zia-drag-section]`, `[zia-hide-btn]`, `[zia-drop-lock]`) and removed the inherited `--zia-drag-y` custom property.
+  - Guarded `settle()` against redundant `dragend`/`setTimeout(0)` re-runs, eliminated duplicate 400 ms `rAF(wipe)` loops scanning every tab across all workspaces, viewport-scoped `begin()` row pre-warming, and skipped untouched folders in `paintFolders()`.
+  - Skipped the macOS-only `getBoundingClientRect()` landing measurement in `noLanding()` on Windows/Linux, muted `#tabbrowser-tabs` `--dragover-tab-group-color*` inheritance during Zia vertical drags, added an O(1) vertical-mode `_resetTabsAfterDrop()`, patched Zen's `zen-workspaces.css` `[movingtab]` rule for inactive workspaces, and deferred `keepSidebarUnscrolledSideways()` `scrollLeft` resets to `requestAnimationFrame`.
+
 ## [2.122.46] — 2026-12-01
 
 ### Added
