@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.50] — 2026-12-01
+
+### Fixed
+- **Top-left SVG workspace icon flashing blank for 1–2 frames on workspace switch** ([`04-space-label.js`](src/js/04-space-label.js)):
+  - Cached parsed/sanitized SVG workspace icons in memory (`spaceSvgCache`, pre-warmed on startup and workspace updates) so `syncSpaceLabel()` clones the icon synchronously on Frame 0 instead of clearing `.zia-space-svg` and waiting on an async `fetch()` on every workspace switch.
+
 ## [2.122.49] — 2026-12-01
 
 ### Fixed

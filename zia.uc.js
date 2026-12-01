@@ -2073,6 +2073,8 @@
   let movedIndicator = null;
   let movedFromSpace = null;
   let spaceAttrObserver = null;
+  const spaceSvgCache = new Map();
+  const spaceSvgPending = new Map();
   const MIRRORED_SPACE_ATTRS = ["haspinnedtabs", "collapsedpinnedtabs"];
   // Where the open space's name and icon show: "top" of the sidebar, beside the window
   // buttons; the "icon" only there (with none, the slot has nothing to show); above the tabs,
@@ -2124,7 +2126,10 @@
     }
 
     for (const type of ["ZenWorkspacesUIUpdate", "ZenWorkspaceDataChanged", "AfterWorkspacesSessionRestore"]) {
-      window.addEventListener(type, () => setTimeout(placeWorkspaceIndicator, 0));
+      window.addEventListener(type, () => {
+        prewarmSpaceSvgs();
+        setTimeout(placeWorkspaceIndicator, 0);
+      });
     }
 
     const onSpaceSwitch = () => setTimeout(placeWorkspaceIndicator, 0);
@@ -2132,8 +2137,12 @@
     new MutationObserver(onSpaceSwitch).observe(document.documentElement, { attributes: true, attributeFilter: ["zen-sidebar-expanded"] });
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
     gBrowser.tabContainer.addEventListener("TabSelect", onSpaceSwitch);
+    prewarmSpaceSvgs();
     placeWorkspaceIndicator();
-    setTimeout(placeWorkspaceIndicator, 500);
+    setTimeout(() => {
+      prewarmSpaceSvgs();
+      placeWorkspaceIndicator();
+    }, 500);
     setTimeout(placeWorkspaceIndicator, 2000);
   }
 
@@ -2203,19 +2212,38 @@
       return;
     }
     svgSlot.dataset.src = icon;
+    const cached = spaceSvgCache.get(icon);
+    if (cached) {
+      svgSlot.replaceChildren(document.importNode(cached, true));
+      return;
+    }
     svgSlot.replaceChildren();
-    fetch(icon)
+    loadSpaceSvg(icon).then((node) => {
+      if (node && svgSlot.dataset.src === icon) {
+        svgSlot.replaceChildren(document.importNode(node, true));
+      }
+    });
+  }
+
+  function loadSpaceSvg(icon) {
+    if (!icon || !icon.endsWith(".svg") || !isOwnIconUrl(icon)) {
+      return Promise.resolve(null);
+    }
+    if (spaceSvgCache.has(icon)) {
+      return Promise.resolve(spaceSvgCache.get(icon));
+    }
+    if (spaceSvgPending.has(icon)) {
+      return spaceSvgPending.get(icon);
+    }
+    const req = fetch(icon)
       .then((response) => response.text())
       .then((source) => {
-        if (svgSlot.dataset.src !== icon) {
-          return;
-        }
         // (only a real SVG is parsed: anything else, or a file still
         // carrying the build's # lines, logged an XML parsing error for
         // every space)
         const svgText = svgSourceOf(source);
         if (!svgText) {
-          return;
+          return null;
         }
         const colored = svgText
           .replace(/context-(?:fill|stroke)-opacity/g, "1")
@@ -2225,12 +2253,30 @@
         const parsed = new DOMParser().parseFromString(colored, "image/svg+xml");
         const node = parsed.documentElement;
         if (!node || node.localName !== "svg") {
-          return;
+          return null;
         }
         cleanSvg(node);
-        svgSlot.replaceChildren(document.importNode(node, true));
+        spaceSvgCache.set(icon, node);
+        return node;
       })
-      .catch(() => {});
+      .catch(() => null)
+      .finally(() => {
+        spaceSvgPending.delete(icon);
+      });
+    spaceSvgPending.set(icon, req);
+    return req;
+  }
+
+  function prewarmSpaceSvgs() {
+    try {
+      const workspaces = window.gZenWorkspaces?.getWorkspaces?.() || [];
+      for (const workspace of workspaces) {
+        const icon = typeof workspace?.icon === "string" ? workspace.icon.trim() : "";
+        if (icon.endsWith(".svg") && isOwnIconUrl(icon) && !spaceSvgCache.has(icon)) {
+          loadSpaceSvg(icon);
+        }
+      }
+    } catch {}
   }
 
   const OWN_ICON_SCHEMES = ["chrome:", "resource:"];
