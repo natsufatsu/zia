@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.42] — 2026-12-01
+
+### Fixed
+- **Spaces width leaking onto Downloads/History/other Library tabs** ([`28k-library.js`](src/js/28k-library.js)):
+  - Removed the `__ziaKeepWidth` override in `zen-library-spaces-section.onHidden()` so switching away from Spaces clears `--zen-library-content-width` and shrinks the Library back to its normal width, while caching the last width in JS and restoring it immediately on `onShown()`.
+
 ## [2.122.41] — 2026-12-01
 
 ### Fixed

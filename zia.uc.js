@@ -17334,21 +17334,15 @@
           }
           lib.__ziaSpaceWidthGuarded = true;
           const origSet = lib.style.setProperty.bind(lib.style);
-          const origRem = lib.style.removeProperty.bind(lib.style);
           lib.style.setProperty = function (prop, val, priority) {
             if (prop === "--zen-library-content-width") {
+              const next = val ?? "";
               const cached = lib.style.getPropertyValue(prop);
-              if (cached && cached === (val ?? "")) {
+              if (cached && cached === next) {
                 return;
               }
             }
             return origSet(prop, val, priority);
-          };
-          lib.style.removeProperty = function (prop) {
-            if (prop === "--zen-library-content-width" && section.__ziaKeepWidth) {
-              return "";
-            }
-            return origRem(prop);
           };
         };
 
@@ -17644,12 +17638,11 @@
         proto.onHidden = function () {
           cancelStashPump(this);
           this.__ziaCancelCardQueue?.();
-          this.__ziaKeepWidth = true;
-          try {
-            origHidden?.call(this);
-          } finally {
-            this.__ziaKeepWidth = false;
+          const currentWidth = this.library?.style.getPropertyValue("--zen-library-content-width");
+          if (parseFloat(currentWidth) > 0) {
+            this.__ziaCachedContentWidth = currentWidth;
           }
+          origHidden?.call(this);
           scheduleDeferredStash(this);
         };
 
@@ -17664,7 +17657,9 @@
           prepareLargeSpaceCards(this, activeCards);
           pumpStashedCards(this);
           const hasWidth = !!this.library?.style.getPropertyValue("--zen-library-content-width");
-          if (!hasWidth || this.__ziaSpacesDirtyWidth) {
+          if (!this.__ziaSpacesDirtyWidth && this.__ziaCachedContentWidth && !hasWidth) {
+            this.library?.style.setProperty("--zen-library-content-width", this.__ziaCachedContentWidth);
+          } else if (!hasWidth || this.__ziaSpacesDirtyWidth) {
             this.__ziaSpacesDirtyWidth = false;
             origShown?.call(this);
           }
