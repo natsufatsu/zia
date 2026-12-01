@@ -287,6 +287,68 @@
       }
     }
 
+    // Zen's zen-compact-mode.css hides an empty #zen-sidebar-top-buttons with
+    // `:not(:has(#zen-sidebar-top-buttons-customization-target > :not(#zen-sidebar-top-buttons-separator), .titlebar-buttonbox-container))`.
+    // In Gecko, moving any non-separator element (such as .zen-current-workspace-indicator
+    // on workspace switch) triggers a full-document ~30,000-element :has() invalidation
+    // (~170ms freeze on 1,200 tabs). Replace that :has() with a direct-child-observed
+    // [zia-top-empty="true"] attribute for identical behavior at O(1) cost.
+    function patchCompactTopButtonsHasRule() {
+      const topButtons = document.getElementById("zen-sidebar-top-buttons");
+      if (!topButtons || topButtons.__ziaEmptyAttrPatched) {
+        return;
+      }
+      const target = document.getElementById("zen-sidebar-top-buttons-customization-target");
+      const syncTopEmpty = () => {
+        const hasWinButtons = !!topButtons.querySelector(".titlebar-buttonbox-container");
+        const hasCustom = !![...(target?.children || [])].some((el) => el.id !== "zen-sidebar-top-buttons-separator");
+        setAttr(topButtons, "zia-top-empty", !hasWinButtons && !hasCustom ? "true" : null);
+      };
+      let patched = false;
+      try {
+        const walk = (rules) => {
+          for (const rule of rules) {
+            if (
+              rule.selectorText?.includes("#zen-sidebar-top-buttons:not(:has(") &&
+              rule.selectorText?.includes("#zen-sidebar-top-buttons-customization-target")
+            ) {
+              rule.selectorText = rule.selectorText.replace(
+                /#zen-sidebar-top-buttons:not\(:has\([^)]*\([^)]*\)[^)]*\)\)/g,
+                '#zen-sidebar-top-buttons[zia-top-empty="true"]'
+              );
+              patched = true;
+            }
+            if (rule.styleSheet) {
+              try {
+                walk(rule.styleSheet.cssRules);
+              } catch {}
+            }
+            if (rule.cssRules) {
+              try {
+                walk(rule.cssRules);
+              } catch {}
+            }
+          }
+        };
+        for (const sheet of document.styleSheets) {
+          try {
+            walk(sheet.cssRules);
+          } catch {}
+        }
+      } catch {}
+      if (!patched) {
+        return;
+      }
+      topButtons.__ziaEmptyAttrPatched = true;
+      syncTopEmpty();
+      const obs = new MutationObserver(syncTopEmpty);
+      obs.observe(topButtons, { childList: true });
+      if (target) {
+        obs.observe(target, { childList: true });
+      }
+    }
+
+    patchCompactTopButtonsHasRule();
     optimizeCompactHasPolyfill();
     moveTopRow();
     syncPanelOpen();

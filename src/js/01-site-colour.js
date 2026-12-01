@@ -20,6 +20,34 @@
   let pendingColor = null;
 
   let appliedColorKey = null;
+  let appliedSiteBg = "";
+
+  // Site-colour custom properties are only consumed inside the page card and
+  // URL bar; setting them there instead of on :root avoids forcing Gecko to
+  // re-inherit and restyle every tab in #navigator-toolbox on every tab/space
+  // switch between differently coloured sites.
+  function siteColorHosts() {
+    const hosts = [];
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    const urlbar = document.getElementById("urlbar");
+    if (wrapper) {
+      hosts.push(wrapper);
+    }
+    if (urlbar && !wrapper?.contains(urlbar)) {
+      hosts.push(urlbar);
+    }
+    return hosts.length ? hosts : [root];
+  }
+
+  function setSiteColorVar(name, value) {
+    for (const host of siteColorHosts()) {
+      if (value === null || value === "") {
+        host.style.removeProperty(name);
+      } else {
+        host.style.setProperty(name, value);
+      }
+    }
+  }
 
   // a reading unlike the site's remembered colour, waiting on a second
   const UNSURE_RECHECK = 200;
@@ -41,7 +69,8 @@
     }
     appliedColorKey = key;
     if (!rgb) {
-      root.style.removeProperty("--zia-site-bg");
+      appliedSiteBg = "";
+      setSiteColorVar("--zia-site-bg", null);
       updateInkTint(null);
       updateLightInk(null);
       const lightFallback = wantsDarkInk(fallback);
@@ -53,7 +82,8 @@
       }
       return;
     }
-    root.style.setProperty("--zia-site-bg", cssColor(rgb));
+    appliedSiteBg = cssColor(rgb);
+    setSiteColorVar("--zia-site-bg", appliedSiteBg);
     updateInkTint(rgb);
     const brightness = brightnessOf(rgb);
     const light = wantsDarkInk(rgb);
@@ -72,14 +102,14 @@
   // measured); grey pages stay neutral
   function updateInkTint(rgb) {
     if (!rgb) {
-      root.style.removeProperty("--zia-ink-h");
-      root.style.removeProperty("--zia-ink-s");
+      setSiteColorVar("--zia-ink-h", null);
+      setSiteColorVar("--zia-ink-s", null);
       return;
     }
     const [h, s] = hueAndSaturationOf(rgb);
-    root.style.setProperty("--zia-ink-h", `${Math.round(h)}`);
+    setSiteColorVar("--zia-ink-h", `${Math.round(h)}`);
     // a third of the site's saturation, as Dia does
-    root.style.setProperty("--zia-ink-s", `${Math.round(s * INK_SATURATION * 100)}%`);
+    setSiteColorVar("--zia-ink-s", `${Math.round(s * INK_SATURATION * 100)}%`);
   }
 
   const INK_SATURATION = 0.34;
@@ -114,7 +144,7 @@
 
   function updateLightInk(rgb) {
     if (!rgb) {
-      root.style.removeProperty("--zia-light-ink-l");
+      setSiteColorVar("--zia-light-ink-l", null);
       return;
     }
     const [h, s] = hueAndSaturationOf(rgb);
@@ -124,9 +154,9 @@
       lightness -= 1;
     }
     if (lightness === LIGHT_INK_LIGHTNESS) {
-      root.style.removeProperty("--zia-light-ink-l");
+      setSiteColorVar("--zia-light-ink-l", null);
     } else {
-      root.style.setProperty("--zia-light-ink-l", `${lightness}%`);
+      setSiteColorVar("--zia-light-ink-l", `${lightness}%`);
     }
   }
 
@@ -141,8 +171,8 @@
 
   function updateDarkSiteInk(rgb, brightness, inkOnly = false) {
     if (!rgb || brightness >= INK_MAX) {
-      root.style.removeProperty("--zia-dark-ink");
-      root.style.removeProperty("--zia-urlbar-hover-bg");
+      setSiteColorVar("--zia-dark-ink", null);
+      setSiteColorVar("--zia-urlbar-hover-bg", null);
       return;
     }
     const base = rgb.slice(0, 3);
@@ -150,14 +180,14 @@
     // got the dim grey meant for greyer darks)
     const t = brightness <= BLACKISH ? 0 : Math.min(1, (brightness - BLACKISH) / (INK_MAX - 44 - BLACKISH));
     const level = brightness <= BLACKISH ? 251 : Math.round(150 + t * 26);
-    root.style.setProperty("--zia-dark-ink", `hsl(var(--zia-ink-h, 0) var(--zia-ink-s, 0%) ${((level / 255) * 100).toFixed(1)}%)`);
+    setSiteColorVar("--zia-dark-ink", `hsl(var(--zia-ink-h, 0) var(--zia-ink-s, 0%) ${((level / 255) * 100).toFixed(1)}%)`);
     if (inkOnly) {
-      root.style.removeProperty("--zia-urlbar-hover-bg");
+      setSiteColorVar("--zia-urlbar-hover-bg", null);
       return;
     }
     const hover =
       brightness >= 10 ? base.map((c) => Math.round(c * 0.45)) : base.map((c) => Math.round(c + (255 - c) * 0.1));
-    root.style.setProperty("--zia-urlbar-hover-bg", `rgb(${hover.join(", ")})`);
+    setSiteColorVar("--zia-urlbar-hover-bg", `rgb(${hover.join(", ")})`);
   }
 
   function fallbackColor() {
@@ -525,7 +555,7 @@
   const POP_UP_SITE_COLOR_PREF = "zia.urlbar.site-color";
 
   function freezePopUpColor(urlbar) {
-    const text = root.style.getPropertyValue("--zia-site-bg").trim();
+    const text = appliedSiteBg.trim();
     if (
       !text ||
       !siteColorOn() ||
@@ -637,7 +667,13 @@
   }
 
   function scheduleColor(delay) {
-    setTimeout(() => updateColor(), delay);
+    setTimeout(() => {
+      if (window.gZenWorkspaces?._animatingChange) {
+        scheduleColor(220);
+        return;
+      }
+      updateColor();
+    }, delay);
   }
 
   let pageHelperWorks = false;

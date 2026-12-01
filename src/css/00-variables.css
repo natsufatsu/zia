@@ -160,6 +160,14 @@
   --zia-light-ink: hsl(var(--zia-ink-h, 240) var(--zia-ink-s, 3.5%) var(--zia-light-ink-l, 40%));
 }
 
+/* Re-evaluate --zia-light-ink on the site-colour hosts where zia.uc.js sets
+   --zia-ink-h / --zia-ink-s / --zia-light-ink-l (kept off :root so switching
+   tabs never triggers an inherited custom-property restyle across all tabs). */
+#zen-appcontent-wrapper,
+#urlbar {
+  --zia-light-ink: hsl(var(--zia-ink-h, 240) var(--zia-ink-s, 3.5%) var(--zia-light-ink-l, 40%));
+}
+
 /* A Zen whose Firefox can't draw a squircle (corner-shape) draws every
    corner round: there each corner keeps its round radius (no growing), and
    the masks cut round corners to match, so the shines and tiles fit. */
@@ -231,11 +239,11 @@
   }
 }
 
-:root[zia-site-dark="true"] {
+:root[zia-site-dark="true"] :is(#zen-appcontent-wrapper, #urlbar) {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] {
+:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #urlbar, #sidebar-box) {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }

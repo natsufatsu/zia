@@ -129,9 +129,17 @@
     // blends one space's colours into the next, and reading each colour stop then
     // recalculated styles several times a frame, more for a gradient with more stops; #594)
     let settling = 0;
+    const runSync = () => {
+      settling = 0;
+      if (window.gZenWorkspaces?._animatingChange) {
+        settling = setTimeout(runSync, 200);
+        return;
+      }
+      syncSidebarPaint();
+    };
     const settled = new MutationObserver(() => {
       clearTimeout(settling);
-      settling = setTimeout(syncSidebarPaint, 120);
+      settling = setTimeout(runSync, 120);
     });
     for (const id of ["zen-browser-background", "zen-toolbar-background"]) {
       const layer = document.getElementById(id);

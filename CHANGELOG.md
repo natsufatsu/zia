@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.49] — 2026-12-01
+
+### Fixed
+- **Workspace switching and swiping low framerate and restyle freezes on high-refresh displays / large tab counts** ([`00-variables.css`](src/css/00-variables.css), [`08-sidebar-details.css`](src/css/08-sidebar-details.css), [`01-site-colour.js`](src/js/01-site-colour.js), [`21-compact-mode.js`](src/js/21-compact-mode.js), [`25-sidebar-paint-and-window-buttons.js`](src/js/25-sidebar-paint-and-window-buttons.js), [`29-start.js`](src/js/29-start.js)):
+  - Offloaded pure-`transform` workspace strip and essentials spring animations from Motion's main-thread loop onto Gecko's GPU compositor via Web Animations (`Element.animate` with a cached 65-point `linear()` spring curve) and added static `contain: size layout paint` + `will-change: transform` on `zen-workspace` so workspace slides run at full display refresh rate (240 Hz).
+  - Replaced Zen's `zen-compact-mode.css` `#zen-sidebar-top-buttons:not(:has(...))` selector (which triggered a full-document ~30,000-element `:has()` invalidation when moving `.zen-current-workspace-indicator` on compact-mode switches) with a direct-child-observed `[zia-top-empty="true"]` attribute.
+  - Removed the inherited `pointer-events: none` toggle on inactive `zen-workspace` elements, patched Zen's nested `-moz-subtree-hidden-only-visually` rule to `[zia-ws-visible]` so only the animating space unhides on switch, scoped `#tabbrowser-tabs:has(> #tabbrowser-arrowscrollbox[swipe-gesture])` to direct children, and pruned live swipes to the 2 visible spaces while capping full-screen `--zen-background-opacity` repaints to ~60 Hz.
+  - Scoped dynamic site-colour CSS custom properties (`--zia-site-bg`, `--zia-ink-h`, `--zia-ink-s`, `--zia-light-ink-l`, `--zia-dark-ink`, `--zia-urlbar-hover-bg`, `--zia-separator`) off `:root` onto `#zen-appcontent-wrapper` + `#urlbar` (and `#sidebar-box`) so switching between differently coloured pages/spaces no longer forces Gecko to re-inherit and restyle all tabs.
+  - Deferred `watchEdgeGlow()` (using `getBoundsWithoutFlushing`), `scheduleColor()`, and `watchSidebarPaint()` while `gZenWorkspaces._animatingChange` is active.
+
 ## [2.122.48] — 2026-12-01
 
 ### Fixed
