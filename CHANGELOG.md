@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.38] — 2026-12-01
+
+### Fixed
+- **Zen Library click-to-open micro-freeze and mid-slide frame drops** ([`28k-library.js`](src/js/28k-library.js)):
+  - Skipped `ZenLibrary.animateProgress()`'s `promiseDocumentFlushed` wait once `<zen-library>` has rendered and its stylesheet is loaded, and kept frames alive on close (`isHidden`) instead of tearing them down via `display: none`.
+  - Pre-measured `matchLibraryRowsToTabs()` and pre-decoded `--zia-sq-*` / `--zia-row-*` squircle SVG masks on `requestIdleCallback` so first open doesn't stall on synchronous layout or SVG rasterization.
+  - Kept non-active Space strips stashed until after the open spring settles, gated `#resizeObserver` width flushes only after `--zen-library-content-width` has settled (so Spaces still expands to fit all cards), guarded `#TabsToolbar-customization-target` `--zen-library-stack-height` updates while closed, and deferred hidden `zen-library-history-section` re-renders.
+
 ## [2.122.37] — 2026-11-30
 
 ### Fixed
