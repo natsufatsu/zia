@@ -65,8 +65,10 @@
     setSessionValue(tab, SPLIT_DATA, data ? JSON.stringify(data) : "");
   }
 
-  const splitEssentials = () =>
-    [...gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zen-essential]")].filter((tab) => splitDataOf(tab));
+  const splitEssentials = () => {
+    const host = document.getElementById("zen-essentials") || gBrowser.tabContainer;
+    return [...host.querySelectorAll(".tabbrowser-tab[zen-essential]")].filter((tab) => splitDataOf(tab));
+  };
 
   function pairOf(id) {
     const pair = {};

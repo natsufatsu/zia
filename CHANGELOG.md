@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.51] — 2026-12-01
+
+### Fixed
+- **100–450 ms pre-animation start delay when switching workspaces (especially across differently-themed spaces, rapid back-and-forth switching, and large tab counts)** ([`08-sidebar-details.css`](src/css/08-sidebar-details.css), [`25c-screenshots.css`](src/css/25c-screenshots.css), [`01-site-colour.js`](src/js/01-site-colour.js), [`07-sidebar-edges.js`](src/js/07-sidebar-edges.js), [`12-space-colour.js`](src/js/12-space-colour.js), [`19-downloads.js`](src/js/19-downloads.js), [`21-compact-mode.js`](src/js/21-compact-mode.js), [`24b-split-essentials.js`](src/js/24b-split-essentials.js), [`25-sidebar-paint-and-window-buttons.js`](src/js/25-sidebar-paint-and-window-buttons.js), [`25c-space-essentials-room.js`](src/js/25c-space-essentials-room.js), [`28k-library.js`](src/js/28k-library.js), [`29-start.js`](src/js/29-start.js)):
+  - Replaced inherited `-moz-subtree-hidden-only-visually: 1` and `opacity: 0` (which propagates Gecko's `IN_OPACITY_ZERO_SUBTREE` flag to every tab descendant) on resting inactive `zen-workspace` elements with non-inherited `clip-path: inset(100%)`, scoped Zen's `&[active] .zen-workspace-empty-space` to a direct child selector (`>`), and mirrored `#navigator-toolbox[animating-background]` to `#tabbrowser-tabs[zia-ws-clip]`.
+  - Split `gZenThemePicker.onWorkspaceChange()` during workspace switches so Frame 0 only updates the 2 background layers (`#zen-browser-background`, `#zen-toolbar-background`) for an instant gradient crossfade while deferring `:root` theme attribute/accent mutations until the switch settles (cancelling intermediate spaces on rapid switching).
+  - Deferred `gBrowser.selectedTab = tabToSelect` from inside Zen's `#animateTabs` loop until right after `anim.ready` commits the GPU slide (preserving `lastSelectedWorkspaceTabs` and `selected`/`visuallyselected` state on rapid bounces/chains), and skipped the Frame-0 `makeSureEmptyTabIsFirst()` DOM `insertBefore` when the destination space already has a remembered tab.
+  - Moved `--zia-media-solid` off `:root` onto `#zen-media-controls-toolbar`, `#zen-sidebar-foot-buttons`, and `#zia-download-flight` (eliminating the ~130 ms post-switch full-window restyle), deferred Zia Frame-0 layout/style passes (`alignRightEdges`, `updateSpaceColored`, `keepRoomForEssentials`, `cover`), cached `fallbackColor()`, avoided forced layout in `sampleTopColor()`, and scoped `screenshots-buttons`, `splitEssentials()`, and `handleCaptureStripEvent`'s library lookup.
+
 ## [2.122.50] — 2026-12-01
 
 ### Fixed

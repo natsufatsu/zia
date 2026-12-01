@@ -41,16 +41,16 @@
 
 /* ...in the toolbar's colour and ink, as the toolbar is (Zen's own colour with
    "Toolbar in the site's colour" off: Zia's card, above) */
-:root:not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   --zia-shot-card: var(--zia-site-bg, var(--zia-tab-card-bg));
 }
 
-:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   color: var(--zia-light-ink, rgb(28, 28, 32)) !important;
   color-scheme: light;
 }
 
-:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   color: rgb(255, 255, 255) !important;
   color-scheme: dark;
 }

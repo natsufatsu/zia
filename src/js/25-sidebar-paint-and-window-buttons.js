@@ -89,11 +89,19 @@
       return;
     }
     lastMediaSolid = next;
-    if (!next) {
-      root.style.removeProperty("--zia-media-solid");
-      return;
+    // Set --zia-media-solid on its small consumer containers instead of :root so
+    // switching between differently-themed spaces never restyles every tab in the window.
+    for (const id of ["zen-media-controls-toolbar", "zen-sidebar-foot-buttons", "zia-download-flight"]) {
+      const host = document.getElementById(id);
+      if (!host) {
+        continue;
+      }
+      if (!next) {
+        host.style.removeProperty("--zia-media-solid");
+      } else {
+        host.style.setProperty("--zia-media-solid", next);
+      }
     }
-    root.style.setProperty("--zia-media-solid", next);
   }
 
   // Light spaces (23-light-spaces.css): a space whose colour is light, which

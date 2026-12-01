@@ -190,14 +190,25 @@
     setSiteColorVar("--zia-urlbar-hover-bg", `rgb(${hover.join(", ")})`);
   }
 
+  let cachedFallbackColor = null;
+  let cachedFallbackScheme = null;
   function fallbackColor() {
+    const scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    if (cachedFallbackColor && cachedFallbackScheme === scheme) {
+      return cachedFallbackColor;
+    }
     const text = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim();
     const hex = rgbOfHex(text);
+    let resolved;
     if (hex) {
-      return hex;
+      resolved = hex;
+    } else {
+      const parsed = parseColor(text);
+      resolved = parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
     }
-    const parsed = parseColor(text);
-    return parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
+    cachedFallbackColor = resolved;
+    cachedFallbackScheme = scheme;
+    return resolved;
   }
 
   // a colour shown outright, any reading under way dropped
@@ -277,7 +288,13 @@
 
   async function sampleTopColor(browser) {
     const windowGlobal = browser?.browsingContext?.currentWindowGlobal;
-    const width = browser?.clientWidth;
+    let width = 0;
+    try {
+      width = window.windowUtils?.getBoundsWithoutFlushing?.(browser)?.width || 0;
+    } catch {}
+    if (!width) {
+      width = browser?.clientWidth || 0;
+    }
     if (!windowGlobal || !width) {
       return null;
     }

@@ -161,6 +161,9 @@
     document.getElementById("zia-download-flight")?.remove();
     const stage = flightPart("");
     stage.id = "zia-download-flight";
+    if (lastMediaSolid) {
+      stage.style.setProperty("--zia-media-solid", lastMediaSolid);
+    }
     const dim = flightPart("zia-df-dim", stage);
     const beam = flightPart("zia-df-beam", stage);
     const bloom = flightPart("zia-df-bloom", stage);

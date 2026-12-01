@@ -3845,8 +3845,10 @@ zen-split-fake-tab {
 }
 
 :root[zen-sidebar-expanded="true"]:is([swipe-gesture="true"], [animating-background="true"]) #tabbrowser-tabs,
-/* (Zen 1.23 marks the sidebar and the tab list itself, not the window) */
-:root[zen-sidebar-expanded="true"] #navigator-toolbox[animating-background] #tabbrowser-tabs,
+/* (Zen 1.23 marks #navigator-toolbox with [animating-background]; mirror that to a
+   direct attribute on #tabbrowser-tabs so Stylo doesn't walk all 40,000 sidebar
+   descendants on every toggle of [animating-background].) */
+:root[zen-sidebar-expanded="true"] #tabbrowser-tabs[zia-ws-clip],
 :root[zen-sidebar-expanded="true"] #tabbrowser-tabs:has(> #tabbrowser-arrowscrollbox[swipe-gesture]) {
   overflow-clip-margin: var(--zen-toolbox-padding) !important;
 }
@@ -3863,15 +3865,15 @@ zen-workspace {
 /* The tab list draws a little past its edges for the selected tab's glow,
    which let the space beside the one shown peek in at the sidebar's edge:
    its coloured folders showed as thin coloured slivers down the side (seen
-   on Windows, where the spaces sit closer). A space Zen has put to one side
-   (not shown, at a whole step away) is hidden while it rests there; while
-   it slides in or follows a swipe it's somewhere in between, and shows.
-   Faded out whole rather than only hidden: a folder's name inside sets
-   itself visible again, which a hidden space can't stop, so the coloured
-   folders still showed. Keep `pointer-events` untouched (it's inherited and
-   toggling it on zen-workspace forces Stylo to restyle every tab inside). */
-zen-workspace:not([active], [swipe-gesture], [zia-ws-visible]):is([style*="translateX(1"], [style*="translateX(2"], [style*="translateX(3"], [style*="translateX(4"], [style*="translateX(5"], [style*="translateX(6"], [style*="translateX(7"], [style*="translateX(8"], [style*="translateX(9"], [style*="translateX(-"])[style*="00%)"] {
-  opacity: 0 !important;
+   on Windows, where the spaces sit closer). Clip resting offscreen spaces
+   to an empty rect with non-inherited `clip-path: inset(100%)` — unlike
+   `opacity: 0`, `visibility: hidden`, `pointer-events: none`, or
+   `-moz-subtree-hidden-only-visually: 1`, `clip-path` does NOT propagate an
+   inherited style bit (`IN_OPACITY_ZERO_SUBTREE` etc.) down to every tab
+   descendant in Gecko, cutting hide/unhide restyles from ~60ms to ~0.2ms
+   while still clipping all visuals (including folders) and hit-testing. */
+zen-workspace:not([active], [swipe-gesture], [zia-ws-visible]) {
+  clip-path: inset(100%) !important;
 }
 
 /* Room at the end of the tab list for the last tab's glow, which the list
@@ -9354,16 +9356,16 @@ zen-workspace-creation {
 
 /* ...in the toolbar's colour and ink, as the toolbar is (Zen's own colour with
    "Toolbar in the site's colour" off: Zia's card, above) */
-:root:not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   --zia-shot-card: var(--zia-site-bg, var(--zia-tab-card-bg));
 }
 
-:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   color: var(--zia-light-ink, rgb(28, 28, 32)) !important;
   color-scheme: light;
 }
 
-:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) screenshots-buttons {
+:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
   color: rgb(255, 255, 255) !important;
   color-scheme: dark;
 }

@@ -1001,8 +1001,14 @@
               }
             });
           };
+          let cachedSpacesSec = null;
+          const toolboxParent = document.getElementById("navigator-toolbox")?.parentNode || null;
           const handleCaptureStripEvent = (event) => {
-            const sec = document.querySelector("zen-library-spaces-section");
+            if (!cachedSpacesSec?.isConnected) {
+              const lib = toolboxParent?.querySelector(":scope > zen-library");
+              cachedSpacesSec = lib?.querySelector("zen-library-spaces-section") || null;
+            }
+            const sec = cachedSpacesSec;
             if (!sec || sec.contains(event.target) || event.target?.hasAttribute?.("zen-library-copy")) {
               return;
             }

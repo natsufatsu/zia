@@ -10,18 +10,31 @@
         return false;
       }
     };
+    const boundsOf = (el) => {
+      try {
+        if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+          return window.windowUtils.getBoundsWithoutFlushing(el);
+        }
+      } catch {}
+      return el.getBoundingClientRect();
+    };
     const essentials = () =>
-      [...document.querySelectorAll(".zen-essentials-container")].find((el) => !el.hidden && el.getBoundingClientRect().width);
+      [...document.querySelectorAll(".zen-essentials-container")].find((el) => !el.hidden && boundsOf(el).width);
 
     const fit = () => {
-      if (separate() || root.hasAttribute("zen-creating-workspace")) {
+      if (
+        separate() ||
+        root.hasAttribute("zen-creating-workspace") ||
+        window.gZenWorkspaces?._animatingChange ||
+        window.gZenWorkspaces?.isChangingWorkspace
+      ) {
         return;
       }
       const box = essentials();
       if (!box) {
         return;
       }
-      const room = Math.max(2, box.getBoundingClientRect().height);
+      const room = Math.max(2, boundsOf(box).height);
       for (const space of document.querySelectorAll("zen-workspace")) {
         if (space.querySelector("zen-workspace-creation") || space.getAnimations().length) {
           continue;

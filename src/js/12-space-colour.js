@@ -33,7 +33,21 @@
 
   function watchSpaceColor() {
     let frame = null;
+    let settleTimer = 0;
     let lastKey = null;
+    const run = () => {
+      frame = null;
+      if (window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+          settleTimer = 0;
+          lastKey = null;
+          schedule();
+        }, 120);
+        return;
+      }
+      updateSpaceColored();
+    };
     const schedule = () => {
       const key = `${root.getAttribute("zen-default-theme")}|${root.style.getPropertyValue("--zen-primary-color")}|${Services.prefs.getStringPref("zen.workspaces.active", "")}`;
       if (key === lastKey) {
@@ -41,10 +55,7 @@
       }
       lastKey = key;
       if (!frame) {
-        frame = requestAnimationFrame(() => {
-          frame = null;
-          updateSpaceColored();
-        });
+        frame = requestAnimationFrame(run);
       }
     };
     new MutationObserver(schedule).observe(root, { attributes: true, attributeFilter: ["zen-default-theme", "style"] });

@@ -470,9 +470,23 @@
               (rule.selectorText.includes("[animating-background]") || rule.selectorText.includes("[movingtab]")) &&
               rule.cssText?.includes("subtree-hidden-only-visually")
             ) {
-              rule.selectorText = rule.selectorText.includes("&")
-                ? "#navigator-toolbox &:not([swipe-gesture], [active], [zia-ws-visible])"
-                : "#navigator-toolbox zen-workspace:not([swipe-gesture], [active], [zia-ws-visible])";
+              // Neutralize Zen's inherited `-moz-subtree-hidden-only-visually: 1` rule
+              // (which forces Stylo to restyle every tab descendant on workspace hide/unhide —
+              // 65-90ms each way per space). Non-inherited `clip-path: inset(100%)`
+              // in 08-sidebar-details.css hides inactive spaces in O(1) (1 element restyled).
+              rule.selectorText = "#zia-never";
+            } else if (
+              rule.selectorText &&
+              rule.selectorText.includes("[active]") &&
+              rule.selectorText.includes(".zen-workspace-empty-space") &&
+              !rule.selectorText.includes("> .zen-workspace-empty-space")
+            ) {
+              // .zen-workspace-empty-space is a direct child of zen-workspace; using `>`
+              // avoids walking every tab descendant of zen-workspace on every [active] toggle.
+              rule.selectorText = rule.selectorText.replace(
+                /\s+\.zen-workspace-empty-space\b/,
+                " > .zen-workspace-empty-space"
+              );
             }
             if (rule.styleSheet) {
               try {
@@ -495,6 +509,93 @@
     };
     patchWorkspaceVisibilityRule();
 
+    // Zen calls gZenThemePicker.onWorkspaceChange(workspace) on the very first rAF of a
+    // workspace switch. Mutating :root theme attributes/custom properties (--zen-primary-color,
+    // zen-should-be-dark-mode, --toolbar-color-scheme, etc.) right on Frame 0 forces Stylo to
+    // restyle every tab across every workspace (140-280ms+) before the GPU slide can start.
+    // Split it during switches: swap the 2 background layers immediately on Frame 0 so the
+    // gradient crossfade starts cleanly, and defer the :root theme update until the slide
+    // settles (cancelling intermediate spaces during rapid back-and-forth switches).
+    const picker = window.gZenThemePicker;
+    const wsManager = window.gZenWorkspaces;
+    if (picker && typeof picker.onWorkspaceChange === "function" && !picker.__ziaSwitchSplit) {
+      const origOnWorkspaceChange = picker.onWorkspaceChange.bind(picker);
+      let deferredThemeTimer = 0;
+      let deferredThemeWorkspace = null;
+      const flushDeferredTheme = () => {
+        deferredThemeTimer = 0;
+        const targetWs = deferredThemeWorkspace;
+        if (!targetWs) {
+          return;
+        }
+        if (wsManager?._animatingChange || wsManager?.isChangingWorkspace) {
+          deferredThemeTimer = setTimeout(flushDeferredTheme, 50);
+          return;
+        }
+        deferredThemeWorkspace = null;
+        if (targetWs.uuid !== wsManager?.activeWorkspace) {
+          return;
+        }
+        try {
+          origOnWorkspaceChange(targetWs, false, null);
+        } catch (err) {
+          noteError("start: deferred onWorkspaceChange", err);
+        }
+      };
+      picker.onWorkspaceChange = function (workspace, skipUpdate = false, theme = null) {
+        const switching =
+          !skipUpdate &&
+          theme === null &&
+          !!workspace &&
+          workspace.uuid === wsManager?.activeWorkspace &&
+          !!(wsManager?._animatingChange || wsManager?.isChangingWorkspace);
+        if (!switching) {
+          clearTimeout(deferredThemeTimer);
+          deferredThemeTimer = 0;
+          deferredThemeWorkspace = null;
+          return origOnWorkspaceChange(workspace, skipUpdate, theme);
+        }
+        try {
+          if (picker.promiseInitialized) {
+            const bgEl = picker.browserBackgroundElement;
+            const tbEl = picker.toolbarBackgroundElement;
+            const wsTheme = typeof picker.fixTheme === "function" ? picker.fixTheme(workspace.theme || { gradientColors: [] }) : workspace.theme || {};
+            if (bgEl && tbEl) {
+              bgEl.style.setProperty(
+                "--zen-main-browser-background-old",
+                bgEl.style.getPropertyValue("--zen-main-browser-background")
+              );
+              tbEl.style.setProperty(
+                "--zen-main-browser-background-toolbar-old",
+                tbEl.style.getPropertyValue("--zen-main-browser-background-toolbar")
+              );
+              for (const el of [bgEl, tbEl]) {
+                picker.keepGrainAsOld?.(el);
+                el.style.setProperty("--zen-background-opacity", 1);
+              }
+              const cached = picker.getGradientForWorkspace?.(workspace);
+              const gradient = cached?.gradient ?? picker.getGradient?.(wsTheme.gradientColors || []);
+              const gradientToolbar = cached?.toolbarGradient ?? picker.getGradient?.(wsTheme.gradientColors || [], true);
+              picker.updateNoise?.(wsTheme.texture ?? 0, wsTheme.textureType);
+              if (gradientToolbar != null) {
+                tbEl.style.setProperty("--zen-main-browser-background-toolbar", gradientToolbar);
+              }
+              if (gradient != null) {
+                bgEl.style.setProperty("--zen-main-browser-background", gradient);
+              }
+            }
+          }
+        } catch (err) {
+          noteError("start: fast background swap", err);
+          return origOnWorkspaceChange(workspace, skipUpdate, theme);
+        }
+        deferredThemeWorkspace = workspace;
+        clearTimeout(deferredThemeTimer);
+        deferredThemeTimer = setTimeout(flushDeferredTheme, 80);
+      };
+      picker.__ziaSwitchSplit = true;
+    }
+
     // During a live swipe:
     // 1. Only the active workspace and its immediate left/right neighbors can enter
     //    view; strip [swipe-gesture] from further-away spaces so Gecko doesn't
@@ -502,7 +603,6 @@
     // 2. Keep workspace strip `transform` updating at unthrottled display rate
     //    (240 Hz), while throttling full-screen `--zen-background-opacity` repaints
     //    to ~60 Hz (16 ms) and skipping redundant gradient lookups/off-screen updates.
-    const wsManager = window.gZenWorkspaces;
     if (wsManager && typeof wsManager._organizeWorkspaceStripLocations === "function" && !wsManager.__ziaSwipePruned) {
       const origOrganize = wsManager._organizeWorkspaceStripLocations.bind(wsManager);
       let lastSwipeDir = 0;
@@ -597,6 +697,164 @@
       wsManager.__ziaSwipePruned = true;
     }
 
+    // Defer gBrowser.selectedTab = tabToSelect from inside Zen's #animateTabs loop
+    // until immediately after the GPU slide animation commits (anim.ready). Zen has
+    // already marked tabToSelect._visuallySelected = true and called warmupTab(), so
+    // letting the compositor animation commit first avoids 40-100ms of synchronous
+    // TabSelect / updateCurrentBrowser / scrollIntoView work blocking Frame 0.
+    let deferSelectedTabForSwitch = false;
+    let pendingSwitchTab = null;
+    let switchBatchSeq = 0;
+    let selectedTabOrigGet = null;
+    let selectedTabOrigSet = null;
+    let deferClearQueued = false;
+    const flushPendingSwitchTab = (seq) => {
+      if (seq !== switchBatchSeq || !pendingSwitchTab || !selectedTabOrigSet) {
+        return;
+      }
+      const tab = pendingSwitchTab;
+      pendingSwitchTab = null;
+      if (!tab.closing && tab.isConnected && selectedTabOrigGet.call(gBrowser) !== tab) {
+        const tabWs = tab.getAttribute("zen-workspace-id");
+        if (!tabWs || tabWs === wsManager?.activeWorkspace || tab.hasAttribute("zen-essential") || tab.hasAttribute("zen-empty-tab")) {
+          try {
+            selectedTabOrigSet.call(gBrowser, tab);
+          } catch (err) {
+            noteError("start: deferred selectedTab", err);
+          }
+        }
+      }
+    };
+    try {
+      let proto = gBrowser;
+      let desc = null;
+      while (proto && !desc) {
+        desc = Object.getOwnPropertyDescriptor(proto, "selectedTab");
+        proto = Object.getPrototypeOf(proto);
+      }
+      if (desc?.get && desc?.set && !gBrowser.__ziaSelectedTabDeferred) {
+        selectedTabOrigGet = desc.get;
+        selectedTabOrigSet = desc.set;
+        Object.defineProperty(gBrowser, "selectedTab", {
+          configurable: true,
+          enumerable: desc.enumerable ?? true,
+          get() {
+            return selectedTabOrigGet.call(this);
+          },
+          set(tab) {
+            if (
+              deferSelectedTabForSwitch &&
+              wsManager?._animatingChange &&
+              tab &&
+              !tab.closing &&
+              tab.isConnected &&
+              tab !== selectedTabOrigGet.call(this)
+            ) {
+              pendingSwitchTab = tab;
+              return tab;
+            }
+            pendingSwitchTab = null;
+            return selectedTabOrigSet.call(this, tab);
+          },
+        });
+        gBrowser.__ziaSelectedTabDeferred = true;
+      }
+    } catch (err) {
+      noteError("start: wrap selectedTab", err);
+    }
+
+    let preservedPendingForWs = null;
+    if (wsManager && typeof wsManager._handleTabSelection === "function" && !wsManager.__ziaHandleTabWrapped) {
+      const origHandleTabSelection = wsManager._handleTabSelection.bind(wsManager);
+      wsManager._handleTabSelection = async function (workspace, onInit, previousWorkspaceId) {
+        const saved = preservedPendingForWs;
+        preservedPendingForWs = null;
+        const result = await origHandleTabSelection(workspace, onInit, previousWorkspaceId);
+        if (saved && saved.wsId === previousWorkspaceId && saved.wsId !== workspace?.uuid && this.lastSelectedWorkspaceTabs) {
+          this.lastSelectedWorkspaceTabs[saved.wsId] = saved.tab;
+        }
+        return result;
+      };
+      wsManager.__ziaHandleTabWrapped = true;
+    }
+
+    if (wsManager && typeof wsManager.changeWorkspace === "function" && !wsManager.__ziaChangeWrapped) {
+      const origChangeWorkspace = wsManager.changeWorkspace.bind(wsManager);
+      wsManager.changeWorkspace = function (workspace, ...args) {
+        // If switching to a different space rapidly before the previous space's
+        // deferred selectedTab committed, clean up its visual-selected state and
+        // preserve its remembered tab so Zen's _handleTabSelection doesn't overwrite
+        // lastSelectedWorkspaceTabs[prevSpace] with an older space's tab.
+        if (workspace && workspace.uuid !== this.activeWorkspace) {
+          const prevPending = pendingSwitchTab;
+          const prevActiveId = this.activeWorkspace;
+          pendingSwitchTab = null;
+          switchBatchSeq++;
+          if (prevPending && selectedTabOrigGet) {
+            const curSelected = selectedTabOrigGet.call(gBrowser);
+            if (prevPending !== curSelected) {
+              prevPending._visuallySelected = false;
+              if (curSelected) {
+                if (!curSelected.hasAttribute("selected")) {
+                  curSelected._selected = true;
+                }
+                if (!curSelected.hasAttribute("visuallyselected")) {
+                  curSelected._visuallySelected = true;
+                }
+              }
+            }
+            if (prevActiveId && !prevPending.closing && prevPending.isConnected) {
+              const preserved = window.gZenGlanceManager?.getTabOrGlanceParent?.(prevPending) || prevPending;
+              preservedPendingForWs = { wsId: prevActiveId, tab: preserved };
+            }
+          }
+        }
+        return origChangeWorkspace(workspace, ...args);
+      };
+      wsManager.__ziaChangeWrapped = true;
+    }
+
+    // Mirror #navigator-toolbox[animating-background] onto #tabbrowser-tabs[zia-ws-clip]
+    // so 08-sidebar-details.css sets overflow-clip-margin without forcing Stylo to scan
+    // all 40,000 descendants of #navigator-toolbox on every switch start/end.
+    const navToolbox = document.getElementById("navigator-toolbox");
+    const tabbrowserTabs = document.getElementById("tabbrowser-tabs");
+    if (navToolbox && tabbrowserTabs && !navToolbox.__ziaClipMirrored) {
+      const syncClip = () => {
+        tabbrowserTabs.toggleAttribute("zia-ws-clip", navToolbox.hasAttribute("animating-background"));
+      };
+      new MutationObserver(syncClip).observe(navToolbox, { attributes: true, attributeFilter: ["animating-background"] });
+      syncClip();
+      navToolbox.__ziaClipMirrored = true;
+    }
+
+    // Zen calls makeSureEmptyTabIsFirst() right before #animateTabs AND again after
+    // #animateTabs (inside updateTabsContainers). Moving _emptyTab to firstChild of
+    // tabsContainer on Frame 0 triggers CSS :first-child / sibling invalidation across
+    // every unpinned tab in both spaces (5,000+ elements / 24-100ms). When the target
+    // space already has a selectable remembered tab, skip the Frame-0 DOM move and let
+    // the post-slide updateTabsContainers() call move _emptyTab once settled.
+    if (wsManager && typeof wsManager.makeSureEmptyTabIsFirst === "function" && !wsManager.__ziaEmptyDeferred) {
+      const origMakeEmpty = wsManager.makeSureEmptyTabIsFirst.bind(wsManager);
+      wsManager.makeSureEmptyTabIsFirst = function (...args) {
+        if (this.isChangingWorkspace && !this._animatingChange) {
+          const activeId = this.activeWorkspace;
+          const remembered = this.lastSelectedWorkspaceTabs?.[activeId];
+          if (
+            remembered &&
+            !remembered.closing &&
+            remembered.isConnected &&
+            remembered !== this._emptyTab &&
+            (remembered.getAttribute("zen-workspace-id") === activeId || remembered.hasAttribute("zen-essential"))
+          ) {
+            return;
+          }
+        }
+        return origMakeEmpty(...args);
+      };
+      wsManager.__ziaEmptyDeferred = true;
+    }
+
     const origAnimate = motion.animate.bind(motion);
     motion.animate = function (target, keyframes, options) {
       if (
@@ -623,6 +881,20 @@
           const from = Array.isArray(tf) ? tf[0] : (target.style.transform || "translateX(0%)");
           const to = Array.isArray(tf) ? tf[tf.length - 1] : tf;
           const isWs = target.localName === "zen-workspace";
+          if (isWs && wsManager?._animatingChange && selectedTabOrigSet) {
+            if (!deferSelectedTabForSwitch) {
+              deferSelectedTabForSwitch = true;
+              switchBatchSeq++;
+              if (!deferClearQueued) {
+                deferClearQueued = true;
+                Promise.resolve().then(() => {
+                  deferClearQueued = false;
+                  deferSelectedTabForSwitch = false;
+                });
+              }
+            }
+          }
+          const batchSeq = switchBatchSeq;
           if (target.__ziaWsAnim) {
             try {
               target.__ziaWsAnim.cancel();
@@ -647,6 +919,16 @@
           const { ms, easing } = getSpringCurve(options.bounce ?? 0, (options.duration ?? 0.25) * 1000);
           const anim = target.animate({ transform: [from, to] }, { duration: ms, easing, fill: "forwards" });
           target.__ziaWsAnim = anim;
+          if (isWs && selectedTabOrigSet) {
+            anim.ready.then(
+              () => {
+                if (batchSeq === switchBatchSeq && pendingSwitchTab) {
+                  setTimeout(() => flushPendingSwitchTab(batchSeq), 0);
+                }
+              },
+              () => {}
+            );
+          }
           let done = false;
           const clearVisible = () => {
             if (isWs && target.__ziaWsAnim === null) {
@@ -662,6 +944,9 @@
               target.style.transform = to;
               target.__ziaWsAnim = null;
               clearVisible();
+            }
+            if (isWs && batchSeq === switchBatchSeq && pendingSwitchTab) {
+              flushPendingSwitchTab(batchSeq);
             }
             try {
               anim.cancel();

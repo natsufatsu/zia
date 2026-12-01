@@ -95,18 +95,22 @@
       let over = null;
       if (compact) {
         // (the sidebar's own card: the toolbox's padding round it is clear;
-        // getBoundingClientRect samples the live CSS translate animation)
-        const box = toolbox.getBoundingClientRect();
+        // avoid forcing a synchronous style/layout flush during workspace switch start)
+        const wsSwitching = !!(window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace);
+        const box = wsSwitching && typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+          ? window.windowUtils.getBoundsWithoutFlushing(toolbox)
+          : toolbox.getBoundingClientRect();
         if (box.right > 0 && box.left < window.innerWidth) {
-          if (!coverPad) {
+          if (!coverPad && !wsSwitching) {
             const style = getComputedStyle(toolbox);
             coverPad = {
               left: parseFloat(style.paddingLeft) || 0,
               right: parseFloat(style.paddingRight) || 0,
             };
           }
-          const left = box.left + coverPad.left;
-          const right = box.right - coverPad.right;
+          const pad = coverPad || { left: 0, right: 0 };
+          const left = box.left + pad.left;
+          const right = box.right - pad.right;
           if (right > 0 && left < window.innerWidth) {
             over = { left, right, top: box.top, bottom: box.bottom, width: Math.max(0, right - left) };
           }

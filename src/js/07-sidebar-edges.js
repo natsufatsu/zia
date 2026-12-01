@@ -68,8 +68,9 @@
       return;
     }
     // the slide is already relaying out every tab row; a pass of ours in the
-    // middle of it only adds another full-strip layout per frame
-    if (compactSliding()) {
+    // middle of it (or while a workspace switch is starting) only forces an
+    // extra full-strip layout before the compositor animation can start
+    if (compactSliding() || window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace) {
       retryEdgeAlignSoon();
       return;
     }
