@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.48] — 2026-12-01
+
+### Fixed
+- **Compact-mode tab click and sidebar hide freeze/stutter on large tab counts** ([`16-compact-mode.css`](src/css/16-compact-mode.css), [`21-compact-mode.js`](src/js/21-compact-mode.js), [`28-tab-dragging.js`](src/js/28-tab-dragging.js), [`29-start.js`](src/js/29-start.js)):
+  - Replaced Zen's inherited `#titlebar` `visibility: hidden` ↔ `visible` toggle in compact mode with non-inherited `clip-path: inset(0 100% 0 0)` (`transition: clip-path 0.15s step-end allow-discrete`), keeping `visibility: visible` constant so sidebar open/close restyles stay O(1) instead of restyling every tab across all workspaces (preserving tab/group rename and single-toolbar floating URL bar behavior).
+  - Replaced Zen's `ZenHasPolyfill` compact-mode sidebar `MutationObserver` (which ran a full-subtree `querySelector` across all tabs on every `#navigator-toolbox` DOM mutation) with an incremental `Set`-based tracker that inspects only mutated targets and newly added nodes.
+  - Cached `#navigator-toolbox` padding in `cover()`, used `getBoundsWithoutFlushing()` for non-animating toolbar elements, stopped the rAF loop immediately once off-screen, and added a `transitionend` settle pass.
+  - Added a dirty flag to `sweepLeftovers()` and short-circuited `watchHapticsMute()` when haptics aren't muted to skip redundant full-document tab queries on normal clicks.
+
 ## [2.122.47] — 2026-12-01
 
 ### Fixed

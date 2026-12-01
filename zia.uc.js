@@ -7508,15 +7508,24 @@
     const toolbox = document.getElementById("navigator-toolbox");
     const SIDEBAR_SHOWN_ATTRS = ["zen-has-hover", "zen-user-show", "zen-has-empty-tab", "flash-popup", "has-popup-menu", "movingtab", "zen-compact-mode-active"];
 
+    const isPanelShown = () => inCompactMode() && !!toolbox && SIDEBAR_SHOWN_ATTRS.some((name) => toolbox.hasAttribute(name));
+
     function syncPanelOpen() {
-      const shown = inCompactMode() && !!toolbox && SIDEBAR_SHOWN_ATTRS.some((name) => toolbox.hasAttribute(name));
-      setFlag("zia-panel-open", shown);
+      setFlag("zia-panel-open", isPanelShown());
       followCover();
     }
 
     // The top toolbar stays up while the sidebar is out, cut away only where
     // the sidebar covers it (see-through, the address showed through it).
     // It follows the sidebar as it slides, frame by frame, until it settles.
+    const boundsOf = (el) => {
+      try {
+        if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+          return window.windowUtils.getBoundsWithoutFlushing(el);
+        }
+      } catch {}
+      return el.getBoundingClientRect();
+    };
     const covered = () => [
       document.getElementById("zen-appcontent-navbar-container"),
       document.getElementById("urlbar"),
@@ -7525,7 +7534,7 @@
       let start = 0;
       let end = 0;
       if (over && el.getAttribute("breakout-extend") !== "true") {
-        const box = el.getBoundingClientRect();
+        const box = boundsOf(el);
         const across = over.bottom > box.top && over.top < box.bottom && over.right > box.left && over.left < box.right;
         if (across) {
           const onLeft = over.left + over.width / 2 < window.innerWidth / 2;
@@ -7542,22 +7551,37 @@
     let coverFrame = 0;
     let coverStill = 0;
     let coverLast = "";
+    let coverPad = null;
     function cover() {
       coverFrame = 0;
-      // (shown, or sliding in or out: hidden, it's off screen and unseen)
-      const out = inCompactMode() && toolbox && getComputedStyle(toolbox).visibility !== "hidden";
+      const compact = inCompactMode() && !!toolbox;
       let over = null;
-      if (out) {
-        // (the sidebar's own card: the toolbox's padding round it is clear)
+      if (compact) {
+        // (the sidebar's own card: the toolbox's padding round it is clear;
+        // getBoundingClientRect samples the live CSS translate animation)
         const box = toolbox.getBoundingClientRect();
-        const style = getComputedStyle(toolbox);
-        const left = box.left + (parseFloat(style.paddingLeft) || 0);
-        const right = box.right - (parseFloat(style.paddingRight) || 0);
-        over = { left, right, top: box.top, bottom: box.bottom, width: Math.max(0, right - left) };
+        if (box.right > 0 && box.left < window.innerWidth) {
+          if (!coverPad) {
+            const style = getComputedStyle(toolbox);
+            coverPad = {
+              left: parseFloat(style.paddingLeft) || 0,
+              right: parseFloat(style.paddingRight) || 0,
+            };
+          }
+          const left = box.left + coverPad.left;
+          const right = box.right - coverPad.right;
+          if (right > 0 && left < window.innerWidth) {
+            over = { left, right, top: box.top, bottom: box.bottom, width: Math.max(0, right - left) };
+          }
+        }
       }
       const now = covered().map((el) => cutUnder(el, over && over.width ? over : null)).join("|");
       coverStill = now === coverLast ? coverStill + 1 : 0;
       coverLast = now;
+      if (!compact || (!over && !now && !isPanelShown())) {
+        coverStill = 8;
+        return;
+      }
       if (coverStill < 8) {
         coverFrame = requestAnimationFrame(cover);
       }
@@ -7571,8 +7595,16 @@
 
     if (toolbox) {
       new MutationObserver(syncPanelOpen).observe(toolbox, { attributes: true, attributeFilter: SIDEBAR_SHOWN_ATTRS });
+      toolbox.addEventListener("transitionend", (event) => {
+        if (event.target === toolbox && event.propertyName === "translate") {
+          followCover();
+        }
+      });
     }
-    window.addEventListener("resize", followCover);
+    window.addEventListener("resize", () => {
+      coverPad = null;
+      followCover();
+    });
     const urlbar = document.getElementById("urlbar");
     if (urlbar) {
       urlbar.addEventListener("focus", followCover, true);
@@ -7580,10 +7612,145 @@
       new MutationObserver(followCover).observe(urlbar, { attributes: true, attributeFilter: ["breakout-extend"] });
     }
     new MutationObserver(() => {
+      coverPad = null;
       moveTopRow();
       syncPanelOpen();
     }).observe(root, { attributes: true, attributeFilter: ["zen-compact-mode", "zen-sidebar-expanded"] });
 
+    // Zen's ZenHasPolyfill observes #navigator-toolbox with { childList: true, subtree: true }
+    // in compact mode and runs a full-subtree querySelector across all tabs on every mutation
+    // (a ~75-180ms freeze per tab click on large profiles). Replace that observer with an
+    // incremental Set tracker that only inspects mutated targets and newly added nodes.
+    function optimizeCompactHasPolyfill() {
+      const polyfill = window.ZenHasPolyfill;
+      const manager = window.gZenCompactModeManager;
+      if (!polyfill || !Array.isArray(polyfill.observers) || !toolbox || polyfill.__ziaFastSidebar) {
+        return;
+      }
+      const SIDEBAR_ACTIVE_SELECTOR =
+        ":where([panelopen], [open], [breakout-extend]):not(#urlbar[zen-floating-urlbar='true']):not(tab):not(.zen-compact-mode-ignore)";
+      const matchesValid = (el) => {
+        if (!el || el.nodeType !== 1 || el.tagName?.toLowerCase() === "menu") {
+          return false;
+        }
+        try {
+          return el.matches(SIDEBAR_ACTIVE_SELECTOR);
+        } catch {
+          return false;
+        }
+      };
+
+      let activeMatches = new Set();
+      let upgradedId = null;
+
+      const syncActiveAttr = () => {
+        if (activeMatches.size > 0) {
+          for (const el of activeMatches) {
+            if (!el.isConnected || !toolbox.contains(el) || !matchesValid(el)) {
+              activeMatches.delete(el);
+            }
+          }
+        }
+        const hasMatch = activeMatches.size > 0;
+        if (hasMatch) {
+          if (!toolbox.hasAttribute("zen-compact-mode-active")) {
+            manager?._setElementExpandAttribute?.(toolbox, true, "zen-compact-mode-active");
+          }
+        } else if (toolbox.hasAttribute("zen-compact-mode-active")) {
+          manager?._setElementExpandAttribute?.(toolbox, false, "zen-compact-mode-active");
+        }
+      };
+
+      const seedMatches = () => {
+        activeMatches = new Set();
+        for (const el of toolbox.querySelectorAll(SIDEBAR_ACTIVE_SELECTOR)) {
+          if (el.tagName?.toLowerCase() !== "menu") {
+            activeMatches.add(el);
+          }
+        }
+      };
+
+      const fastObserver = new MutationObserver((records) => {
+        let removedAny = false;
+        for (const record of records) {
+          if (record.type === "attributes") {
+            const target = record.target;
+            if (matchesValid(target)) {
+              activeMatches.add(target);
+            } else {
+              activeMatches.delete(target);
+            }
+          } else if (record.type === "childList") {
+            if (record.removedNodes.length > 0) {
+              removedAny = true;
+            }
+            for (const node of record.addedNodes) {
+              if (node.nodeType !== 1) {
+                continue;
+              }
+              if (matchesValid(node)) {
+                activeMatches.add(node);
+              }
+              if (node.firstElementChild) {
+                for (const desc of node.querySelectorAll(SIDEBAR_ACTIVE_SELECTOR)) {
+                  if (desc.tagName?.toLowerCase() !== "menu") {
+                    activeMatches.add(desc);
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (removedAny && activeMatches.size > 0) {
+          for (const el of activeMatches) {
+            if (!el.isConnected || !toolbox.contains(el)) {
+              activeMatches.delete(el);
+            }
+          }
+        }
+        syncActiveAttr();
+      });
+
+      const upgradeEntry = (id) => {
+        if (typeof id !== "number") {
+          return false;
+        }
+        const entry = polyfill.observers.find((o) => o.id === id);
+        if (!entry || entry.element !== toolbox || entry.observer === fastObserver) {
+          return entry?.observer === fastObserver;
+        }
+        entry.observer.disconnect();
+        entry.observer = fastObserver;
+        upgradedId = id;
+        return true;
+      };
+
+      const origConnect = polyfill.connectObserver.bind(polyfill);
+      polyfill.connectObserver = function (observerId) {
+        if (observerId === manager?.sidebarObserverId) {
+          upgradeEntry(observerId);
+          seedMatches();
+        }
+        return origConnect(observerId);
+      };
+
+      const origDisconnect = polyfill.disconnectObserver.bind(polyfill);
+      polyfill.disconnectObserver = function (observerId) {
+        if (observerId === upgradedId || observerId === manager?.sidebarObserverId) {
+          activeMatches.clear();
+        }
+        return origDisconnect(observerId);
+      };
+
+      polyfill.__ziaFastSidebar = true;
+
+      if (upgradeEntry(manager?.sidebarObserverId) && inCompactMode()) {
+        seedMatches();
+        origConnect(upgradedId);
+      }
+    }
+
+    optimizeCompactHasPolyfill();
     moveTopRow();
     syncPanelOpen();
   }
@@ -11486,6 +11653,7 @@
     let proxy = null;
     let proxyLeaveTimer = 0;
     let landingTab = null;
+    let essentialDirty = false;
     const PROXY_MS = 140;
     // (back into a row quicker than it became a tile: as long, it lagged)
     const PROXY_BACK_MS = 100;
@@ -11526,6 +11694,7 @@
         copy.removeAttribute(name);
       }
       copy.setAttribute("zia-essential-proxy", "true");
+      essentialDirty = true;
       floatCopy(copy);
       return copy;
     };
@@ -11680,6 +11849,7 @@
         tap();
       }
       drag.moving.setAttribute("zia-to-essential", "true");
+      essentialDirty = true;
       const tile = tileSize();
 
       // (and back into a tile, headed back over the essentials)
@@ -12784,6 +12954,9 @@
     };
 
     const sweepLeftovers = () => {
+      if (!essentialDirty && !essentialDrag && !proxy && !landingTab) {
+        return;
+      }
       const keep = new Set([essentialDrag?.copy, proxy].filter(Boolean));
       for (const node of document.querySelectorAll(".tabbrowser-tab[zia-essential-proxy]")) {
         if (!keep.has(node)) {
@@ -12802,6 +12975,9 @@
             tab.removeAttribute("zia-to-essential");
           }
         }
+      }
+      if (!essentialDrag && !drag && !proxy && !landingTab) {
+        essentialDirty = false;
       }
     };
     window.addEventListener("mousedown", () => {
@@ -12886,6 +13062,7 @@
       }
       dressSplitCopy(copy, tab);
       tab.setAttribute("zia-essential-dragged", "true");
+      essentialDirty = true;
       noLanding();
 
       muteZenHaptics(true);
@@ -13508,6 +13685,7 @@
           if (essential) {
             // hidden where it lands until the tile flying to it gets there
             essential.setAttribute("zia-to-essential", "true");
+            essentialDirty = true;
             landProxy(essential);
           } else {
             hideProxy();
@@ -23850,11 +24028,17 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
     let timer = 0;
     const settle = () => {
+      if (hapticsWereOn === null) {
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(() => {
+        if (hapticsWereOn === null) {
+          return;
+        }
         const dragging =
           root.hasAttribute("zia-dragging-tab") || !!document.querySelector(".tabbrowser-tab[zia-essential-dragged]");
-        if (hapticsWereOn !== null && !dragging) {
+        if (!dragging) {
           muteZenHaptics(false);
         }
       }, 800);

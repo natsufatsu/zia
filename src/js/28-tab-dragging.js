@@ -1498,6 +1498,7 @@
     let proxy = null;
     let proxyLeaveTimer = 0;
     let landingTab = null;
+    let essentialDirty = false;
     const PROXY_MS = 140;
     // (back into a row quicker than it became a tile: as long, it lagged)
     const PROXY_BACK_MS = 100;
@@ -1538,6 +1539,7 @@
         copy.removeAttribute(name);
       }
       copy.setAttribute("zia-essential-proxy", "true");
+      essentialDirty = true;
       floatCopy(copy);
       return copy;
     };
@@ -1692,6 +1694,7 @@
         tap();
       }
       drag.moving.setAttribute("zia-to-essential", "true");
+      essentialDirty = true;
       const tile = tileSize();
 
       // (and back into a tile, headed back over the essentials)
@@ -2796,6 +2799,9 @@
     };
 
     const sweepLeftovers = () => {
+      if (!essentialDirty && !essentialDrag && !proxy && !landingTab) {
+        return;
+      }
       const keep = new Set([essentialDrag?.copy, proxy].filter(Boolean));
       for (const node of document.querySelectorAll(".tabbrowser-tab[zia-essential-proxy]")) {
         if (!keep.has(node)) {
@@ -2814,6 +2820,9 @@
             tab.removeAttribute("zia-to-essential");
           }
         }
+      }
+      if (!essentialDrag && !drag && !proxy && !landingTab) {
+        essentialDirty = false;
       }
     };
     window.addEventListener("mousedown", () => {
@@ -2898,6 +2907,7 @@
       }
       dressSplitCopy(copy, tab);
       tab.setAttribute("zia-essential-dragged", "true");
+      essentialDirty = true;
       noLanding();
 
       muteZenHaptics(true);
@@ -3520,6 +3530,7 @@
           if (essential) {
             // hidden where it lands until the tile flying to it gets there
             essential.setAttribute("zia-to-essential", "true");
+            essentialDirty = true;
             landProxy(essential);
           } else {
             hideProxy();

@@ -147,11 +147,17 @@
     }
     let timer = 0;
     const settle = () => {
+      if (hapticsWereOn === null) {
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(() => {
+        if (hapticsWereOn === null) {
+          return;
+        }
         const dragging =
           root.hasAttribute("zia-dragging-tab") || !!document.querySelector(".tabbrowser-tab[zia-essential-dragged]");
-        if (hapticsWereOn !== null && !dragging) {
+        if (!dragging) {
           muteZenHaptics(false);
         }
       }, 800);

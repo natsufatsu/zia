@@ -447,6 +447,55 @@
   }
 }
 
+/* Zen's compact mode hides #titlebar with `visibility: hidden` once the sidebar
+   slides off-screen. Because `visibility` is inherited, toggling it forces Gecko
+   to restyle every tab and descendant across all workspaces on every open and
+   close (a visible stutter with hundreds or thousands of tabs). Keep
+   `visibility: visible` and clip #titlebar away once it has slid off-screen
+   instead: `clip-path` is not inherited, so open/close restyles stay O(1). */
+@media -moz-pref("zen.view.compact.hide-tabbar") or -moz-pref("zen.view.use-single-toolbar") {
+  :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating])
+    #navigator-toolbox:not([animate="true"]) #titlebar {
+    visibility: visible !important;
+    clip-path: inset(0 100% 0 0) !important;
+    transition: clip-path 0.15s step-end allow-discrete !important;
+  }
+
+  :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [supress-primary-adjustment="true"]) {
+    & #navigator-toolbox:is(
+        [zen-has-hover],
+        [zen-user-show],
+        [zen-has-empty-tab],
+        [flash-popup],
+        [has-popup-menu],
+        [movingtab],
+        [zen-compact-mode-active]
+      ):not([animate="true"]) #titlebar,
+    &[zen-renaming-tab="true"] #navigator-toolbox:not([animate="true"]) #titlebar {
+      clip-path: none !important;
+      transition: none !important;
+    }
+
+    &[zen-single-toolbar="true"] #navigator-toolbox:not([animate="true"]) #titlebar:has(> #nav-bar #urlbar[open][zen-floating-urlbar="true"]) {
+      clip-path: none !important;
+      transition: none !important;
+    }
+
+    &[zen-single-toolbar="true"] #navigator-toolbox:not(
+        [zen-has-hover],
+        [zen-user-show],
+        [zen-has-empty-tab],
+        [flash-popup],
+        [has-popup-menu],
+        [movingtab],
+        [zen-compact-mode-active],
+        [animate="true"]
+      ) #titlebar:has(> #nav-bar #urlbar[open][zen-floating-urlbar="true"]) > :not(#nav-bar) {
+      clip-path: inset(0 100% 0 0) !important;
+    }
+  }
+}
+
 /* A group being named in Advanced Tab Groups' own field (zen-renaming-group, where
    Zen's naming is zen-renaming-tab): the flyout sidebar stays out while the name is
    typed, as Zen keeps it out for its own, rather than sliding away mid-name. Only
@@ -459,6 +508,7 @@
     & #titlebar {
       transition: none !important;
       visibility: visible !important;
+      clip-path: none !important;
     }
   }
 }
