@@ -12631,6 +12631,7 @@
       // (where the dragged tab was before those above it folded away, for the first move to
       // measure how far it rose, #396)
       let foldedFrom = null;
+      let foldSlides = null;
       if (!folder && !split && target.multiselected) {
         const startTop = target.getBoundingClientRect().top;
         const others = gBrowser.selectedTabs.filter((tab) => tab !== target && !tab.hasAttribute("zen-essential") && tab.isConnected);
@@ -12656,10 +12657,15 @@
           target.setAttribute("zia-drag-count", String(others.length + 1));
           companions = others.length;
           foldedFrom = startTop;
+          // Measure post-fold resting tops before starting any WAAPI translate animation:
+          // starting node.animate() inside this loop flushed each earlier row's t=0 translate
+          // into measureRows(), shifting row.top by +N rows so the drop gap opened N rows above
+          // the pointer.
+          foldSlides = [];
           for (const [node, top] of before) {
             const now = node.getBoundingClientRect().top;
             if (Math.abs(top - now) > 0.5) {
-              node.animate([{ translate: `0 ${top - now}px` }, { translate: "0 0" }], { duration: 160, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+              foldSlides.push([node, top - now]);
             }
           }
         }
@@ -12667,6 +12673,11 @@
       const rows = measureRows(folder ? null : target);
       const mine = rows.find((row) => row.item === target || row.node === moving || (folder && folder.contains(row.node)));
       const box = layoutTop(moving);
+      if (foldSlides) {
+        for (const [node, delta] of foldSlides) {
+          node.animate([{ translate: `0 ${delta}px` }, { translate: "0 0" }], { duration: 160, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+        }
+      }
       const sep = currentSeparator();
 
       if (sep && !folder && (sep.hidden || sep.closest?.("[hide-separator]") || !sep.getBoundingClientRect().height)) {
@@ -12721,6 +12732,10 @@
       };
       unclipAround(moving);
       noLanding();
+      const scroller = moving.closest?.("arrowscrollbox")?.scrollbox || moving.closest?.("arrowscrollbox") || null;
+      const startClientY = event.clientY || pending?.clientY || 0;
+      const startScreenY = event.screenY || pending?.screenY || 0;
+      const foldLift = foldedFrom != null ? foldedFrom - box.top : 0;
       drag = {
         split,
         bg,
@@ -12742,10 +12757,11 @@
         shifted: new Set(),
         sepTop,
         sepDelta: 0,
-        clientY: event.clientY || pending?.clientY || 0,
-        screenY: event.screenY || pending?.screenY || 0,
+        clientY: startClientY ? startClientY - foldLift : 0,
+        screenY: startScreenY ? startScreenY - foldLift : 0,
+        scrollEl: scroller,
+        scrollTop: scroller ? scroller.scrollTop : 0,
         companions,
-        foldedFrom,
         space: window.gZenWorkspaces?.activeWorkspace,
       };
       lastDy = 0;
@@ -12828,10 +12844,12 @@
       }
     }, true);
 
+    let lastStartEvent = null;
     const onStart = (event) => {
-      if (inLibrary(event)) {
+      if (event === lastStartEvent || inLibrary(event)) {
         return;
       }
+      lastStartEvent = event;
       const tab = tabFromEvent(event);
       if (tab) {
         begin(tab, event);
@@ -12890,18 +12908,28 @@
       if (!drag?.moving?.isConnected) {
         return;
       }
-      // The other selected tabs folded away above the dragged one moved it up a row each,
-      // and the drag is measured from that much higher, or it hung below the pointer. Read
-      // on the first move, not as they fold: in a scrolled list (compact mode's, often) the
-      // list scrolls back a moment later to keep the tab in view, and it hadn't really moved
-      // (#396). (Less any move already on the tab itself, Firefox's or Zia's.)
-      if (drag.foldedFrom != null) {
-        const style = getComputedStyle(drag.moving);
-        const shifted = new DOMMatrix(style.transform === "none" ? undefined : style.transform).m42 + (parseFloat(style.translate.split(" ")[1]) || 0);
-        const lift = drag.foldedFrom - (drag.moving.getBoundingClientRect().top - shifted);
-        drag.foldedFrom = null;
-        drag.clientY &&= drag.clientY - lift;
-        drag.screenY &&= drag.screenY - lift;
+      // Keep drag coordinates in sync whenever the tab list scrolls during a drag
+      // (auto-scroll, wheel scroll, or post-fold scroll clamping in a scrolled list).
+      if (drag.scrollEl?.isConnected) {
+        const curScroll = drag.scrollEl.scrollTop;
+        const scrolled = curScroll - drag.scrollTop;
+        if (Math.abs(scrolled) > 0.5) {
+          drag.scrollTop = curScroll;
+          const shift = -scrolled;
+          drag.origin += shift;
+          drag.clientY &&= drag.clientY + shift;
+          drag.screenY &&= drag.screenY + shift;
+          if (drag.sepTop != null) {
+            drag.sepTop += shift;
+          }
+          if (drag.newTabTop != null) {
+            drag.newTabTop += shift;
+          }
+          for (const row of drag.rows || []) {
+            row.top += shift;
+            row.mid += shift;
+          }
+        }
       }
       let dy = null;
       if (event.clientY) {

@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.53] — 2026-12-01
+
+### Fixed
+- **Multiselected tab drag insertion slot opening rows above/out of sync with the mouse pointer** ([`28-tab-dragging.js`](src/js/28-tab-dragging.js)):
+  - Deduplicated `onStart` (`window` + `#tabbrowser-tabs` capture listeners) by event reference so `begin()` no longer runs twice for the same `dragstart` (which overwrote `foldedFrom` and measured stale animated tops).
+  - Measured post-fold resting row tops (`measureRows()` and `layoutTop()`) *before* launching the `160 ms` fold-up WAAPI `translate` animations so `row.top` never bakes in the pre-fold `+N rows` offset.
+  - Applied `foldLift` directly in `begin()` and synced `drag.origin`, `drag.rows`, `drag.sepTop`, `drag.newTabTop`, and `clientY`/`screenY` with live `scrollEl.scrollTop` changes on every `dragover` so post-fold scroll clamping and mid-drag scrolling keep the dragged tab and insertion gap locked under the pointer.
+
 ## [2.122.52] — 2026-12-01
 
 ### Fixed
