@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.45] — 2026-12-01
+
+### Fixed
+- **Spaces quick-switch lag and 1–2s folder/text re-rendering** ([`28k-library.js`](src/js/28k-library.js), [`24-library.css`](src/css/24-library.css)):
+  - Replaced `DocumentFragment` stashing/re-appending of non-active Space strips with a CSS `[zia-cv-sleep]` (`display: none`) sleep/wake pass (`sleepNonActiveCards` / `wakeSleepingCards`), keeping clean `<tab>` and `<zen-folder>` custom elements connected in the DOM across tab switches and Library closes so returning to Spaces no longer triggers `disconnectedCallback`/`connectedCallback` folder rebuilds, `Node.appendChild` stalls, or `GCMajor` pauses while still skipping Frame-0 descendant restyles.
+  - Filtered `.zen-library-space-tabs` inner `<tab>` child mutations out of `sectionWatcher` so initial card population doesn't run repeated `querySelector` scans on every inserted tab node.
+
 ## [2.122.44] — 2026-12-01
 
 ### Fixed

@@ -8919,6 +8919,10 @@ zen-library-spaces-section .zen-library-space-tabs {
   min-height: 100%;
 }
 
+zen-library-spaces-section .zen-library-space-tabs[zia-cv-sleep] {
+  display: none !important;
+}
+
 zen-library .zen-library-search-results .zen-library-row:not(:hover, [menu-open]) {
   content-visibility: auto;
   contain-intrinsic-size: auto 52px;

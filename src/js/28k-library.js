@@ -587,18 +587,26 @@
             super((entries, obs) => {
               const activeId = window.gZenWorkspaces?.activeWorkspace;
               const immediate = [];
+              const toPrepare = [];
               for (const entry of entries) {
                 if (!entry.isIntersecting || !entry.target?.dataset?.uuid) {
                   continue;
                 }
-                if (entry.target.dataset.uuid === activeId || entry.target.querySelector(".zen-library-space-tabs")?.childElementCount) {
+                const strip = entry.target.querySelector(".zen-library-space-tabs");
+                const isActive = entry.target.dataset.uuid === activeId;
+                if (isActive || strip?.childElementCount) {
                   immediate.push(entry);
+                  if (isActive || !strip?.hasAttribute("zia-cv-sleep")) {
+                    toPrepare.push(entry.target);
+                  }
                 } else {
                   pendingCards.push({ entry, callback, obs });
                 }
               }
+              if (toPrepare.length) {
+                prepareLargeSpaceCards(section, toPrepare);
+              }
               if (immediate.length) {
-                prepareLargeSpaceCards(section, immediate.map((e) => e.target));
                 callback(immediate, obs);
               }
               if (pendingCards.length && !cardRaf) {
@@ -624,15 +632,7 @@
         if (!strip) {
           continue;
         }
-        if (section.__ziaCleanSpaces?.has(uuid) && card.__ziaStripStash && !strip.childElementCount) {
-          strip.appendChild(card.__ziaStripStash);
-          card.__ziaStripStash = null;
-          const body = card.querySelector(".zen-library-space-body");
-          if (body && card.__ziaScrollTop) {
-            body.scrollTop = card.__ziaScrollTop;
-          }
-          continue;
-        }
+        strip.removeAttribute("zia-cv-sleep");
         if (strip.childElementCount) {
           continue;
         }
@@ -858,7 +858,7 @@
             return false;
           }
           const strip = card.querySelector(".zen-library-space-tabs");
-          const container = strip?.childElementCount ? strip : card.__ziaStripStash;
+          const container = strip?.childElementCount ? strip : null;
           if (!container) {
             return true;
           }
@@ -904,9 +904,10 @@
         };
 
         const clearSpaceCard = (card) => {
-          card.__ziaStripStash = null;
           card.__ziaVirtualState = null;
-          card.querySelector(".zen-library-space-tabs")?.replaceChildren();
+          const strip = card.querySelector(".zen-library-space-tabs");
+          strip?.removeAttribute("zia-cv-sleep");
+          strip?.replaceChildren();
         };
 
         const flushDirtySpaces = (section, onlyActive = false) => {
@@ -1053,131 +1054,80 @@
         };
         installSpacesEventGuard();
 
-        const cancelDeferredStash = (section) => {
-          if (section.__ziaDeferredStashTimer) {
-            clearTimeout(section.__ziaDeferredStashTimer);
-            section.__ziaDeferredStashTimer = 0;
+        const cancelWakePump = (section) => {
+          if (section.__ziaWakeRaf) {
+            cancelAnimationFrame(section.__ziaWakeRaf);
+            section.__ziaWakeRaf = 0;
           }
         };
 
-        const cancelStashPump = (section) => {
-          cancelDeferredStash(section);
-          if (section.__ziaStashRaf) {
-            cancelAnimationFrame(section.__ziaStashRaf);
-            section.__ziaStashRaf = 0;
-          }
-        };
-
-        const stashOneCard = (section, card) => {
-          const uuid = card.dataset.uuid;
-          const strip = card.querySelector(".zen-library-space-tabs");
-          if (!strip || !strip.childElementCount) {
-            return;
-          }
-          if (section.__ziaDirtySpaces?.has(uuid) || section.__ziaDirtySpaces?.has("*")) {
-            return;
-          }
-          const stash = document.createDocumentFragment();
-          while (strip.firstChild) {
-            stash.appendChild(strip.firstChild);
-          }
-          card.__ziaStripStash = stash;
-          section.__ziaCleanSpaces ||= new Set();
-          section.__ziaCleanSpaces.add(uuid);
-        };
-
-        const stashNonActiveCards = (section) => {
+        // Hide non-active Space strips with content-visibility:hidden instead of detaching DOM
+        // nodes into DocumentFragments. Keeps <tab>/<zen-folder> custom elements connected so
+        // reopening or switching back to Spaces never re-runs connectedCallback/folder rebuilds
+        // or triggers GC spikes, while still skipping Frame-0 style/layout for off-active cards.
+        const sleepNonActiveCards = (section) => {
           const activeId = window.gZenWorkspaces?.activeWorkspace;
-          const readScroll = !section.hidden;
-          section.__ziaCleanSpaces ||= new Set();
           for (const card of section.querySelectorAll(".zen-library-space[data-uuid]")) {
             const uuid = card.dataset.uuid;
-            if (readScroll) {
-              const body = card.querySelector(".zen-library-space-body");
-              if (body && body.scrollTop) {
-                card.__ziaScrollTop = body.scrollTop;
-              }
-            }
-            if (uuid === activeId) {
+            const strip = card.querySelector(".zen-library-space-tabs");
+            if (!strip || !strip.childElementCount) {
               continue;
             }
-            stashOneCard(section, card);
+            if (uuid === activeId) {
+              strip.removeAttribute("zia-cv-sleep");
+            } else {
+              strip.setAttribute("zia-cv-sleep", "");
+            }
           }
         };
 
-        // Defer stashing non-active Space cards when switching away to another Library tab so
-        // onHidden() never forces a layout flush or detaches hundreds of nodes during the click.
-        const scheduleDeferredStash = (section) => {
-          cancelDeferredStash(section);
+        const wakeSleepingCards = (section) => {
+          cancelWakePump(section);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
-          const queue = [...section.querySelectorAll(".zen-library-space[data-uuid]")]
-            .filter((c) => c.dataset.uuid !== activeId);
+          const queue = [];
+          for (const card of section.querySelectorAll(".zen-library-space[data-uuid]")) {
+            const strip = card.querySelector(".zen-library-space-tabs");
+            if (!strip || !strip.hasAttribute("zia-cv-sleep")) {
+              continue;
+            }
+            if (card.dataset.uuid === activeId) {
+              strip.removeAttribute("zia-cv-sleep");
+            } else {
+              queue.push(strip);
+            }
+          }
           if (!queue.length) {
             return;
           }
           const step = () => {
-            section.__ziaDeferredStashTimer = 0;
-            if (!section.isConnected || !section.hidden) {
-              return;
-            }
-            const card = queue.shift();
-            if (card) {
-              stashOneCard(section, card);
-            }
-            if (queue.length) {
-              section.__ziaDeferredStashTimer = setTimeout(step, 16);
-            }
-          };
-          section.__ziaDeferredStashTimer = setTimeout(step, 350);
-        };
-
-        const pumpStashedCards = (section) => {
-          cancelStashPump(section);
-          const activeId = window.gZenWorkspaces?.activeWorkspace;
-          const queue = [...section.querySelectorAll(".zen-library-space[data-uuid]")]
-            .filter((c) => c.dataset.uuid !== activeId && c.__ziaStripStash);
-          if (!queue.length) {
-            return;
-          }
-          const step = () => {
-            section.__ziaStashRaf = 0;
+            section.__ziaWakeRaf = 0;
             if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
               return;
             }
             if (section.library?.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0)) {
-              section.__ziaStashRaf = requestAnimationFrame(step);
+              section.__ziaWakeRaf = requestAnimationFrame(step);
               return;
             }
-            const card = queue.shift();
-            if (card) {
-              const uuid = card.dataset.uuid;
-              const strip = card.querySelector(".zen-library-space-tabs");
-              if (strip && !strip.childElementCount && card.__ziaStripStash && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
-                strip.appendChild(card.__ziaStripStash);
-                card.__ziaStripStash = null;
-                const body = card.querySelector(".zen-library-space-body");
-                if (body && card.__ziaScrollTop) {
-                  body.scrollTop = card.__ziaScrollTop;
-                }
-              }
+            const strip = queue.shift();
+            if (strip) {
+              strip.removeAttribute("zia-cv-sleep");
             }
             if (queue.length) {
-              section.__ziaStashRaf = requestAnimationFrame(step);
+              section.__ziaWakeRaf = requestAnimationFrame(step);
             }
           };
-          section.__ziaStashRaf = requestAnimationFrame(step);
+          section.__ziaWakeRaf = requestAnimationFrame(step);
         };
 
         const origDisconnected = proto.disconnectedCallback;
         proto.disconnectedCallback = function () {
           this.__ziaHasObserver = false;
           this.__ziaCancelCardQueue?.();
-          cancelStashPump(this);
+          cancelWakePump(this);
           for (const card of this.querySelectorAll(".zen-library-space")) {
             clearTimeout(card.__ziaLiveStructTimer);
             card.__ziaLiveStructTimer = 0;
             cancelChunkFill(card);
-            card.__ziaStripStash = null;
             card.__ziaVirtualState = null;
           }
           origDisconnected.call(this);
@@ -1186,24 +1136,29 @@
         const origClosing = proto.onLibraryClosing;
         proto.onLibraryClosing = function () {
           this.__ziaCancelCardQueue?.();
-          cancelStashPump(this);
+          cancelWakePump(this);
           this.__ziaCleanSpaces ||= new Set();
-          stashNonActiveCards(this);
           const preserved = [];
+          const readScroll = !this.hidden;
           for (const card of this.querySelectorAll(".zen-library-space[data-uuid]")) {
             cancelChunkFill(card);
             const strip = card.querySelector(".zen-library-space-tabs");
             const uuid = card.dataset.uuid;
             if (strip && strip.childElementCount && !this.__ziaDirtySpaces?.has(uuid) && !this.__ziaDirtySpaces?.has("*")) {
-              const body = card.querySelector(".zen-library-space-body");
-              card.__ziaScrollTop = body?.scrollTop || 0;
+              if (readScroll) {
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && body.scrollTop) {
+                  card.__ziaScrollTop = body.scrollTop;
+                }
+              }
               this.__ziaCleanSpaces.add(uuid);
-              // Keep clean active strip mounted inside hidden Library so reopening doesn't
-              // re-run custom element upgrades or pop the active card in mid-slide.
+              // Keep all clean strips mounted inside the hidden Library so reopening never
+              // detaches/re-connects <tab> and <zen-folder> custom elements.
               preserved.push([strip, strip.replaceChildren]);
               strip.replaceChildren = () => {};
             }
           }
+          sleepNonActiveCards(this);
           try {
             origClosing?.call(this);
           } finally {
@@ -1224,15 +1179,15 @@
           const activeCards = allCards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
           withCardObserverIntercepted(this, () => origOpening?.call(this));
-          pumpStashedCards(this);
+          wakeSleepingCards(this);
           // Reconcile any background-dirtied non-active Space cards in rAF chunks after open.
           if (this.__ziaDirtySpaces?.size) {
-            requestAnimationFrame(() => {
-              if (this.isConnected && this.library?.hasAttribute("open")) {
+            setTimeout(() => {
+              if (this.isConnected && !this.hidden && this.library?.hasAttribute("open")) {
                 flushDirtySpaces(this, false);
                 prepareLargeSpaceCards(this, allCards.filter((c) => c.dataset.uuid !== activeId));
               }
-            });
+            }, 320);
           }
           requestAnimationFrame(() => {
             for (const card of activeCards) {
@@ -1269,14 +1224,14 @@
 
         const origHidden = proto.onHidden;
         proto.onHidden = function () {
-          cancelStashPump(this);
+          cancelWakePump(this);
           this.__ziaCancelCardQueue?.();
+          sleepNonActiveCards(this);
           const currentWidth = this.library?.style.getPropertyValue("--zen-library-content-width");
           if (parseFloat(currentWidth) > 0) {
             this.__ziaCachedContentWidth = currentWidth;
           }
           origHidden?.call(this);
-          scheduleDeferredStash(this);
         };
 
         const origShown = proto.onShown;
@@ -1288,7 +1243,7 @@
           const activeId = window.gZenWorkspaces?.activeWorkspace;
           const activeCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")].filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          pumpStashedCards(this);
+          wakeSleepingCards(this);
           const hasWidth = !!this.library?.style.getPropertyValue("--zen-library-content-width");
           if (!this.__ziaSpacesDirtyWidth && this.__ziaCachedContentWidth && !hasWidth) {
             this.library?.style.setProperty("--zen-library-content-width", this.__ziaCachedContentWidth);
@@ -2179,6 +2134,15 @@
           continue;
         }
         if (record.type === "childList" && record.addedNodes.length) {
+          if (target.closest?.(".zen-library-space-tabs")) {
+            for (const node of record.addedNodes) {
+              if (node.nodeType === Node.ELEMENT_NODE && node.localName === "tab-group" && node.hasAttribute("atg-folder-look")) {
+                pendingGroups = true;
+                break;
+              }
+            }
+            continue;
+          }
           for (const node of record.addedNodes) {
             if (node.nodeType !== Node.ELEMENT_NODE) {
               continue;
