@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.52] — 2026-12-01
+
+### Fixed
+- **Multiselected tabs getting stuck folded with the drag-count badge after dropping** ([`28-tab-dragging.js`](src/js/28-tab-dragging.js)):
+  - Fixed `settle()` checking `!!drag?.companions?.length` when `drag.companions` is a count (number), which caused `[zia-drag-companion]` and `[zia-drag-count]` cleanup to be skipped after dropping multiselected tabs.
+  - Tracked folded companion tabs (`activeCompanions`) and the badge owner (`activeCountTab`) directly across `begin()`, `settle()`, and the `mousemove` failsafe so multiselect drops and cross-space releases always unfold tabs and clear the badge in O(k).
+
 ## [2.122.51] — 2026-12-01
 
 ### Fixed

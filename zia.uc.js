@@ -10387,6 +10387,8 @@
     const moved = new Set();
     const everShifted = new Set();
     const dragScope = { workspaces: [], essentials: [], hosts: [], sections: [], hiddenBtns: [] };
+    let activeCompanions = [];
+    let activeCountTab = null;
     let blank = null;
     let drag = null;
     let pending = null;
@@ -12649,6 +12651,8 @@
           tab.setAttribute("zia-drag-companion", "true");
         }
         if (others.length) {
+          activeCompanions = others;
+          activeCountTab = target;
           target.setAttribute("zia-drag-count", String(others.length + 1));
           companions = others.length;
           foldedFrom = startTop;
@@ -14322,6 +14326,8 @@
         !essentialDropped &&
         !finishNow &&
         !moved.size &&
+        !activeCompanions.length &&
+        !activeCountTab &&
         !document.documentElement.hasAttribute("zia-dragging-tab")
       ) {
         return;
@@ -14340,7 +14346,9 @@
       essentialDropped = null;
       // (a folder let go is moved a step later: its folders keep their look till then)
       const folderLanding = !!drag?.folder && pendingFinish;
-      const hadCompanions = !!drag?.companions?.length;
+      // drag.companions is a count (number), not an array; also track the exact
+      // folded tabs and badge owner directly so cross-space releases clean up in O(k).
+      const hadCompanions = !!drag?.companions || activeCompanions.length > 0 || !!activeCountTab;
       const hadAway = !!drag?.away;
       if (drag?.folder) {
         const dropped = drag.folder;
@@ -14364,7 +14372,11 @@
       // The tabs folded into the dragged one unfold where they've landed, growing out under
       // it: shown again at once, they showed back where they'd been for a frame and then
       // jumped across as the drop placed them a step later
-      const folded = hadCompanions ? [...scope.querySelectorAll("[zia-drag-companion]")] : [];
+      const folded = activeCompanions.length
+        ? activeCompanions.splice(0)
+        : hadCompanions
+          ? [...scope.querySelectorAll("[zia-drag-companion]")]
+          : [];
       if (folded.length) {
         setTimeout(() => {
           for (const tab of folded) {
@@ -14386,6 +14398,10 @@
             }
           }
         }, 0);
+      }
+      if (activeCountTab) {
+        activeCountTab.removeAttribute("zia-drag-count");
+        activeCountTab = null;
       }
       if (hadCompanions) {
         for (const tab of scope.querySelectorAll("[zia-drag-count]")) {
@@ -14650,7 +14666,7 @@
           return;
         }
         lastTidy = event.timeStamp;
-        if (drag || document.documentElement.hasAttribute("zia-dragging-tab")) {
+        if (drag || activeCompanions.length || activeCountTab || document.documentElement.hasAttribute("zia-dragging-tab")) {
           settle();
         }
         if (activeUnlock && Date.now() > blockAnimUntil + 1000) {
