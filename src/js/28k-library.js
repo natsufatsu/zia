@@ -959,8 +959,7 @@
           lib.style.setProperty = function (prop, val, priority) {
             if (prop === "--zen-library-content-width") {
               const cached = lib.style.getPropertyValue(prop);
-              const busy = lib.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0);
-              if (cached && !section.__ziaSpacesDirtyWidth && (cached === (val ?? "") || busy)) {
+              if (cached && cached === (val ?? "")) {
                 return;
               }
             }
@@ -1052,38 +1051,82 @@
         };
         installSpacesEventGuard();
 
+        const cancelDeferredStash = (section) => {
+          if (section.__ziaDeferredStashTimer) {
+            clearTimeout(section.__ziaDeferredStashTimer);
+            section.__ziaDeferredStashTimer = 0;
+          }
+        };
+
         const cancelStashPump = (section) => {
+          cancelDeferredStash(section);
           if (section.__ziaStashRaf) {
             cancelAnimationFrame(section.__ziaStashRaf);
             section.__ziaStashRaf = 0;
           }
         };
 
+        const stashOneCard = (section, card) => {
+          const uuid = card.dataset.uuid;
+          const strip = card.querySelector(".zen-library-space-tabs");
+          if (!strip || !strip.childElementCount) {
+            return;
+          }
+          if (section.__ziaDirtySpaces?.has(uuid) || section.__ziaDirtySpaces?.has("*")) {
+            return;
+          }
+          const stash = document.createDocumentFragment();
+          while (strip.firstChild) {
+            stash.appendChild(strip.firstChild);
+          }
+          card.__ziaStripStash = stash;
+          section.__ziaCleanSpaces ||= new Set();
+          section.__ziaCleanSpaces.add(uuid);
+        };
+
         const stashNonActiveCards = (section) => {
           const activeId = window.gZenWorkspaces?.activeWorkspace;
+          const readScroll = !section.hidden;
           section.__ziaCleanSpaces ||= new Set();
           for (const card of section.querySelectorAll(".zen-library-space[data-uuid]")) {
             const uuid = card.dataset.uuid;
-            const strip = card.querySelector(".zen-library-space-tabs");
-            if (!strip) {
-              continue;
-            }
-            const body = card.querySelector(".zen-library-space-body");
-            if (body && body.scrollTop) {
-              card.__ziaScrollTop = body.scrollTop;
+            if (readScroll) {
+              const body = card.querySelector(".zen-library-space-body");
+              if (body && body.scrollTop) {
+                card.__ziaScrollTop = body.scrollTop;
+              }
             }
             if (uuid === activeId) {
               continue;
             }
-            if (strip.childElementCount && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
-              const stash = document.createDocumentFragment();
-              while (strip.firstChild) {
-                stash.appendChild(strip.firstChild);
-              }
-              card.__ziaStripStash = stash;
-              section.__ziaCleanSpaces.add(uuid);
-            }
+            stashOneCard(section, card);
           }
+        };
+
+        // Defer stashing non-active Space cards when switching away to another Library tab so
+        // onHidden() never forces a layout flush or detaches hundreds of nodes during the click.
+        const scheduleDeferredStash = (section) => {
+          cancelDeferredStash(section);
+          const activeId = window.gZenWorkspaces?.activeWorkspace;
+          const queue = [...section.querySelectorAll(".zen-library-space[data-uuid]")]
+            .filter((c) => c.dataset.uuid !== activeId);
+          if (!queue.length) {
+            return;
+          }
+          const step = () => {
+            section.__ziaDeferredStashTimer = 0;
+            if (!section.isConnected || !section.hidden) {
+              return;
+            }
+            const card = queue.shift();
+            if (card) {
+              stashOneCard(section, card);
+            }
+            if (queue.length) {
+              section.__ziaDeferredStashTimer = setTimeout(step, 16);
+            }
+          };
+          section.__ziaDeferredStashTimer = setTimeout(step, 260);
         };
 
         const pumpStashedCards = (section) => {
@@ -1222,13 +1265,13 @@
         proto.onHidden = function () {
           cancelStashPump(this);
           this.__ziaCancelCardQueue?.();
-          stashNonActiveCards(this);
           this.__ziaKeepWidth = true;
           try {
             origHidden?.call(this);
           } finally {
             this.__ziaKeepWidth = false;
           }
+          scheduleDeferredStash(this);
         };
 
         const origShown = proto.onShown;

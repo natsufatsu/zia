@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.40] — 2026-12-01
+
+### Fixed
+- **Spaces tab-switch stutter & Spaces panel width expansion** ([`28k-library.js`](src/js/28k-library.js)):
+  - Deferred `stashNonActiveCards` out of `zen-library-spaces-section.onHidden()` into a chunked background pass (260 ms after leaving Spaces, 1 card per tick, without reading `body.scrollTop` while hidden) so switching away from Spaces to Downloads/History/Media/etc. no longer forces a synchronous layout flush or detaches hundreds of nodes on the click.
+  - Removed the `|| busy` drop condition from `guardLibraryWidthStyle`'s `--zen-library-content-width` setter so `ResizeObserver` can always expand Spaces to fit all workspace cards after initial layout.
+
 ## [2.122.39] — 2026-12-01
 
 ### Reverted
