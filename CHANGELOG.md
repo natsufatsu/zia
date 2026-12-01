@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.39] — 2026-12-01
+
+### Reverted
+- Reverted the `v2.122.38` Zen Library click-to-open changes in [`28k-library.js`](src/js/28k-library.js) back to `v2.122.37`.
+
 ## [2.122.38] — 2026-12-01
 
 ### Fixed

@@ -30,7 +30,6 @@
     // re-style every tab and node in the window.
     setStyleIfChanged(library, "--zia-lib-row-pad", sizes["--zia-row-pad"]);
     setStyleIfChanged(library, "--zia-lib-icon-gap", sizes["--zia-row-icon-gap"]);
-    library.__ziaRowsMeasured = true;
   }
 
   // ---------- Media's tiles catch the light
@@ -555,33 +554,16 @@
       }
       const pendingCards = [];
       let cardRaf = 0;
-      const filterUnhandledCards = (entries) => entries.filter((e) => {
-        const card = e.target;
-        if (!card || card.__ziaVirtualState) {
-          return false;
-        }
-        const strip = card.querySelector?.(".zen-library-space-tabs");
-        return !strip || !strip.childElementCount;
-      });
       const pumpCards = () => {
         cardRaf = 0;
         if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
           pendingCards.length = 0;
           return;
         }
-        // Hold non-active card population until the slide-open spring settles so
-        // DOM insertions don't cause mid-animation frame drops.
-        if (section.library?.hasAttribute("transitioning") && performance.now() < (section.__ziaOpenHoldUntil || 0)) {
-          cardRaf = requestAnimationFrame(pumpCards);
-          return;
-        }
         const next = pendingCards.shift();
         if (next) {
           prepareLargeSpaceCards(section, [next.entry.target]);
-          const unhandled = filterUnhandledCards([next.entry]);
-          if (unhandled.length) {
-            next.callback(unhandled, next.obs);
-          }
+          next.callback([next.entry], next.obs);
         }
         if (pendingCards.length) {
           cardRaf = requestAnimationFrame(pumpCards);
@@ -613,10 +595,7 @@
               }
               if (immediate.length) {
                 prepareLargeSpaceCards(section, immediate.map((e) => e.target));
-                const unhandled = filterUnhandledCards(immediate);
-                if (unhandled.length) {
-                  callback(unhandled, obs);
-                }
+                callback(immediate, obs);
               }
               if (pendingCards.length && !cardRaf) {
                 cardRaf = requestAnimationFrame(pumpCards);
@@ -644,6 +623,10 @@
         if (section.__ziaCleanSpaces?.has(uuid) && card.__ziaStripStash && !strip.childElementCount) {
           strip.appendChild(card.__ziaStripStash);
           card.__ziaStripStash = null;
+          const body = card.querySelector(".zen-library-space-body");
+          if (body && card.__ziaScrollTop) {
+            body.scrollTop = card.__ziaScrollTop;
+          }
           continue;
         }
         if (strip.childElementCount) {
@@ -664,37 +647,33 @@
 
       // Avoid full-window style invalidation from background --zen-library-stack-height updates
       // when the hover download stack isn't open or height didn't change.
-      const guardStackHeightHost = (host) => {
-        if (!host || host.__ziaStackGuarded) {
-          return;
-        }
-        host.__ziaStackGuarded = true;
-        const origSetProp = host.style.setProperty.bind(host.style);
-        host.style.setProperty = function (prop, val, priority) {
+      const foot = document.getElementById("zen-sidebar-foot-buttons");
+      if (foot && !foot.__ziaStackGuarded) {
+        foot.__ziaStackGuarded = true;
+        const origSetProp = foot.style.setProperty.bind(foot.style);
+        foot.style.setProperty = function (prop, val, priority) {
           if (prop === "--zen-library-stack-height") {
             const next = val ?? "";
-            if (!host.hasAttribute("zen-library-stack-open")) {
-              host.__ziaPendingStackHeight = next;
+            if (!foot.hasAttribute("zen-library-stack-open")) {
+              foot.__ziaPendingStackHeight = next;
               return;
             }
-            if (host.style.getPropertyValue(prop) === next) {
+            if (foot.style.getPropertyValue(prop) === next) {
               return;
             }
           }
           return origSetProp(prop, val, priority);
         };
         new MutationObserver(() => {
-          if (host.hasAttribute("zen-library-stack-open") && host.__ziaPendingStackHeight != null) {
-            const pending = host.__ziaPendingStackHeight;
-            host.__ziaPendingStackHeight = null;
-            if (host.style.getPropertyValue("--zen-library-stack-height") !== pending) {
+          if (foot.hasAttribute("zen-library-stack-open") && foot.__ziaPendingStackHeight != null) {
+            const pending = foot.__ziaPendingStackHeight;
+            foot.__ziaPendingStackHeight = null;
+            if (foot.style.getPropertyValue("--zen-library-stack-height") !== pending) {
               origSetProp("--zen-library-stack-height", pending);
             }
           }
-        }).observe(host, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
-      };
-      guardStackHeightHost(document.getElementById("zen-sidebar-foot-buttons"));
-      guardStackHeightHost(document.getElementById("TabsToolbar-customization-target"));
+        }).observe(foot, { attributes: true, attributeFilter: ["zen-library-stack-open"] });
+      }
 
       // Patch Library custom elements synchronously on define() so connectedCallback
       // and first render never race customElements.whenDefined().then() microtasks.
@@ -782,33 +761,6 @@
           };
         }
 
-        const origAnimateProgress = ZenLibraryCtor.animateProgress;
-        if (typeof origAnimateProgress === "function") {
-          ZenLibraryCtor.animateProgress = function (target) {
-            const lib = this.getInstance?.();
-            if (lib?.__ziaHasRendered && !lib.hidden && lib.querySelector("link[rel='stylesheet']")?.sheet) {
-              const origFlush = window.promiseDocumentFlushed;
-              let restored = false;
-              const restore = () => {
-                if (!restored && window.promiseDocumentFlushed !== origFlush) {
-                  restored = true;
-                  window.promiseDocumentFlushed = origFlush;
-                }
-              };
-              window.promiseDocumentFlushed = (fn) => {
-                restore();
-                try {
-                  return Promise.resolve(fn?.());
-                } catch {
-                  return Promise.resolve();
-                }
-              };
-              setTimeout(restore, 0);
-            }
-            return origAnimateProgress.call(this, target);
-          };
-        }
-
         const hiddenDesc = Object.getOwnPropertyDescriptor(proto, "isHidden");
         if (hiddenDesc?.set) {
           Object.defineProperty(proto, "isHidden", {
@@ -830,10 +782,6 @@
                     window.setTimeout = origSetTimeout;
                   }
                 });
-                // Keep <zen-library> hidden via visibility:hidden + contain:strict instead of
-                // display:none so closing/reopening skips frame destruction/reconstruction.
-                this.requestUpdate();
-                return;
               }
               return hiddenDesc.set.call(this, value);
             },
@@ -842,7 +790,7 @@
 
         const origShouldUpdate = proto.shouldUpdate;
         proto.shouldUpdate = function (changedProperties) {
-          if (this.__ziaHasRendered && !this.hasAttribute("open") && !this.hasAttribute("transitioning")) {
+          if (this.__ziaHasRendered && this.hidden && !this.hasAttribute("open") && !this.hasAttribute("transitioning")) {
             return false;
           }
           return origShouldUpdate ? origShouldUpdate.call(this, changedProperties) : true;
@@ -987,6 +935,7 @@
         proto.requestUpdate = function (name, oldValue, options) {
           if (this.hasUpdated && this.library && (!this.library.hasAttribute("open") || this.hidden)) {
             this.__ziaSpacesDirtyUpdate = true;
+            this.__ziaSpacesDirtyWidth = true;
             return;
           }
           return origRequestUpdate.call(this, name, oldValue, options);
@@ -999,22 +948,6 @@
           }
         };
 
-        const scheduleWidthSettle = (section) => {
-          clearTimeout(section.__ziaWidthSettleTimer);
-          section.__ziaWidthSettleTimer = setTimeout(() => {
-            section.__ziaWidthSettleTimer = 0;
-            if (!section.isConnected || section.hidden || !section.library?.hasAttribute("open")) {
-              return;
-            }
-            const w = section.library.style.getPropertyValue("--zen-library-content-width");
-            if (parseFloat(w) > 0) {
-              section.__ziaCachedContentWidth = w;
-              section.__ziaWidthSettled = true;
-              section.__ziaSpacesDirtyWidth = false;
-            }
-          }, 350);
-        };
-
         const guardLibraryWidthStyle = (section) => {
           const lib = section.library;
           if (!lib || lib.__ziaSpaceWidthGuarded) {
@@ -1022,29 +955,22 @@
           }
           lib.__ziaSpaceWidthGuarded = true;
           const origSet = lib.style.setProperty.bind(lib.style);
+          const origRem = lib.style.removeProperty.bind(lib.style);
           lib.style.setProperty = function (prop, val, priority) {
             if (prop === "--zen-library-content-width") {
-              const next = val ?? "";
               const cached = lib.style.getPropertyValue(prop);
-              if (cached && cached === next) {
+              const busy = lib.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0);
+              if (cached && !section.__ziaSpacesDirtyWidth && (cached === (val ?? "") || busy)) {
                 return;
-              }
-              if (section.__ziaWidthSettled && next) {
-                section.__ziaCachedContentWidth = next;
               }
             }
             return origSet(prop, val, priority);
           };
-          const origQS = lib.querySelector.bind(lib);
-          lib.querySelector = function (sel) {
-            if (sel === "#zen-library-side") {
-              const cached = lib.style.getPropertyValue("--zen-library-content-width");
-              const busy = lib.hasAttribute("transitioning") || performance.now() < (section.__ziaOpenHoldUntil || 0);
-              if (section.__ziaWidthSettled && cached && !section.__ziaSpacesDirtyWidth && busy) {
-                return null;
-              }
+          lib.style.removeProperty = function (prop) {
+            if (prop === "--zen-library-content-width" && section.__ziaKeepWidth) {
+              return "";
             }
-            return origQS(sel);
+            return origRem(prop);
           };
         };
 
@@ -1115,7 +1041,6 @@
               return;
             }
             sec.__ziaSpacesDirtyWidth = true;
-            sec.__ziaWidthSettled = false;
             if (sec.library && (!sec.library.hasAttribute("open") || sec.hidden)) {
               sec.__ziaSpacesDirtyUpdate = true;
               markDirtySpace(sec, null);
@@ -1124,35 +1049,8 @@
           for (const type of ["ZenWorkspaceDataChanged", "ZenWorkspacesUIUpdate", "ZenCompactMode:Toggled"]) {
             window.addEventListener(type, handleCaptureDataEvent, true);
           }
-          window.addEventListener("resize", () => {
-            const sec = document.querySelector("zen-library-spaces-section");
-            if (sec) {
-              sec.__ziaSpacesDirtyWidth = true;
-              sec.__ziaWidthSettled = false;
-            }
-          });
         };
         installSpacesEventGuard();
-
-        const withCachedWidthGuard = (section, fn) => {
-          const lib = section.library;
-          const cached = lib?.style.getPropertyValue("--zen-library-content-width");
-          if (!lib || !section.__ziaWidthSettled || !cached || section.__ziaSpacesDirtyWidth) {
-            return fn();
-          }
-          const origQS = lib.querySelector;
-          lib.querySelector = function (sel) {
-            if (sel === "#zen-library-side") {
-              return null;
-            }
-            return origQS.call(this, sel);
-          };
-          try {
-            return fn();
-          } finally {
-            lib.querySelector = origQS;
-          }
-        };
 
         const cancelStashPump = (section) => {
           if (section.__ziaStashRaf) {
@@ -1166,11 +1064,18 @@
           section.__ziaCleanSpaces ||= new Set();
           for (const card of section.querySelectorAll(".zen-library-space[data-uuid]")) {
             const uuid = card.dataset.uuid;
+            const strip = card.querySelector(".zen-library-space-tabs");
+            if (!strip) {
+              continue;
+            }
+            const body = card.querySelector(".zen-library-space-body");
+            if (body && body.scrollTop) {
+              card.__ziaScrollTop = body.scrollTop;
+            }
             if (uuid === activeId) {
               continue;
             }
-            const strip = card.querySelector(".zen-library-space-tabs");
-            if (strip && strip.childElementCount && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
+            if (strip.childElementCount && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
               const stash = document.createDocumentFragment();
               while (strip.firstChild) {
                 stash.appendChild(strip.firstChild);
@@ -1194,23 +1099,18 @@
             if (!section.isConnected || section.hidden || (section.library && !section.library.hasAttribute("open"))) {
               return;
             }
-            // Wait until the slide-open spring settles before re-attaching non-active space strips
-            // so neither Frame 0 nor mid-slide frames pay ContentRangeInserted style flushes.
-            if (section.library?.hasAttribute("transitioning") && performance.now() < (section.__ziaOpenHoldUntil || 0)) {
-              section.__ziaStashRaf = requestAnimationFrame(step);
-              return;
-            }
-            while (queue.length) {
-              const card = queue.shift();
+            const card = queue.shift();
+            if (card) {
               const uuid = card.dataset.uuid;
               const strip = card.querySelector(".zen-library-space-tabs");
-              const stash = card.__ziaStripStash;
-              if (!strip || !stash || section.__ziaDirtySpaces?.has(uuid) || section.__ziaDirtySpaces?.has("*")) {
-                continue;
+              if (strip && !strip.childElementCount && card.__ziaStripStash && !section.__ziaDirtySpaces?.has(uuid) && !section.__ziaDirtySpaces?.has("*")) {
+                strip.appendChild(card.__ziaStripStash);
+                card.__ziaStripStash = null;
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && card.__ziaScrollTop) {
+                  body.scrollTop = card.__ziaScrollTop;
+                }
               }
-              strip.appendChild(stash);
-              card.__ziaStripStash = null;
-              break;
             }
             if (queue.length) {
               section.__ziaStashRaf = requestAnimationFrame(step);
@@ -1246,6 +1146,8 @@
             const strip = card.querySelector(".zen-library-space-tabs");
             const uuid = card.dataset.uuid;
             if (strip && strip.childElementCount && !this.__ziaDirtySpaces?.has(uuid) && !this.__ziaDirtySpaces?.has("*")) {
+              const body = card.querySelector(".zen-library-space-body");
+              card.__ziaScrollTop = body?.scrollTop || 0;
               this.__ziaCleanSpaces.add(uuid);
               // Keep clean active strip mounted inside hidden Library so reopening doesn't
               // re-run custom element upgrades or pop the active card in mid-slide.
@@ -1266,27 +1168,36 @@
         proto.onLibraryOpening = function () {
           guardLibraryWidthStyle(this);
           this.__ziaOpenHoldUntil = performance.now() + 280;
-          if (this.__ziaWidthSettled && !this.__ziaSpacesDirtyWidth && this.__ziaCachedContentWidth && !this.library?.style.getPropertyValue("--zen-library-content-width")) {
-            this.library?.style.setProperty("--zen-library-content-width", this.__ziaCachedContentWidth);
-          }
           flushSpacesUpdate.call(this);
           flushDirtySpaces(this, true);
           const activeId = window.gZenWorkspaces?.activeWorkspace;
           const allCards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
           const activeCards = allCards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          withCardObserverIntercepted(this, () => withCachedWidthGuard(this, () => origOpening?.call(this)));
+          withCardObserverIntercepted(this, () => origOpening?.call(this));
           pumpStashedCards(this);
-          scheduleWidthSettle(this);
-          // Reconcile any background-dirtied non-active Space cards after the slide settles.
+          // Reconcile any background-dirtied non-active Space cards in rAF chunks after open.
           if (this.__ziaDirtySpaces?.size) {
-            setTimeout(() => {
+            requestAnimationFrame(() => {
               if (this.isConnected && this.library?.hasAttribute("open")) {
                 flushDirtySpaces(this, false);
                 prepareLargeSpaceCards(this, allCards.filter((c) => c.dataset.uuid !== activeId));
               }
-            }, 280);
+            });
           }
+          requestAnimationFrame(() => {
+            for (const card of activeCards) {
+              if (card.__ziaScrollTop) {
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && !body.scrollTop) {
+                  body.scrollTop = card.__ziaScrollTop;
+                }
+                if (card.__ziaVirtualState) {
+                  renderVirtualWindow(this, card, true);
+                }
+              }
+            }
+          });
         };
 
         const origUpdated = proto.updated;
@@ -1296,25 +1207,28 @@
           const cards = [...this.querySelectorAll(".zen-library-space[data-uuid]")];
           const activeCards = cards.filter((c) => c.dataset.uuid === activeId);
           prepareLargeSpaceCards(this, activeCards);
-          withCardObserverIntercepted(this, () => withCachedWidthGuard(this, () => origUpdated?.call(this, changedProperties)));
-          if (!this.hidden && this.library?.hasAttribute("open")) {
-            scheduleWidthSettle(this);
+          withCardObserverIntercepted(this, () => origUpdated?.call(this, changedProperties));
+          for (const card of activeCards) {
+            if (card.__ziaScrollTop) {
+              const body = card.querySelector(".zen-library-space-body");
+              if (body && !body.scrollTop) {
+                body.scrollTop = card.__ziaScrollTop;
+              }
+            }
           }
         };
 
         const origHidden = proto.onHidden;
         proto.onHidden = function () {
-          clearTimeout(this.__ziaWidthSettleTimer);
           cancelStashPump(this);
           this.__ziaCancelCardQueue?.();
           stashNonActiveCards(this);
-          if (this.__ziaWidthSettled) {
-            const currentWidth = this.library?.style.getPropertyValue("--zen-library-content-width");
-            if (parseFloat(currentWidth) > 0) {
-              this.__ziaCachedContentWidth = currentWidth;
-            }
+          this.__ziaKeepWidth = true;
+          try {
+            origHidden?.call(this);
+          } finally {
+            this.__ziaKeepWidth = false;
           }
-          origHidden?.call(this);
         };
 
         const origShown = proto.onShown;
@@ -1328,15 +1242,25 @@
           prepareLargeSpaceCards(this, activeCards);
           pumpStashedCards(this);
           const hasWidth = !!this.library?.style.getPropertyValue("--zen-library-content-width");
-          if (this.__ziaWidthSettled && !this.__ziaSpacesDirtyWidth && (hasWidth || this.__ziaCachedContentWidth)) {
-            if (!hasWidth && this.__ziaCachedContentWidth) {
-              this.library?.style.setProperty("--zen-library-content-width", this.__ziaCachedContentWidth);
-            }
-          } else {
+          if (!hasWidth || this.__ziaSpacesDirtyWidth) {
             this.__ziaSpacesDirtyWidth = false;
             origShown?.call(this);
-            scheduleWidthSettle(this);
           }
+          const restoreScroll = () => {
+            for (const card of activeCards) {
+              if (card.__ziaScrollTop) {
+                const body = card.querySelector(".zen-library-space-body");
+                if (body && !body.scrollTop) {
+                  body.scrollTop = card.__ziaScrollTop;
+                }
+                if (card.__ziaVirtualState) {
+                  renderVirtualWindow(this, card, true);
+                }
+              }
+            }
+          };
+          restoreScroll();
+          requestAnimationFrame(restoreScroll);
         };
 
         const origReal = proto.realElementFor;
@@ -2071,39 +1995,6 @@
           origDisconnected?.call(this);
         };
       });
-
-      // Defer History re-renders while Library or History section is closed/hidden.
-      whenElementDefinedSync("zen-library-history-section", "library: patch zen-library-history", (HistoryCtor) => {
-        const proto = HistoryCtor?.prototype;
-        if (!proto || proto.__ziaHistoryPatched) {
-          return;
-        }
-        proto.__ziaHistoryPatched = true;
-        const origRequestUpdate = proto.requestUpdate;
-        proto.requestUpdate = function (name, oldValue, options) {
-          if (this.hasUpdated && this.library && (!this.library.hasAttribute("open") || this.hidden)) {
-            this.__ziaHistDirty = true;
-            return;
-          }
-          return origRequestUpdate.call(this, name, oldValue, options);
-        };
-        const flushHistDirty = function () {
-          if (this.__ziaHistDirty) {
-            this.__ziaHistDirty = false;
-            origRequestUpdate.call(this);
-          }
-        };
-        const origOpening = proto.onLibraryOpening;
-        proto.onLibraryOpening = function () {
-          flushHistDirty.call(this);
-          origOpening?.call(this);
-        };
-        const origShown = proto.onShown;
-        proto.onShown = function () {
-          flushHistDirty.call(this);
-          origShown?.call(this);
-        };
-      });
     }
 
   // ---------- Clear in the Library's Downloads and History
@@ -2223,6 +2114,10 @@
             clearTimeout(watched.__ziaOverlapTimer);
           } else {
             pendingButtons = pendingSpaces = pendingGroups = pendingRail = pendingOverlap = true;
+            if (!watched.__ziaRowsMeasured) {
+              watched.__ziaRowsMeasured = true;
+              safely("library: rows", () => matchLibraryRowsToTabs(watched));
+            }
           }
           continue;
         }
@@ -2274,33 +2169,8 @@
     }
     watchLibrary();
     window.addEventListener("resize", () => watched && safely("library: page overlap", () => fitLibraryToPage(watched)));
-    // Pre-measure tab spacing and warm squircle SVG masks when idle so first open doesn't stall.
-    const prewarmSquircleMasks = () => {
-      const rootStyle = getComputedStyle(document.documentElement);
-      const vars = [
-        "--zia-sq-tl", "--zia-sq-tr", "--zia-sq-bl", "--zia-sq-br",
-        "--zia-row-tl", "--zia-row-tr", "--zia-row-bl", "--zia-row-br",
-      ];
-      const imgs = [];
-      for (const name of vars) {
-        const raw = rootStyle.getPropertyValue(name);
-        const match = raw && raw.match(/url\(["']?(data:image\/svg\+xml[^"')]+)["']?\)/);
-        if (match?.[1]) {
-          const img = new Image();
-          img.src = match[1];
-          img.decode?.().catch(() => {});
-          imgs.push(img);
-        }
-      }
-      window.__ziaWarmedMasks = imgs;
-    };
+    // Measure tab spacing only when hovering the Library button or opening the Library.
     document.getElementById("zen-library-button")?.addEventListener("mouseenter", () => safely("library: rows", matchLibraryRowsToTabs));
-    if (typeof requestIdleCallback === "function") {
-      requestIdleCallback(() => {
-        safely("library: rows", matchLibraryRowsToTabs);
-        safely("library: masks", prewarmSquircleMasks);
-      }, { timeout: 2500 });
-    }
     watchPrefs(LIBRARY_ZEN_LOOK_PREF, () => {
       if (watched) {
         addButtons(watched);
