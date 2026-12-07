@@ -1331,6 +1331,20 @@
   display: none !important;
 }
 
+/* Single toolbar mode: move the site-data / extensions button to the left
+   of the URL bar while keeping page actions, pinned extensions, and copy-link
+   on the right. Keep it visible so the URL text doesn't shift on sidebar hover. */
+:root[zen-single-toolbar="true"]:not([zen-has-empty-tab="true"], [zen-little-window="true"]) #urlbar:not([breakout-extend]) {
+  & #identity-box {
+    order: 0 !important;
+  }
+
+  & #zen-site-data-icon-button {
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+}
+
 /* Answers in the pop-up, the result in larger type: maths, units and time
    zones (Firefox's rows) and colours (Zia's, with a swatch) */
 .urlbarView-row:is([dynamicType="calculator"], [dynamicType="unitConversion"], [dynamicType="ziaColour"]) strong {

@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.55] — 2026-12-07
+
+### Changed
+- **Single-toolbar URL bar site-data button placement** ([`02-address-bar.css`](src/css/02-address-bar.css)):
+  - Moved `#identity-box` / `#zen-site-data-icon-button` to the left side of the sidebar URL bar (`order: 0`) in single-toolbar mode and kept it visible so domain text does not shift horizontally on sidebar hover, while keeping page actions, pinned extensions, and the copy-link button on the right.
+
 ## [2.122.54] — 2026-12-07
 
 ### Added
