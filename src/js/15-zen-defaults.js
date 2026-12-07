@@ -111,6 +111,10 @@
     });
     set("zia.urlbar.zia-look", true);
     set("zia.glass", false);
+    set("zia.folders.glass", false);
+    set("zia.folders.bounce", true);
+    set("zia.folders.tint-when-open", false);
+    set("zia.folders.tint-card", false);
     // 2.95.11's "Zen's own address bar" is now "Zia's address bar", the other
     // way round, as the other options are: anyone who'd turned Zen's on
     // keeps it

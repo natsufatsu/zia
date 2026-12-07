@@ -139,7 +139,7 @@
 /* With the space's name in the top row, it takes the room there: Zen's spacer among the
    row's buttons took half of it, and its ⋯ menu sat in the middle, apart from its back and
    reload (Windows and Linux layouts, and the sidebar on the right, #507) */
-:root:not([zia-space-name-in-list], [customizing]) #zen-sidebar-top-buttons:has(> #zia-workspace-slot:is(:not([zia-blank]), .titlebar-buttonbox-container + *)) {
+:root:not([zia-space-name-in-list], [customizing], [zen-single-toolbar="true"]) #zen-sidebar-top-buttons:has(> #zia-workspace-slot:is(:not([zia-blank]), .titlebar-buttonbox-container + *)) {
   & #zen-sidebar-top-buttons-customization-target {
     flex: 0 1 auto !important;
   }
@@ -148,5 +148,62 @@
     width: 0 !important;
     min-width: 0 !important;
     flex: 0 !important;
+  }
+}
+
+/* Single toolbar mode: keep the space indicator in the top row, reduced to
+   just its icon, and keep the toolbar strictly within the sidebar width so
+   OverflowableToolbar overflows cleanly into >> instead of bleeding onto
+   the page. */
+:root[zen-single-toolbar="true"] {
+  & #zen-sidebar-top-buttons {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    overflow: clip !important;
+  }
+
+  & #zia-workspace-slot {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    max-width: max-content !important;
+
+    & > .zen-current-workspace-indicator:has(#zia-space-label) .zen-current-workspace-indicator-stack {
+      inset-inline-start: 6px !important;
+    }
+  }
+
+  & #zen-sidebar-top-buttons:not(:has(> .titlebar-buttonbox-container)) #zia-workspace-slot > .zen-current-workspace-indicator {
+    margin-inline-start: 0 !important;
+  }
+
+  & #zia-space-label {
+    padding-inline: 6px !important;
+
+    & > .zia-space-name {
+      display: none !important;
+    }
+
+    &[zia-has-icon]::before,
+    & > .zia-space-svg {
+      margin-inline-end: 0 !important;
+    }
+
+    &:not([zia-has-icon], [zia-has-svg]) {
+      display: none !important;
+    }
+  }
+
+  &:not([customizing]) #zen-sidebar-top-buttons-customization-target {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  &:not([customizing]) #zen-sidebar-top-buttons-separator {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0 !important;
   }
 }

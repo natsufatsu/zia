@@ -498,7 +498,7 @@
       icon.setAttribute("src", "chrome://sine/content/zia/icons/ui/card-paperclip.svg");
     }
     card.ziaFolder = folder;
-    card.removeAttribute("zia-folder-color");
+    setAttr(card, "zia-folder-color", glassFoldersOn() ? folder.getAttribute("zia-folder-color") || null : null);
     const rows = [];
     for (const tab of tabsInFolder(folder)) {
       const row = document.createElementNS(XHTML_NS, "div");

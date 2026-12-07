@@ -67,6 +67,16 @@
     watchPrefs(WATCHED_OPTIONS, onChange);
   }
 
+  const GLASS_FOLDERS_PREF = "zia.folders.glass";
+
+  function glassFoldersOn() {
+    try {
+      return Services.prefs.getBoolPref(GLASS_FOLDERS_PREF, false);
+    } catch (err) {
+      return false;
+    }
+  }
+
   const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "tab-hover-cards", "tab-numbers"];
 
   function featureOn(name) {

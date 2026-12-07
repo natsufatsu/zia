@@ -164,7 +164,7 @@
    --zia-ink-h / --zia-ink-s / --zia-light-ink-l (kept off :root so switching
    tabs never triggers an inherited custom-property restyle across all tabs). */
 #zen-appcontent-wrapper,
-#urlbar {
+:root:not([zen-single-toolbar="true"]) #urlbar {
   --zia-light-ink: hsl(var(--zia-ink-h, 240) var(--zia-ink-s, 3.5%) var(--zia-light-ink-l, 40%));
 }
 
@@ -239,11 +239,13 @@
   }
 }
 
-:root[zia-site-dark="true"] :is(#zen-appcontent-wrapper, #urlbar) {
+:root[zia-site-dark="true"] #zen-appcontent-wrapper,
+:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #urlbar, #sidebar-box) {
+:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #sidebar-box),
+:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }

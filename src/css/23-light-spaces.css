@@ -80,9 +80,20 @@
     background: var(--zia-tab-hover-bg) !important;
   }
 
-  /* folder names */
+  /* folder names, and coloured ones tinted towards dark rather than white */
   & :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container > label {
     color: var(--zia-sidebar-ink) !important;
+  }
+
+  @media -moz-pref("zia.folders.glass") {
+    & :is(zen-folder[zia-folder-color], tab-group:not([split-view-group])) > .tab-group-label-container > label {
+      color: color-mix(in srgb, var(--zia-folder-swatch, var(--zia-sidebar-ink)) 70%, var(--zia-sidebar-ink)) !important;
+    }
+
+    & zen-folder > .tab-group-label-container > .zia-folder-close {
+      fill: var(--zia-sidebar-ink) !important;
+      color: var(--zia-sidebar-ink) !important;
+    }
   }
 
   /* the space's name, tinted towards dark */
@@ -237,6 +248,26 @@
 
     & .zia-ring-track {
       stroke: rgba(0, 0, 0, 0.12);
+    }
+  }
+
+  @media -moz-pref("zia.folders.glass") {
+    /* an empty folder's "Drag tabs here" slot */
+    &[zen-sidebar-expanded="true"] zen-folder[zia-empty] {
+      --zia-slot-dash: rgba(0, 0, 0, 0.10);
+      --zia-slot-ink: rgba(0, 0, 0, 0.45);
+      --zia-slot-glint: rgba(0, 0, 0, 0.85);
+    }
+
+    /* the glass folder and box: a deeper tint than the dark spaces' pale one
+       when it takes the space's colour, and a fine dark edge to hold it
+       against the cream */
+    & zen-folder:not([zia-folder-color]) > .tab-group-label-container .zia-fi {
+      --fi-accent: color-mix(in srgb, var(--zen-primary-color, #5ab9f5) 78%, rgb(70, 72, 80));
+    }
+
+    & .zia-fi {
+      filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.32)) drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.1));
     }
   }
 }

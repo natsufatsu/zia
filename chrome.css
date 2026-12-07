@@ -164,7 +164,7 @@
    --zia-ink-h / --zia-ink-s / --zia-light-ink-l (kept off :root so switching
    tabs never triggers an inherited custom-property restyle across all tabs). */
 #zen-appcontent-wrapper,
-#urlbar {
+:root:not([zen-single-toolbar="true"]) #urlbar {
   --zia-light-ink: hsl(var(--zia-ink-h, 240) var(--zia-ink-s, 3.5%) var(--zia-light-ink-l, 40%));
 }
 
@@ -239,11 +239,13 @@
   }
 }
 
-:root[zia-site-dark="true"] :is(#zen-appcontent-wrapper, #urlbar) {
+:root[zia-site-dark="true"] #zen-appcontent-wrapper,
+:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #urlbar, #sidebar-box) {
+:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #sidebar-box),
+:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }
@@ -335,15 +337,9 @@
     transition: none !important;
   }
 
-  & #nav-bar {
+  &:not([zen-single-toolbar="true"]) #nav-bar {
     --zen-toolbar-height: var(--zia-toolbar-height) !important;
     --urlbar-height: var(--zia-urlbar-height) !important;
-  }
-
-  /* (the toolbar's own spacing, for the toolbar above the page: with Zen's
-     single toolbar the row sits in the sidebar, and it pushed the address
-     bar in from the sidebar's edges, past the essentials under it) */
-  &:not([zen-single-toolbar="true"]) #nav-bar {
     padding-inline: var(--zia-toolbar-end-gap) !important;
   }
 
@@ -562,18 +558,18 @@
    address bar" on, zia.urlbar.zia-look; off leaves the bar as Zen draws
    it and keeps the rest of Zia */
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar:not(:hover):not([focused]):not([breakout-extend]) > .urlbar-background {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not(:hover):not([focused]):not([breakout-extend]) > .urlbar-background {
     background: transparent !important;
     box-shadow: none !important;
     border-color: transparent !important;
   }
 
-  #urlbar:not([breakout-extend]) > .urlbar-background {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) > .urlbar-background {
     border-radius: var(--zia-urlbar-radius) !important;
     transition: background-color 0.06s linear !important;
   }
 
-  :root:not([zia-split="true"]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) {
+  :root:not([zia-split="true"], [zen-single-toolbar="true"]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) {
     height: var(--zia-urlbar-height) !important;
     min-height: var(--zia-urlbar-height) !important;
     max-height: var(--zia-urlbar-height) !important;
@@ -588,51 +584,23 @@
      searching your bookmarks, history or tabs brings up a taller search
      button that otherwise pushed the text and icons down, leaving less room
      below them than above */
-  :root:not([zia-split="true"]) #urlbar:not([breakout-extend]) > :is(#urlbar-input-container, .urlbar-input-container) {
+  :root:not([zia-split="true"], [zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) > :is(#urlbar-input-container, .urlbar-input-container) {
     height: 100% !important;
     min-height: 0 !important;
     padding-block: 0 !important;
     align-items: center !important;
   }
 
-  #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
+  :root:not([zen-single-toolbar="true"]) #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
     background: var(--zia-urlbar-hover-bg) !important;
     box-shadow: none !important;
     outline: none !important;
   }
 
-  /* In the sidebar (Zen's single toolbar) the bar is a field of its own, as in Dia: no
-     toolbar around it to say where it is, so it keeps a faint fill, brighter on hover */
-  :root[zen-single-toolbar="true"] #urlbar:not([breakout-extend]) > .urlbar-background {
-    background: color-mix(in srgb, currentColor 7%, transparent) !important;
-  }
-
-  :root[zen-single-toolbar="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
-    background: color-mix(in srgb, currentColor 11%, transparent) !important;
-  }
-
-  /* ...as tall as a tab, and as round (its own corner was tighter than the tabs
-     under it) */
-  :root[zen-single-toolbar="true"]:not([zia-split="true"]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) {
-    --zia-urlbar-radius: var(--zia-tab-radius) !important;
-    height: var(--zia-tab-height) !important;
-    min-height: var(--zia-tab-height) !important;
-    max-height: var(--zia-tab-height) !important;
-    --urlbar-height: var(--zia-tab-height) !important;
-    /* (Zen's 1px all round, and the fill's own inset, left it 2px shorter than a tab) */
-    padding: 0 !important;
-
-    & > .urlbar-background {
-      inset: 0 !important;
-      margin: 0 !important;
-      border-width: 0 !important;
-    }
-  }
-
   /* Windows, with no tab open: the address bar's hover showed as a flat,
      solid grey block; it's the same light see-through wash as elsewhere. */
   @media (-moz-platform: windows) {
-    :root[zen-has-empty-tab="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
+    :root[zen-has-empty-tab="true"]:not([zen-single-toolbar="true"]) #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
       background: rgba(255, 255, 255, 0.09) !important;
       background-color: rgba(255, 255, 255, 0.09) !important;
     }
@@ -866,7 +834,7 @@
     }
   }
 
-  :is(#urlbar:not([breakout-extend]), .zia-pane-address)::after {
+  :is(:root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]), .zia-pane-address)::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -901,7 +869,7 @@
       var(--zia-load-line) left bottom / var(--zia-load-width) 1.5px no-repeat;
   }
 
-  :root[zia-loading="true"] #urlbar:not([breakout-extend])::after,
+  :root[zia-loading="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend])::after,
   :root .zia-pane-address[zia-loading]:not(#zia-none)::after {
     opacity: 1;
     animation: zia-loading-shimmer 1.4s ease-in-out infinite;
@@ -912,183 +880,177 @@
     50% { filter: brightness(1.25); }
   }
 
-  #urlbar .urlbar-input-box {
-    position: relative;
-  }
+  :root:not([zen-single-toolbar="true"]) {
+    & #urlbar .urlbar-input-box {
+      position: relative;
+    }
 
-  /* (shown and hidden, never taken out: brought back with display, the title made Firefox lay
-     the whole window out again, sidebar and all, at every tab switch and every pointing at
-     the bar, as the bar marks itself invalid for a moment as a tab is switched to; #593) */
-  #zia-url-title,
-  #zia-url-plain {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    visibility: hidden;
-    /* (its size is the bar's, never its text's: a new title at each switch laid the
-       whole window out again, sidebar and all, without this) */
-    contain: strict;
-    align-items: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    pointer-events: none;
-    color: var(--toolbar-field-color, currentColor);
-  }
+    /* (shown and hidden, never taken out: brought back with display, the title made Firefox lay
+       the whole window out again, sidebar and all, at every tab switch and every pointing at
+       the bar, as the bar marks itself invalid for a moment as a tab is switched to; #593) */
+    & #zia-url-title,
+    & #zia-url-plain {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      visibility: hidden;
+      /* (its size is the bar's, never its text's: a new title at each switch laid the
+         whole window out again, sidebar and all, without this) */
+      contain: strict;
+      align-items: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      color: var(--toolbar-field-color, currentColor);
+    }
 
-  #zia-url-title > span,
-  #zia-url-plain > span {
-    white-space: pre;
-  }
+    & #zia-url-title > span,
+    & #zia-url-plain > span {
+      white-space: pre;
+    }
 
-  #zia-url-title .zia-url-title-rest,
-  #zia-url-plain .zia-url-title-rest {
-    opacity: 0.55;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  #urlbar[zia-has-title="true"]:not(:hover):not([focused]):not([breakout-extend]) #zia-url-title {
-    visibility: visible;
-  }
-
-  #urlbar[zia-has-title="true"]:hover:not([focused]):not([breakout-extend]) #zia-url-plain {
-    visibility: visible;
-  }
-
-  #urlbar[zia-has-title="true"]:not([focused]):not([breakout-extend]) .urlbar-input {
-    opacity: 0 !important;
-  }
-
-  /* Optionally, the closed bar shows only the page's title, in the domain's
-     colour (zia.uc.js), and keeps it on hover: the address shows once clicked */
-  @media -moz-pref("zia.urlbar.title-only") {
-    #zia-url-title .zia-url-title-host {
+    & #zia-url-title .zia-url-title-rest,
+    & #zia-url-plain .zia-url-title-rest {
+      opacity: 0.55;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    #urlbar[zia-has-title="true"]:hover:not([focused]):not([breakout-extend]) {
-      & #zia-url-title {
-        visibility: visible;
+    & #urlbar[zia-has-title="true"]:not(:hover):not([focused]):not([breakout-extend]) #zia-url-title {
+      visibility: visible;
+    }
+
+    & #urlbar[zia-has-title="true"]:hover:not([focused]):not([breakout-extend]) #zia-url-plain {
+      visibility: visible;
+    }
+
+    & #urlbar[zia-has-title="true"]:not([focused]):not([breakout-extend]) .urlbar-input {
+      opacity: 0 !important;
+    }
+
+    /* Optionally, the closed bar shows only the page's title, in the domain's
+       colour (zia.uc.js), and keeps it on hover: the address shows once clicked */
+    @media -moz-pref("zia.urlbar.title-only") {
+      & #zia-url-title .zia-url-title-host {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
-      & #zia-url-plain {
-        visibility: hidden;
+      & #urlbar[zia-has-title="true"]:hover:not([focused]):not([breakout-extend]) {
+        & #zia-url-title {
+          visibility: visible;
+        }
+
+        & #zia-url-plain {
+          visibility: hidden;
+        }
       }
     }
-  }
 
-  #urlbar :is(.urlbar-input, #zia-url-title, #zia-url-title span, #zia-url-plain, #zia-url-plain span) {
-    font-weight: var(--zia-tab-weight) !important;
-  }
+    & #urlbar :is(.urlbar-input, #zia-url-title, #zia-url-title span, #zia-url-plain, #zia-url-plain span) {
+      font-weight: var(--zia-tab-weight) !important;
+    }
 
-  /* Zen's own copy button gives way to Zia's paperclip, once it's there */
-  #urlbar:has(#zia-copy-link-button) #zen-copy-url-button {
-    display: none !important;
-  }
+    /* Zen's own copy button gives way to Zia's paperclip, once it's there */
+    & #urlbar:has(#zia-copy-link-button) #zen-copy-url-button {
+      display: none !important;
+    }
 
-  #urlbar #identity-box,
-  #urlbar #page-action-buttons {
-    transition: opacity 0.15s ease !important;
-  }
+    & #urlbar #identity-box,
+    & #urlbar #page-action-buttons {
+      transition: opacity 0.15s ease !important;
+    }
 
-  #urlbar:not(:hover):not([focused]):not([breakout-extend]) :is(#identity-box, #page-action-buttons) {
-    opacity: 0 !important;
-    pointer-events: none !important;
-  }
+    & #urlbar:not(:hover):not([focused]):not([breakout-extend]) :is(#identity-box, #page-action-buttons) {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
 
-  /* (in the sidebar, Zen's single toolbar, Zen shows and fades each of them itself with
-     the sidebar hovered, as it does the extensions beside them: hidden here as well,
-     only the extensions showed till the bar itself was hovered, then faded in slower) */
-  :root[zen-single-toolbar="true"] #urlbar:not([breakout-extend]) :is(#identity-box, #page-action-buttons) {
-    opacity: 1 !important;
-    pointer-events: auto !important;
-  }
+    /* Takes the address bar's colour as it changes with the site, like the
+       icons beside it. */
+    & #zia-copy-link-button {
+      color: inherit !important;
+    }
 
-  /* Takes the address bar's colour as it changes with the site, like the
-     icons beside it. */
-  #zia-copy-link-button {
-    color: inherit !important;
-  }
+    & #zia-copy-link-button image {
+      list-style-image: url("chrome://sine/content/zia/icons/ui/paperclip.svg") !important;
+      -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;
+      fill: currentColor;
+    }
 
-  #zia-copy-link-button image {
-    list-style-image: url("chrome://sine/content/zia/icons/ui/paperclip.svg") !important;
-    -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;
-    fill: currentColor;
-  }
+    & #zia-copy-link-button[zia-copied] image {
+      list-style-image: url("chrome://sine/content/zia/icons/ui/check.svg") !important;
+    }
 
-  #zia-copy-link-button[zia-copied] image {
-    list-style-image: url("chrome://sine/content/zia/icons/ui/check.svg") !important;
-  }
+    /* (Dia's tile, measured: 22 square with a 3.5px corner, 26px from one icon
+       to the next. At 26 square it nearly filled the bar's height, with three
+       times as much room to its right; Zen's 8px corner made it near round) */
+    & #urlbar :is(#zia-copy-link-button, #zen-site-data-icon-button) {
+      width: 22px !important;
+      min-width: 22px !important;
+      height: 22px !important;
+      min-height: 22px !important;
+      border-radius: 3.5px !important;
+      padding: 0 !important;
+      box-sizing: border-box !important;
+      justify-content: center !important;
+      align-items: center !important;
+      align-self: center !important;
+    }
 
-  /* (Dia's tile, measured: 22 square with a 3.5px corner, 26px from one icon
-     to the next. At 26 square it nearly filled the bar's height, with three
-     times as much room to its right; Zen's 8px corner made it near round) */
-  #urlbar :is(#zia-copy-link-button, #zen-site-data-icon-button) {
-    width: 22px !important;
-    min-width: 22px !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    border-radius: 3.5px !important;
-    padding: 0 !important;
-    box-sizing: border-box !important;
-    justify-content: center !important;
-    align-items: center !important;
-    align-self: center !important;
-  }
+    & #urlbar #zen-site-data-icon-button {
+      margin-inline-start: 3px !important;
+    }
 
-  #urlbar #zen-site-data-icon-button {
-    margin-inline-start: 3px !important;
-  }
+    /* Firefox's own buttons there (translate, reader view, the star...), when
+       they show, as the same tile: they had Firefox's rounder, brighter one
+       (only at least 22 wide, so the translate one's language still fits) */
+    & #urlbar #page-action-buttons > .urlbar-page-action:not(#zia-copy-link-button, #zen-site-data-icon-button) {
+      min-width: 22px !important;
+      height: 22px !important;
+      min-height: 22px !important;
+      border-radius: 3.5px !important;
+      padding-block: 0 !important;
+      margin-inline-start: 3px !important;
+      box-sizing: border-box !important;
+      justify-content: center !important;
+      align-items: center !important;
+      align-self: center !important;
 
-  /* Firefox's own buttons there (translate, reader view, the star...), when
-     they show, as the same tile: they had Firefox's rounder, brighter one
-     (only at least 22 wide, so the translate one's language still fits) */
-  #urlbar #page-action-buttons > .urlbar-page-action:not(#zia-copy-link-button, #zen-site-data-icon-button) {
-    min-width: 22px !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    border-radius: 3.5px !important;
-    padding-block: 0 !important;
-    margin-inline-start: 3px !important;
-    box-sizing: border-box !important;
-    justify-content: center !important;
-    align-items: center !important;
-    align-self: center !important;
+      &:is(:hover, [open]) {
+        background-color: color-mix(in srgb, currentColor 7%, transparent) !important;
+      }
+    }
 
-    &:is(:hover, [open]) {
+    /* (Dia's tile is about 7% over the bar, measured; Zen's was several times
+       that. The icon's own ink, so it's dark on a light bar) */
+    & #urlbar :is(#zia-copy-link-button, #zen-site-data-icon-button):is(:hover, [open]) {
       background-color: color-mix(in srgb, currentColor 7%, transparent) !important;
     }
-  }
 
-  /* (Dia's tile is about 7% over the bar, measured; Zen's was several times
-     that. The icon's own ink, so it's dark on a light bar) */
-  #urlbar :is(#zia-copy-link-button, #zen-site-data-icon-button):is(:hover, [open]) {
-    background-color: color-mix(in srgb, currentColor 7%, transparent) !important;
-  }
+    /* (Dia's icons in them a touch smaller than the toolbar's 16px) */
+    & #urlbar #zia-copy-link-button image {
+      width: 14px !important;
+      height: 14px !important;
+    }
 
-  /* (Dia's icons in them a touch smaller than the toolbar's 16px) */
-  #urlbar #zia-copy-link-button image {
-    width: 14px !important;
-    height: 14px !important;
-  }
+    & #zia-copy-link-button[hidden],
+    & #urlbar[breakout-extend]:not([zia-classic]) #zia-copy-link-button {
+      display: none !important;
+    }
 
-  #zia-copy-link-button[hidden],
-  #urlbar[breakout-extend]:not([zia-classic]) #zia-copy-link-button {
-    display: none !important;
-  }
+    & #urlbar *:active,
+    & #urlbar *:active > image {
+      scale: 1 !important;
+      transform: none !important;
+    }
 
-  #urlbar *:active,
-  #urlbar *:active > image {
-    scale: 1 !important;
-    transform: none !important;
-  }
-
-  #zen-site-data-icon-button image {
-    list-style-image: url("chrome://sine/content/zia/icons/site-settings.svg") !important;
+    & #zen-site-data-icon-button image {
+      list-style-image: url("chrome://sine/content/zia/icons/site-settings.svg") !important;
+    }
   }
 }
 
@@ -1159,13 +1121,13 @@
   toolbarbutton[id$="-browser-action"],
   toolbarbutton[id$="-BAP"]
 ),
-#nav-bar :is(
+:root:not([zen-single-toolbar="true"]) #nav-bar :is(
   .unified-extensions-item,
   .webextension-browser-action,
   toolbarbutton[id$="-browser-action"],
   toolbarbutton[id$="-BAP"]
 )::before,
-#nav-bar :is(
+:root:not([zen-single-toolbar="true"]) #nav-bar :is(
   .unified-extensions-item,
   .webextension-browser-action,
   toolbarbutton[id$="-browser-action"],
@@ -1180,7 +1142,7 @@
   animation: none !important;
 }
 
-:root #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
   color-scheme: dark !important;
   color: rgb(251, 251, 254) !important;
   --zia-toolbar-ink: rgb(251, 251, 254);
@@ -1191,7 +1153,7 @@
   --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.1) !important;
 }
 
-:root[zia-site-dark="true"] #zen-appcontent-navbar-wrapper {
+:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
   color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbox-textcolor: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbar-color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
@@ -1208,13 +1170,13 @@
   }
 }
 
-:root[zia-site-dark="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.36;
 }
 
 /* Strong mid colours (a bright red): the toolbar's text and buttons are
    full white, and the dimmed end of the address a lot less dim. */
-:root[zia-site-mid="true"] #zen-appcontent-navbar-wrapper {
+:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
   color: rgb(255, 255, 255) !important;
   --toolbox-textcolor: rgb(255, 255, 255) !important;
   --toolbar-color: rgb(255, 255, 255) !important;
@@ -1234,11 +1196,11 @@
   }
 }
 
-:root[zia-site-mid="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.78;
 }
 
-:root[zia-site-light="true"] #zen-appcontent-navbar-wrapper {
+:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
   color-scheme: light !important;
   color: var(--zia-light-ink) !important;
   --toolbox-textcolor: var(--zia-light-ink) !important;
@@ -1251,12 +1213,12 @@
   --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.1) !important;
 }
 
-:root[zia-site-light="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   /* (the ink is already the softer brown-grey, so less dim than on dark) */
   opacity: 0.7;
 }
 
-:root[zia-site-light="true"] #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
+:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
   color: var(--zia-light-ink) !important;
   fill: var(--zia-light-ink) !important;
   /* full strength, or the thin strokes read lighter than the address */
@@ -1329,7 +1291,7 @@
      Only the toolbar's: the floating bar mid-window (Zen's new tab bar, or
      its own setting) is a search box, and starts from the left. */
   @media -moz-pref("zia.urlbar.center-text") {
-    #urlbar:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
+    :root:not([zen-single-toolbar="true"]) #urlbar:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
       text-align: center !important;
       justify-content: center !important;
     }
@@ -1338,7 +1300,7 @@
        twice the gap between them (zia.uc.js) */
     /* (opened as well, so the text stays where it was as the bar is clicked: centred in
        the opened bar instead, it jumped aside, #443) */
-    #urlbar:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
+    :root:not([zen-single-toolbar="true"]) #urlbar:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
       padding-left: max(0px, 2 * var(--zia-center-shift, 0px)) !important;
       padding-right: max(0px, -2 * var(--zia-center-shift, 0px)) !important;
     }
@@ -1346,7 +1308,7 @@
     /* Optionally only while it's closed: opened, the typing starts from the left,
        in line with the rows under it (#446) */
     @media -moz-pref("zia.urlbar.center-text.pop-up-left") {
-      #urlbar[breakout-extend]:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
+      :root:not([zen-single-toolbar="true"]) #urlbar[breakout-extend]:not([zen-floating-urlbar="true"]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
         text-align: start !important;
         justify-content: flex-start !important;
         padding-left: 0 !important;
@@ -1361,6 +1323,12 @@
   #urlbar :is(#zia-url-title, #zia-url-plain, #zia-copy-link-button) {
     display: none !important;
   }
+}
+
+/* Single toolbar mode: keep Zen's default sidebar URL bar (domain only,
+   native copy-link & site-settings buttons, native theme ink). */
+:root[zen-single-toolbar="true"] #urlbar :is(#zia-url-title, #zia-url-plain, #zia-copy-link-button) {
+  display: none !important;
 }
 
 /* Answers in the pop-up, the result in larger type: maths, units and time
@@ -1649,7 +1617,7 @@
 /* With the space's name in the top row, it takes the room there: Zen's spacer among the
    row's buttons took half of it, and its ⋯ menu sat in the middle, apart from its back and
    reload (Windows and Linux layouts, and the sidebar on the right, #507) */
-:root:not([zia-space-name-in-list], [customizing]) #zen-sidebar-top-buttons:has(> #zia-workspace-slot:is(:not([zia-blank]), .titlebar-buttonbox-container + *)) {
+:root:not([zia-space-name-in-list], [customizing], [zen-single-toolbar="true"]) #zen-sidebar-top-buttons:has(> #zia-workspace-slot:is(:not([zia-blank]), .titlebar-buttonbox-container + *)) {
   & #zen-sidebar-top-buttons-customization-target {
     flex: 0 1 auto !important;
   }
@@ -1658,6 +1626,63 @@
     width: 0 !important;
     min-width: 0 !important;
     flex: 0 !important;
+  }
+}
+
+/* Single toolbar mode: keep the space indicator in the top row, reduced to
+   just its icon, and keep the toolbar strictly within the sidebar width so
+   OverflowableToolbar overflows cleanly into >> instead of bleeding onto
+   the page. */
+:root[zen-single-toolbar="true"] {
+  & #zen-sidebar-top-buttons {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    overflow: clip !important;
+  }
+
+  & #zia-workspace-slot {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    max-width: max-content !important;
+
+    & > .zen-current-workspace-indicator:has(#zia-space-label) .zen-current-workspace-indicator-stack {
+      inset-inline-start: 6px !important;
+    }
+  }
+
+  & #zen-sidebar-top-buttons:not(:has(> .titlebar-buttonbox-container)) #zia-workspace-slot > .zen-current-workspace-indicator {
+    margin-inline-start: 0 !important;
+  }
+
+  & #zia-space-label {
+    padding-inline: 6px !important;
+
+    & > .zia-space-name {
+      display: none !important;
+    }
+
+    &[zia-has-icon]::before,
+    & > .zia-space-svg {
+      margin-inline-end: 0 !important;
+    }
+
+    &:not([zia-has-icon], [zia-has-svg]) {
+      display: none !important;
+    }
+  }
+
+  &:not([customizing]) #zen-sidebar-top-buttons-customization-target {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  &:not([customizing]) #zen-sidebar-top-buttons-separator {
+    flex: 1 1 0% !important;
+    width: auto !important;
+    min-width: 0 !important;
   }
 }
 @media -moz-pref("zen.theme.essentials-favicon-bg") {
@@ -2821,7 +2846,7 @@ zen-split-fake-tab {
 
 
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar:not([breakout-extend]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) :is(.urlbar-input, #zia-url-title, #zia-url-plain) {
     font-size: var(--zia-text-size) !important;
   }
 }
@@ -2997,7 +3022,1030 @@ zen-split-fake-tab {
 .zen-sidebar-notification-link-container[data-l10n-id="zen-sidebar-notification-donate-tooltip"] {
   display: none !important;
 }
-/* Native Zen folder icons retained. */
+/* Optional liquid glass folders (zia.folders.glass). */
+@property --zia-folder-bottom-extra {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@media -moz-pref("zia.folders.glass") {
+  :root[zen-sidebar-expanded="true"] tab-group:not([split-view-group]) {
+    display: flex !important;
+    flex-direction: column !important;
+    margin-block: 0 !important;
+    margin-inline-end: 0 !important;
+
+    & > .tab-group-container {
+      margin-inline-start: 0 !important;
+
+      &::after {
+        content: none !important;
+      }
+
+      & > :is(.tabbrowser-tab, tab-group, zen-folder) {
+        margin-inline-start: 14px !important;
+      }
+
+      & > tab-group:not([split-view-group]) {
+        margin-block: 0 !important;
+      }
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) {
+    --zia-folder-box-top: var(--tab-margin-block);
+    --zia-folder-inner-gap: 5px;
+    --zia-folder-box-bottom: 0px;
+    --zia-folder-box-right: var(--zia-folder-right-fix, 0px);
+    --zia-folder-box-left: var(--zia-folder-left-fix, 0px);
+    --zia-folder-box-radius: var(--zia-folder-radius);
+
+    position: relative;
+    isolation: isolate;
+    transition: none !important;
+
+    &[collapsed]:not([has-active], :has(tab[selected], tab[atg-folder-active])) {
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: var(--zia-folder-box-top) var(--zia-folder-box-right) calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra)) var(--zia-folder-box-left);
+      z-index: -1;
+      border-radius: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow));
+      corner-shape: var(--zia-squircle-row) !important;
+      pointer-events: none;
+      background-color: transparent;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: var(--zia-folder-box-top) var(--zia-folder-box-right) calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra)) var(--zia-folder-box-left);
+      /* Dia's row squircle; the fine shine round it a hairline ring, its
+         inside cut by the same squircle a hairline in (each corner exact,
+         two bars between), as a plain content-box cut stays square inside */
+      --zia-folder-hole: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow) - var(--zia-shine-width));
+      border-radius: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow));
+      corner-shape: var(--zia-squircle-row) !important;
+      pointer-events: none;
+      /* (Dia's row shine, measured off its folder rows: along the top and
+         bottom only, fading to nothing over half of each corner's length, so
+         the corners are about half as bright and the ends unlit) */
+      --zia-row-fade: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow) * 0.55);
+      background: linear-gradient(to right, transparent, var(--zia-shine-row-ink) var(--zia-row-fade), var(--zia-shine-row-ink) calc(100% - var(--zia-row-fade)), transparent);
+      mask:
+        linear-gradient(#000 0 0),
+        var(--zia-row-tl) var(--zia-shine-width) var(--zia-shine-width) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-tr) calc(100% - var(--zia-shine-width)) var(--zia-shine-width) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-bl) var(--zia-shine-width) calc(100% - var(--zia-shine-width)) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-br) calc(100% - var(--zia-shine-width)) calc(100% - var(--zia-shine-width)) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        linear-gradient(#000 0 0) calc(var(--zia-shine-width) + var(--zia-folder-hole) - 1px) var(--zia-shine-width) / calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-folder-hole) + 2px) calc(100% - 2 * var(--zia-shine-width)) no-repeat,
+        linear-gradient(#000 0 0) var(--zia-shine-width) calc(var(--zia-shine-width) + var(--zia-folder-hole) - 1px) / calc(100% - 2 * var(--zia-shine-width)) calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-folder-hole) + 2px) no-repeat;
+      mask-composite: subtract, add, add, add, add, add, add;
+      opacity: 0;
+    }
+
+    &:hover {
+      background-color: transparent !important;
+
+      &::before {
+        background-color: var(--zia-folder-hover-bg);
+      }
+
+      &::after {
+        opacity: 1;
+      }
+    }
+
+    & > .tab-group-label-container {
+      &::before,
+      &:hover::before {
+        background-color: transparent !important;
+      }
+
+      & > label {
+        color: rgb(255, 255, 255) !important;
+        font-weight: var(--zia-folder-weight) !important;
+        text-align: start !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+
+        &::after {
+          content: "";
+          display: inline-block;
+          width: 14px;
+          height: 14px;
+          margin-inline-start: 4px;
+          vertical-align: -2px;
+          opacity: var(--zia-folder-mark-opacity);
+          /* (drawn in the text's colour as a stroke, not a filled square cut to shape by a
+             mask: turned to point right, at a scale that makes it a part pixel wide, as on
+             Windows at 125%, the square's edge showed as a line over a closed folder's arrow.
+             A file, not an inline SVG: Zen 1.24's Firefox left an inline one's stroke blank) */
+          background: url("chrome://sine/content/zia/icons/folder-chevron.svg") center / contain no-repeat;
+          -moz-context-properties: stroke;
+          stroke: currentColor;
+          transform-origin: center;
+          transition: rotate 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+      }
+    }
+
+    &[collapsed] > .tab-group-label-container > label::after {
+      rotate: -90deg;
+    }
+
+    /* The box stops a tab gap above whatever's below, the same gap as
+     * between two tabs, and the padding inside makes up for it. The tabs sit
+     * the inner gap closer to the folder's name (the room under the name was
+     * more than above it), so the padding fits in the height a tab dragged in
+     * is given. Open or closed alike: switched off as a folder closed, its
+     * tabs dropped that gap before closing. The padding is the list's, not
+     * the folder's: Zen hides a folder by taking its height away (the
+     * workspace's folders tucked away), and a folder's own padding stayed,
+     * leaving a sliver for each. */
+    &:not(:has(> .tab-group-container[hidden])) {
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    & > .tab-group-container:not([hidden]) {
+      box-sizing: border-box;
+      margin-top: calc(-1 * var(--zia-folder-inner-gap)) !important;
+      padding-bottom: var(--zia-folder-inner-gap) !important;
+    }
+
+    /* (a folder in a folder: in by the same on the left as at the top level, as its right
+       side is, so its name sits as far into its box inside a folder as outside one, and it
+       lands where the dragged one was shown) */
+    & :is(zen-folder, tab-group:not([split-view-group])) {
+      --zia-folder-box-right: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap));
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    & :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) {
+      --zia-folder-box-right: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap));
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-bg-shift] {
+    overflow: visible !important;
+
+    &::before,
+    &::after {
+      top: calc(var(--zia-folder-box-top) + var(--zia-drag-bg-top, 0px)) !important;
+      bottom: calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra, 0px) - var(--zia-drag-bg-grow, 0px)) !important;
+      transition: top 100ms ease-out, bottom 100ms ease-out !important;
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-drop-slot]::before {
+    background-color: var(--zia-folder-hover-bg) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-drop-slot]::after {
+    opacity: 1 !important;
+  }
+
+  /* The folder a tab was dragged out of isn't highlighted, though Firefox
+     keeps it hovered until the mouse next moves (tab dragging) */
+  :root[zen-sidebar-expanded="true"]:not(#zia-none) :is(zen-folder, tab-group:not([split-view-group]))[zia-left]:not([zia-drop-slot]) {
+    &::before {
+      background-color: transparent !important;
+    }
+
+    &::after {
+      opacity: 0 !important;
+    }
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container > label {
+    font-size: var(--zia-text-size) !important;
+    /* in line with the tabs' names below (it started a point and a half left) */
+    translate: 1.5px 0;
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon {
+    translate: 0 var(--zia-folder-icon-offset);
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon svg:not(:has(.icon image:not([href=""]))) {
+    scale: 0.9;
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon svg:has(.icon image:not([href=""])) {
+    & :is(.back, .front, .dots) {
+      display: none !important;
+    }
+
+    & .icon {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+
+    & .icon image {
+      transform: translate(6px, 7px) scale(1.38) !important;
+    }
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon:not(:has(.icon image:not([href=""]))) {
+    background-color: var(--zia-folder-mark-color);
+    mask: url("chrome://sine/content/zia/icons/tab-default.svg") center / 16px no-repeat;
+    translate: 0 0;
+
+    & svg :is(.back, .front, .dots) {
+      display: none !important;
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] zen-folder {
+    &[zia-folder-color="green"] { --zia-folder-swatch: var(--zia-fc-green); }
+    &[zia-folder-color="blue"] { --zia-folder-swatch: var(--zia-fc-blue); }
+    &[zia-folder-color="purple"] { --zia-folder-swatch: var(--zia-fc-purple); }
+    &[zia-folder-color="amber"] { --zia-folder-swatch: var(--zia-fc-amber); }
+    &[zia-folder-color="pink"] { --zia-folder-swatch: var(--zia-fc-pink); }
+    &[zia-folder-color="red"] { --zia-folder-swatch: var(--zia-fc-red); }
+    &[zia-folder-color="orange"] { --zia-folder-swatch: var(--zia-fc-orange); }
+
+    &[zia-folder-color]::after {
+      opacity: 1;
+    }
+
+    &[zia-folder-color]::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent);
+    }
+
+    &[zia-folder-color]:hover::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+  }
+
+  /* Optionally, a closed coloured folder is just its coloured name: the
+     tint and outline come in on hover and stay while it's open (or showing
+     its open tab, or taking a dragged tab) */
+  @media -moz-pref("zia.folders.tint-when-open") {
+    :root[zen-sidebar-expanded="true"] :is(zen-folder[zia-folder-color], tab-group:not([split-view-group]))[collapsed]:not(:hover, [zia-drop-slot], :has(.tabbrowser-tab[selected])) {
+      &::before {
+        background-color: transparent !important;
+      }
+
+      &::after {
+        opacity: 0 !important;
+      }
+    }
+  }
+
+  /* Advanced Tab Groups: a group wears its own colour; gradients arrive via --zia-group-swatch (zia.uc.js) */
+  :root[zen-sidebar-expanded="true"] tab-group:not([split-view-group]) {
+    --zia-folder-swatch: var(--zia-group-swatch, var(--tab-group-background-color, var(--tab-group-color, var(--zia-fc-white))));
+
+    &::after {
+      opacity: 1;
+    }
+
+    &::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent);
+    }
+
+    &:hover::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+
+    &[zia-drop-slot]::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent) !important;
+    }
+  }
+
+  zen-folder > .tab-group-label-container > .zia-folder-close {
+    display: none;
+    list-style-image: url("chrome://browser/skin/zen-icons/close.svg");
+    -moz-context-properties: fill, fill-opacity !important;
+    fill: rgb(255, 255, 255) !important;
+    fill-opacity: var(--zia-folder-mark-opacity) !important;
+    color: rgb(255, 255, 255) !important;
+    opacity: 1 !important;
+    width: var(--zia-close-size);
+    height: var(--zia-close-size);
+    min-width: var(--zia-close-size);
+    padding: 4px;
+    border-radius: calc(var(--zia-close-radius) * var(--zia-squircle-grow));
+    corner-shape: var(--zia-squircle) !important;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+  }
+
+  zen-folder > .tab-group-label-container:hover > .zia-folder-close,
+  zen-folder[zia-hover-held] > .tab-group-label-container > .zia-folder-close {
+    display: flex;
+  }
+
+  zen-folder > .tab-group-label-container > .zia-folder-close:hover {
+    background-color: var(--zia-close-hover-bg);
+  }
+
+  /* The slot's arrow as a letter in a one-letter font (the same arrow its
+     picture was, drawn solid; icons/zia-slot-arrow.ttf), so the light that
+     passes through the words as the folder opens starts on it */
+  @font-face {
+    font-family: "Zia Slot Arrow";
+    src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMiXaNTQAAAEoAAAAYGNtYXAADOBTAAABkAAAADRnbHlmo0LvdAAAAcwAAADSaGVhZDD+a24AAACsAAAANmhoZWEG3AQ3AAAA5AAAACRobXR4BgQAAAAAAYgAAAAIbG9jYQBpAAAAAAHEAAAABm1heHAABwBKAAABCAAAACBuYW1lF2PtXwAAAqAAAAB1cG9zdHN4dNgAAAMYAAAALAABAAAAAQAAgO7sOl8PPPUAAQPoAAAAAObsk+kAAAAA5uyT6QCP/8QDgQL4AAAAAwACAAAAAAAAAAEAAAPo/wYAAAQQAAABHgLyAAEAAAAAAAAAAAAAAAAAAAACAAEAAAACAEgABAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwMCAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAPz8/PwAA4ADgAAPo/wYAAAPoAPoAAAAAAAAAAAAAAAAAAAAgAAAB9AAABBAAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAADgAP//AADgAP//IAEAAQAAAAAAAAAAAGkAAAAEAI//xAOBAvgAEQAjADUARwAAJQ8DLwMRPwMfAwMXFw8DLwQ/AxcXITc3HwMPBC8DNzcFHwMPAyEvAz8DAjwECxEUFBELBAQLERQUEQsEDwsEBAsRFBQR0AsEBAsRFBQRAVYRFBQRCwQEC9ARFBQRCwQECwFqFBELBAQLERT9dhQRCwQECxEUvBQRDAQEDBEUAggTEQwEBAwRE/4PERMUEQwEBAzQERMUEQwDAwwMAwMMERQTEdAMBAQMERQTEaYEDBEUExEMBAQMERMUEQwEAAAAAAAABAA2AAEAAAAAAAEADgAAAAEAAAAAAAIABwAOAAMAAQQJAAEAHAAVAAMAAQQJAAIADgAxWmlhIFNsb3QgQXJyb3dSZWd1bGFyAFoAaQBhACAAUwBsAG8AdAAgAEEAcgByAG8AdwBSAGUAZwB1AGwAYQByAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAQIFYXJyb3c=) format("truetype");
+    unicode-range: U+E000;
+  }
+
+  /* An open empty folder shows a dashed "Drag tabs here" slot exactly where
+   * the first tab will sit (sized from a real tab by zia.uc.js), outlined in
+   * the folder's colour, or a soft white for white and uncoloured folders.
+   * (A folder emptied by moving its last tab out collapses, zia.uc.js.)
+   * While a tab is dragged in, open or collapsed, the tab wears the dashes.
+   * The slot is drawn on the container so Zen's own folder code never sees an
+   * extra element; it shrinks away alongside the folder's collapse (the same
+   * spring, zia.uc.js), and --zia-slot-y moves it with its folder's header
+   * while rows slide aside for a drag. */
+  /* The slot's dashes, drawn: a 1px line round the tab's corner, in the
+     colour given as stroke (--zia-slot-dash). Firefox's own dashed border or
+     outline spread its dashes to fit each side, so their gaps fell between
+     pixels and ran grey along the top and bottom. zia.uc.js draws each
+     slot's to its size (two dashes centred on each corner, the sides' spaced
+     evenly between, every one on a whole pixel); this is the stand-in until
+     it has. The slot itself shows its folder's dashes live, from a canvas
+     redrawn to size at every step of a sidebar resize
+     (--zia-slot-dashes-live), so they never stretch. */
+  :root {
+    --zia-slot-dashes-image: url("chrome://sine/content/zia/icons/slot-dashes.svg");
+  }
+
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-empty] {
+    --zia-slot-dash: rgba(255, 255, 255, 0.13);
+    --zia-slot-ink: rgba(255, 255, 255, 0.5);
+    --zia-slot-glint: rgba(255, 255, 255, 0.88);
+
+    /* lightened, so it still stands out against the folder's own tint */
+    &[zia-folder-color]:not([zia-folder-color="white"]) {
+      --zia-slot-dash: color-mix(in srgb, color-mix(in srgb, var(--zia-folder-swatch), white 45%) 35%, transparent);
+    }
+
+    & > .tab-group-container::after {
+      content: "\E000\2002 Drag tabs here";
+      font-family: "Zia Slot Arrow", system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      height: var(--zia-slot-h, var(--tab-min-height, 35px));
+      margin-block: var(--zia-slot-mt, 2px) var(--zia-slot-mb, 2px);
+      margin-inline: var(--zia-slot-ms, 16px) var(--zia-slot-me, 7px);
+      overflow: hidden;
+      background: var(--zia-slot-dashes-live, var(--zia-slot-dashes-image)) 0 0 / 100% 100% no-repeat;
+      -moz-context-properties: stroke;
+      stroke: var(--zia-slot-dash);
+      border-radius: var(--zia-tab-radius);
+      color: var(--zia-slot-ink);
+      font-size: 12.5px;
+      white-space: nowrap;
+      translate: 0 var(--zia-slot-y, 0px);
+      pointer-events: none;
+      /* (there at once as the folder opens, as its tabs are; it fades as it
+         closes, below) */
+      transition:
+        opacity 0s,
+        translate 100ms ease-out;
+    }
+
+    /* As the folder opens, a light passes once through the words, left to
+       right, the way an AI's answer shines while it's written, then they rest
+       in their usual grey (the light is the words' background, cut to their
+       letters, the arrow's among them; the dashes stay as they are) */
+    &:not([collapsed]) > .tab-group-container::after {
+      background:
+        linear-gradient(100deg, var(--zia-slot-ink) 40%, var(--zia-slot-glint) 50%, var(--zia-slot-ink) 60%) 0 0 / 300% 100% no-repeat,
+        var(--zia-slot-dashes-live, var(--zia-slot-dashes-image)) 0 0 / 100% 100% no-repeat;
+      background-clip: text, border-box;
+      color: transparent;
+      animation: zia-slot-shine 1.6s cubic-bezier(0.45, 0, 0.25, 1) 0.15s both;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+
+    /* Like a tab, it stays where it sits while the folder opens over it or
+       closes on it (fading out as it closes), and only gives up its room once
+       the folder has shut: the folder's own time, the spring's with folders'
+       spring on, otherwise Zen's (0.18s) */
+    @media -moz-pref("zia.folders.bounce") {
+      & > .tab-group-container::after {
+        --zia-slot-time: var(--zia-spring-time);
+      }
+    }
+
+    /* (a folder inside a closed folder keeps it hidden too: with a tab
+       selected in the outer folder, Zen shows that tab alone) */
+    /* (it fades as the folder's tabs do as it closes over them, 06-tab-
+       animations: quicker, it was gone before the folder had moved, a snap) */
+    &[collapsed] > .tab-group-container::after,
+    :is(zen-folder, tab-group:not([split-view-group]))[collapsed] & > .tab-group-container::after {
+      height: 0;
+      margin-block: 0;
+      opacity: 0;
+      transition:
+        height 0s var(--zia-slot-time, 0.18s),
+        margin 0s var(--zia-slot-time, 0.18s),
+        opacity 220ms ease-in,
+        translate 100ms ease-out;
+    }
+    /* (there it shrinks away with the rest Zen hides, rather than waiting
+       for a folder of its own to shut) */
+    :is(zen-folder, tab-group:not([split-view-group]))[collapsed] &:not([collapsed]) > .tab-group-container::after {
+      transition:
+        height var(--zia-slot-time, 0.18s) cubic-bezier(0.42, 0, 0.58, 1),
+        margin var(--zia-slot-time, 0.18s) cubic-bezier(0.42, 0, 0.58, 1),
+        opacity var(--zia-slot-time, 0.18s) ease-out,
+        translate 100ms ease-out;
+    }
+
+    /* A tab dragged in takes the slot's place: the slot fades but keeps its
+     * room (the layout never changes mid-drag), and the tab, which would
+     * cover it anyway, carries its dashes instead (below). */
+    &[zia-drop-slot]:not([collapsed]) > .tab-group-container::after {
+      opacity: 0;
+      transition: opacity 100ms ease;
+    }
+
+    /* (back as a tab dragged in goes out again, it fades in) */
+    :root[zia-dragging-tab] &:not([collapsed]) > .tab-group-container::after {
+      transition:
+        opacity 100ms ease,
+        translate 100ms ease-out;
+    }
+
+    &:has(> .tab-group-label-container[zia-dragging]) > .tab-group-container::after {
+      transition: none;
+    }
+  }
+
+  /* A tab dragged into an empty folder, open or collapsed, wears the slot's
+   * dashes, so the drop spot stays marked while the tab is over it. */
+  :root[zen-sidebar-expanded="true"] .tabbrowser-tab[zia-dragging][zia-into-empty] > .tab-stack > .tab-background {
+    background-image: var(--zia-slot-dashes-image) !important;
+    background-size: 100% 100% !important;
+    background-repeat: no-repeat !important;
+    -moz-context-properties: stroke !important;
+    stroke: var(--zia-slot-dash) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] tab-group[split-view-group][zia-dragging][zia-into-empty] > .tab-group-container {
+    outline: 1px dashed var(--zia-slot-dash) !important;
+    outline-offset: -1px !important;
+  }
+
+  /* A coloured folder keeps its usual colour while a tab is dragged into it
+   * (its shine marks it as the target): not the plain hover wash, and not the
+   * hover tint either, which flickered off and on again as the tab dropped. */
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-folder-color]:not([zia-folder-color="white"])[zia-drop-slot]::before {
+    background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent) !important;
+  }
+
+  /* The selected tab stays dark on a folder's lighter box, as in Dia: its
+   * see-through black would otherwise take on the box's lightening and turn
+   * grey. Set only while the box shows (hovered, held, taking a drop, or
+   * coloured), so on a bare folder it matches the tabs outside. */
+  :root[zen-sidebar-expanded="true"] :is(zen-folder:is(:hover, [zia-hover-held], [zia-drop-slot], [zia-folder-color]), tab-group:not([split-view-group])) {
+    --zia-active-tab-bg: var(--zia-active-tab-bg-folder);
+  }
+
+  /* A folder just dropped keeps its hover box until the pointer leaves
+     (tab dragging, zia-hover-held) */
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-hover-held] {
+    &::before {
+      background-color: var(--zia-folder-hover-bg);
+    }
+
+    &::after {
+      opacity: 1;
+    }
+
+    &:is([zia-folder-color], tab-group)::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+  }
+
+  /* While a folder opens or closes, its tabs sit in their places and the
+     folder clips them as its height grows or shrinks (zia.uc.js) */
+  .tab-group-container[zia-folder-holding] {
+    overflow-y: clip !important;
+  }
+
+  /* A space collapsed (its name clicked) with a tab open in one of its
+     folders: Zen keeps just that tab, and hides its folder's name too. The
+     folder's name stays (and any folder it's in), so the tab isn't left
+     floating on its own. Marked on the space while it's collapsed and until
+     it has finished opening again (zia.uc.js): Zen leaves the name at no
+     height, which showed for a moment as it opened. */
+  zen-workspace[zia-keep-folder-names] :is(zen-folder, tab-group:not([split-view-group])):has(.tabbrowser-tab[selected]) > .tab-group-label-container {
+    /* (Zen's own height for it, which its collapse animates to nothing) */
+    height: calc(var(--tab-margin-block) * 2 + var(--tab-min-height)) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  /* ...and the tab keeps its place under it: Zen pulls it out to the edge
+     when the space collapses, as it would be with its folder hidden */
+  zen-workspace[zia-keep-folder-names] .tab-group-container > :is(.tabbrowser-tab[selected], tab-group[split-view-group]:has(.tabbrowser-tab[selected])) {
+    --zen-folder-indent: 14px !important;
+  }
+
+  /* The same inside a closed folder showing its selected tab: a folder in it
+     holding that tab (or the one it goes on showing once another is
+     selected) keeps its name, with the tab under it, as it would be
+     open. Zen hides the name and pulls the tab out to the closed folder's
+     edge, which left the inner folder's box round the lone tab. (Not with the
+     space's pinned tabs tucked away, which hide the closed folder's name and
+     that tab: the inner folder's name was left there on its own.) */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]):not(zen-workspace[collapsedpinnedtabs] *) :is(zen-folder, tab-group:not([split-view-group])):is(:has(.tabbrowser-tab:is([selected], [folder-active="true"])), [zia-keeps-name]) > .tab-group-label-container,
+  :root:not(#zia-none) zen-folder[zia-revealing] [zia-keeps-name] > .tab-group-label-container {
+    height: calc(var(--tab-margin-block) * 2 + var(--tab-min-height)) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-container > :is(.tabbrowser-tab:is([selected], [folder-active="true"], [zia-kept-tab]), tab-group[split-view-group]:has(.tabbrowser-tab:is([selected], [folder-active="true"]))) {
+    --zen-folder-indent: 14px !important;
+  }
+
+  /* Zen leaves the other tabs in that inner folder at their full height (it
+     only shrinks the closed folder's own), see-through, so the inner folder's
+     box stretched far below the tab shown. They shrink away with the rest:
+     no height, so their minimum height, which can be animated, sets it. (Not
+     once that inner folder's name is clicked: it opens where it is, zia.uc.js.) */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([selected], [visuallyselected], [folder-active="true"], [zia-kept-tab], [atg-folder-active], tab-group[split-view-group]:has(.tabbrowser-tab:is([selected], [visuallyselected], [folder-active="true"])) .tabbrowser-tab, :is([zia-open-in-closed], [zia-closing-in-closed]) .tabbrowser-tab) {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin-block: 0 !important;
+    overflow: clip !important;
+    transition:
+      min-height 0.18s ease-in-out,
+      margin-block 0.18s ease-in-out,
+      opacity 0.18s ease-in-out !important;
+  }
+
+  /* ...and a folder in it that Zen hides goes entirely: its box and outline
+     stayed as a thin line that could still be hovered, and, open, its room at
+     the bottom left a gap under the tab shown */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab:is([selected], [folder-active="true"])), [zia-keeps-name], :is([zia-open-in-closed], [zia-closing-in-closed]) *) {
+    pointer-events: none;
+    padding-bottom: 0 !important;
+    transition: padding-bottom 0.18s ease-in-out !important;
+
+    &::before,
+    &::after {
+      opacity: 0 !important;
+    }
+  }
+
+  /* Letting go of that tab (zia.uc.js), the folder keeps its layout a
+     moment while it fades, the inner folder's name with it */
+  zen-folder[collapsed][zia-was-active] > .tab-group-container > .zen-tab-group-start {
+    margin-top: 0 !important;
+  }
+
+  :root:not(#zia-none):not(#zia-none-2) zen-folder[collapsed][zia-was-active] :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    opacity: 0 !important;
+    transition: opacity 0.15s ease-in !important;
+  }
+
+  /* ...and the folders it hides go entirely: Zen shrinks their contents to
+     nothing, but their colour and outline stayed, squashed into a thin
+     bright line above the kept folder */
+  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::before,
+  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::after {
+    opacity: 0 !important;
+  }
+
+  /* A folder whose tab was just dragged out, held while it eases shut: its
+     box keeps its bottom where it was (zia.uc.js) */
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-holding]::before,
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-holding]::after {
+    bottom: var(--zia-hold-inset) !important;
+  }
+
+
+  @keyframes zia-slot-shine {
+    from {
+      background-position: 100% 0;
+    }
+
+    to {
+      background-position: 0 0;
+    }
+  }
+}
+/* Optional liquid glass folder icons & archive box (zia.folders.glass). */
+@media -moz-pref("zia.folders.glass") {
+  /* Folders: a glass folder in the folder's
+     colour (or the space's), holding a sheet for each thing in it, up to
+     three (zia.uc.js counts them). An empty folder is just the folder. The
+     front tips forward and the sheets rise as it opens; a tab dropped in
+     drops a sheet in. Drawn in em from one 1em-wide box. A folder given an
+     icon of its own shows the icon alone, unless it's set (right-click it,
+     Show Icon on Folder) to wear it on the glass front. */
+  .zia-fi {
+    display: none;
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon:not(:has(.icon image:not([href=""]))),
+  :is(zen-folder, tab-group:not([split-view-group]))[zia-icon-on-folder] > .tab-group-label-container .tab-group-folder-icon {
+    background-color: transparent !important;
+    mask: none !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+
+    & > svg {
+      display: none !important;
+    }
+
+    & > .zia-fi {
+      --fi-accent: var(--zia-folder-swatch, var(--zia-group-swatch, var(--zen-primary-color, #5ab9f5)));
+      --fi-spring: cubic-bezier(0.34, 1.5, 0.6, 1);
+      --fi-soft: cubic-bezier(0.32, 0.72, 0, 1);
+      display: block;
+      position: relative;
+      /* (a touch smaller than the 19px it was) */
+      font-size: 17px;
+      width: 1em;
+      height: 0.82em;
+      flex: none;
+      pointer-events: none;
+
+      /* the folder and the box, one over the other */
+      & > :is(.zia-fi-fold, .zia-fb) {
+        position: absolute;
+        inset: 0;
+        perspective: 3em;
+      }
+
+      & > .zia-fi-fold > *,
+      & > .zia-fb > * {
+        position: absolute;
+      }
+
+      /* each centred on the row by what shows when it's closed: the folder
+         by its whole outline, tab and all; the box from its lid down (so up
+         by the gap above the lid). Opening, they rise from there. */
+      & > .zia-fb {
+        translate: 0 -0.08em;
+      }
+    }
+  }
+
+  /* A folder's own icon (shown alone, not on the glass) sat a point and a half
+     left of the tabs' icons and the New Tab + below them: in line with them */
+  :is(zen-folder, tab-group:not([split-view-group])):not([zia-icon-on-folder]) > .tab-group-label-container .tab-group-folder-icon:has(.icon image:not([href=""])) > svg {
+    translate: 1.5px 0;
+  }
+
+  /* closing eases home (kept plain, so the opening rules below win while open) */
+  .zia-fi-fold > * {
+    transition: transform 0.4s var(--fi-soft), opacity 0.25s var(--fi-soft), left 0.3s var(--fi-soft), right 0.3s var(--fi-soft);
+  }
+
+  /* a folder left white (the default) takes the space's colour, a touch
+     lighter so it reads as brightly as the coloured ones */
+  zen-folder:not([zia-folder-color]) > .tab-group-label-container .zia-fi {
+    --fi-accent: color-mix(in srgb, var(--zen-primary-color, #5ab9f5) 85%, white);
+  }
+
+  /* opening springs a touch past and settles */
+  :is(zen-folder, tab-group:not([split-view-group])):not([collapsed]) > .tab-group-label-container .zia-fi-fold > * {
+    transition: transform 0.55s var(--fi-spring), opacity 0.25s var(--fi-soft), left 0.3s var(--fi-soft), right 0.3s var(--fi-soft);
+  }
+
+  /* the front falls open a touch past where it rests, then settles back up */
+  :is(zen-folder, tab-group:not([split-view-group])):not([collapsed]) > .tab-group-label-container .zia-fi-fold > .zia-fi-front {
+    transition: transform 0.6s cubic-bezier(0.3, 1.9, 0.5, 1), opacity 0.25s var(--fi-soft);
+  }
+
+  /* the back and its tab, one shape: bright enough to read on a dark
+     sidebar, and narrower than the front so it never peeks round it */
+  /* (its tab at the top left half as wide again as it was, at 47 of 100, its
+     slope down to the back's top edge the same) */
+  .zia-fi-back {
+    left: 0.1em;
+    right: 0.1em;
+    top: 0;
+    bottom: 0.04em;
+    --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 82' preserveAspectRatio='none'%3E%3Cpath d='M1 12 Q1 0 13 0 H47 Q52 0 56 3 L62 8 Q65 10.5 70 10.5 H87 Q99 10.5 99 22.5 Q100.3 46 99 70 Q99 81 87 81 Q50 83 13 81 Q1 81 1 70 Q-0.3 41 1 12 Z'/%3E%3C/svg%3E");
+    mask: var(--shape) 0 0 / 100% 100% no-repeat;
+    background: linear-gradient(color-mix(in srgb, var(--fi-accent) 62%, white), color-mix(in srgb, var(--fi-accent) 88%, white));
+  }
+
+  /* the milky glass front, tinted the same, narrowing to the bottom */
+  .zia-fi-front {
+    left: 0.03em;
+    right: 0.03em;
+    bottom: 0;
+    height: 0.66em;
+    border-radius: 0.135em;
+    transform-origin: 50% 100%;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fi-accent) 55%, rgba(255, 255, 255, 0.55)), color-mix(in srgb, var(--fi-accent) 45%, rgba(255, 255, 255, 0.35)) 55%, rgba(255, 255, 255, 0.55));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+    /* drawn as its own layer always: Firefox draws it so (a touch softer)
+       while it tips, and went back to drawing it flat the moment it landed
+       shut, its bright lower edge sharpening with a snap */
+    will-change: transform;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 66' preserveAspectRatio='none'%3E%3Cpath d='M1 14.5 Q1 1.2 14.5 1.2 Q50 -1.2 85.5 1.2 Q99 1.2 99 14.5 Q100.35 33.5 96.9 52.5 Q96.2 64.8 82.5 64.8 Q50 67.2 17.5 64.8 Q3.8 64.8 3.1 52.5 Q-0.35 33.5 1 14.5 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  }
+
+  /* the sheets, the back one dimmer, further back: hidden until there's something in the folder for them,
+     each peeking over the front's edge, so a closed folder shows how full
+     it is */
+  .zia-fi-sheet {
+    top: 0.04em;
+    height: 0.62em;
+    border-radius: 0.06em;
+    opacity: 0;
+    transform-origin: 50% 100%;
+    /* drawn as its own layer always, as the front is: Firefox drew a sheet
+       so while it slid back down as the folder closed, then flat the moment
+       it landed, snapped half a pixel to the whole pixel */
+    will-change: transform;
+  }
+
+  /* (alone, its insets in whole pixels: at 0.16em its edges fell between
+     pixels, and drawn on its own layer it snapped left of the middle) */
+  .zia-fi-s1 {
+    left: round(nearest, 0.16em, 1px);
+    right: round(nearest, 0.16em, 1px);
+    background: linear-gradient(#fff, #e9e9ee);
+  }
+
+  .zia-fi-s2 {
+    left: 0.28em;
+    right: 0.12em;
+    top: 0.06em;
+    background: color-mix(in srgb, var(--fi-accent) 25%, white);
+  }
+
+  .zia-fi-s3 {
+    left: 0.32em;
+    right: 0.08em;
+    top: 0.08em;
+    background: linear-gradient(color-mix(in srgb, var(--fi-accent) 12%, #cfcfd5), color-mix(in srgb, var(--fi-accent) 12%, #b4b4bc));
+  }
+
+  :is(zen-folder, tab-group)[zia-fi-count="1"] > .tab-group-label-container .zia-fi-s1,
+  :is(zen-folder, tab-group)[zia-fi-count="2"] > .tab-group-label-container :is(.zia-fi-s1, .zia-fi-s2),
+  :is(zen-folder, tab-group)[zia-fi-count="3"] > .tab-group-label-container .zia-fi-sheet {
+    opacity: 1;
+  }
+
+  /* a stack from left to right: alone, the sheet sits in the middle; a
+     second slides in behind it on the right, pushing it left; a third goes
+     behind those two, further right, the second moving to the middle */
+  :is(zen-folder, tab-group)[zia-fi-count="2"] > .tab-group-label-container .zia-fi-s1 {
+    left: 0.12em;
+    right: 0.28em;
+  }
+
+  :is(zen-folder, tab-group)[zia-fi-count="3"] > .tab-group-label-container {
+    & .zia-fi-s1 { left: 0.08em; right: 0.32em; }
+    & .zia-fi-s2 { left: 0.2em; right: 0.2em; }
+  }
+
+  /* open: the front tips forward and the sheets rise, fanning out */
+  :is(zen-folder, tab-group):not([collapsed]) > .tab-group-label-container .zia-fi {
+    & .zia-fi-front { transform: rotateX(-32deg); }
+    & .zia-fi-s1 { transform: translateY(-0.12em); }
+  }
+
+  :is(zen-folder, tab-group):is([zia-fi-count="2"], [zia-fi-count="3"]):not([collapsed]) > .tab-group-label-container .zia-fi {
+    & .zia-fi-s1 { transform: translateY(-0.12em) rotate(-6deg); }
+    & .zia-fi-s2 { transform: translateY(-0.09em) rotate(2deg); transition-delay: 0.05s; }
+    & .zia-fi-s3 { transform: translateY(-0.06em) rotate(9deg); transition-delay: 0.1s; }
+  }
+
+  /* a tab dropped in: its sheet drops into the folder from above */
+  @keyframes zia-fi-drop {
+    0% { opacity: 0; translate: 0 -0.55em; }
+    45% { opacity: 1; translate: 0 0.04em; }
+    70% { translate: 0 -0.03em; }
+    100% { opacity: 1; translate: 0 0; }
+  }
+
+  :is(zen-folder, tab-group)[zia-fi-drop="1"] > .tab-group-label-container .zia-fi-s1,
+  :is(zen-folder, tab-group)[zia-fi-drop="2"] > .tab-group-label-container .zia-fi-s2,
+  :is(zen-folder, tab-group)[zia-fi-drop="3"] > .tab-group-label-container .zia-fi-s3 {
+    animation: zia-fi-drop 0.6s cubic-bezier(0.3, 0.9, 0.4, 1) both;
+  }
+
+  /* a tab dragged out: its sheet lifts up out of the folder, tipping a
+     little, and fades as it goes */
+  @keyframes zia-fi-lift {
+    0% { opacity: 1; translate: 0 0; rotate: 0deg; }
+    30% { opacity: 1; translate: 0 -0.12em; rotate: -3deg; }
+    100% { opacity: 0; translate: 0.08em -0.62em; rotate: 8deg; }
+  }
+
+  :is(zen-folder, tab-group)[zia-fi-lift="1"] > .tab-group-label-container .zia-fi-s1,
+  :is(zen-folder, tab-group)[zia-fi-lift="2"] > .tab-group-label-container .zia-fi-s2,
+  :is(zen-folder, tab-group)[zia-fi-lift="3"] > .tab-group-label-container .zia-fi-s3 {
+    animation: zia-fi-lift 0.5s cubic-bezier(0.4, 0, 0.6, 1) both;
+  }
+
+  /* ---- past three: the archive box ---- */
+
+  /* one or the other shows; crossing three and four, the old one shrinks and
+     blurs away and the new one grows out of a blur into focus, running a
+     touch past full size */
+  :is(zen-folder, tab-group)[zia-fi-full] > .tab-group-label-container .zia-fi-fold,
+  :is(zen-folder, tab-group):not([zia-fi-full]) > .tab-group-label-container .zia-fb {
+    opacity: 0;
+  }
+
+  @keyframes zia-fi-morph-out {
+    from { opacity: 1; scale: 1; filter: blur(0); }
+    to { opacity: 0; scale: 0.5; filter: blur(2px); }
+  }
+
+  @keyframes zia-fi-morph-in {
+    0% { opacity: 0; scale: 0.5; filter: blur(2px); }
+    62% { opacity: 1; scale: 1.08; filter: blur(0); }
+    100% { opacity: 1; scale: 1; filter: blur(0); }
+  }
+
+  .zia-fi > [zia-morph-out] {
+    animation: zia-fi-morph-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .zia-fi > [zia-morph-in] {
+    animation: zia-fi-morph-in 0.42s cubic-bezier(0.3, 0.9, 0.4, 1) both;
+  }
+
+  /* the inside, in the folder's back's tint, the glass front's size so no
+     band shows round its edge. The box is the folder's width: the lid as
+     wide as the folder's front, the box just inside the lid; like the
+     folder, each edge is bowed out a touch, a squircle's, the corners as
+     they were. */
+  .zia-fb-back {
+    left: 0.06em;
+    right: 0.06em;
+    bottom: 0;
+    height: 0.62em;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 88 62' preserveAspectRatio='none'%3E%3Cpath d='M1 11 Q1 1 11 1 Q44 -1 77 1 Q87 1 87 11 Q89 31 87 51 Q87 61 77 61 Q44 63 11 61 Q1 61 1 51 Q-1 31 1 11 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+    background: linear-gradient(color-mix(in srgb, var(--fi-accent) 62%, white), color-mix(in srgb, var(--fi-accent) 88%, white));
+  }
+
+  /* the pile, layered as in the folder: each sheet a little off from the
+     last and tipped a touch, the ones further back a shade darker; newer
+     ones sit lower, in front. They rise a little while the folder's open,
+     and peek higher the fuller the box. */
+  .zia-fb {
+    --fb-rise: 0em;
+  }
+
+  :is(zen-folder, tab-group):not([collapsed]) > .tab-group-label-container .zia-fb {
+    --fb-rise: -0.1em;
+  }
+
+  .zia-fb-sheet {
+    left: 0.2em;
+    right: 0.2em;
+    top: calc(0.19em + var(--i) * 0.014em);
+    height: 0.5em;
+    border-radius: 0.04em;
+    background: #fff;
+    opacity: 0;
+    translate: var(--dx) calc(var(--fb-full, 0) * -0.05em);
+    rotate: var(--rz);
+    transform: translateY(var(--fb-rise));
+    filter: brightness(calc(0.8 + var(--i) * 0.028));
+    box-shadow: 0 -0.006em 0 rgba(0, 0, 0, 0.1), -0.008em 0 0.016em rgba(0, 0, 0, 0.22), 0.008em 0 0.016em rgba(0, 0, 0, 0.14);
+    transition: transform 0.4s var(--fi-spring), translate 0.35s var(--fi-soft);
+    /* (its own layer always, as the folder's sheets: no snap as it lands) */
+    will-change: transform;
+
+    &[zia-on] {
+      opacity: 1;
+    }
+
+    &:nth-child(2) { --dx: -0.05em; --rz: -2deg; }
+    &:nth-child(3) { --dx: 0.05em; --rz: 1.8deg; }
+    &:nth-child(4) { --dx: -0.02em; --rz: -1deg; }
+    &:nth-child(5) { --dx: 0.04em; --rz: 2deg; }
+    &:nth-child(6) { --dx: -0.05em; --rz: -2deg; }
+    &:nth-child(7) { --dx: 0.03em; --rz: 1.5deg; }
+    &:nth-child(8) { --dx: -0.03em; --rz: -1.6deg; }
+    &:nth-child(9) { --dx: 0.02em; --rz: 1deg; }
+  }
+
+  /* a sheet dropping in, with the folder's bounce; or rising back out */
+  @keyframes zia-fb-fall {
+    0% { opacity: 0; transform: translateY(calc(var(--fb-rise) - 0.6em)); }
+    45% { opacity: 1; transform: translateY(calc(var(--fb-rise) + 0.04em)); }
+    70% { transform: translateY(calc(var(--fb-rise) - 0.03em)); }
+    100% { opacity: 1; transform: translateY(var(--fb-rise)); }
+  }
+
+  .zia-fb-sheet[zia-fall] {
+    animation: zia-fb-fall 0.6s cubic-bezier(0.3, 0.9, 0.4, 1) both;
+  }
+
+  .zia-fb-sheet[zia-rise] {
+    animation: zia-fb-fall 0.5s cubic-bezier(0.4, 0, 0.6, 1) reverse backwards;
+  }
+
+  /* past eight: a sheet that drops in and out of sight, or comes out */
+  .zia-fb-pass {
+    left: 0.2em;
+    right: 0.2em;
+    top: 0.19em;
+    height: 0.5em;
+    border-radius: 0.04em;
+    background: #fff;
+    opacity: 0;
+    box-shadow: 0 0.01em 0.03em rgba(0, 0, 0, 0.28);
+  }
+
+  @keyframes zia-fb-pass {
+    0% { opacity: 0; translate: 0 -0.6em; }
+    5% { opacity: 1; }
+    45% { translate: 0 0.04em; }
+    70% { translate: 0 -0.03em; }
+    99% { opacity: 1; translate: 0 0.04em; }
+    100% { opacity: 0; translate: 0 0.04em; }
+  }
+
+  .zia-fb-pass[zia-in] {
+    animation: zia-fb-pass 0.6s cubic-bezier(0.3, 0.9, 0.4, 1) backwards;
+  }
+
+  .zia-fb-pass[zia-out] {
+    animation: zia-fb-pass 0.5s cubic-bezier(0.4, 0, 0.6, 1) reverse backwards;
+  }
+
+  /* the glass front, as the folder's */
+  .zia-fb-front {
+    left: 0.06em;
+    right: 0.06em;
+    bottom: 0;
+    height: 0.56em;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 88 56' preserveAspectRatio='none'%3E%3Cpath d='M1 11 Q1 1 11 1 Q44 -1 77 1 Q87 1 87 11 Q89 28 87 45 Q87 55 77 55 Q44 57 11 55 Q1 55 1 45 Q-1 28 1 11 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fi-accent) 55%, rgba(255, 255, 255, 0.55)), color-mix(in srgb, var(--fi-accent) 45%, rgba(255, 255, 255, 0.35)) 55%, rgba(255, 255, 255, 0.55));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+
+  /* the lid, in the same glass; it rides a touch higher the fuller the box,
+     and lifts and tips back while the folder's open or a sheet goes by */
+  .zia-fb-lid {
+    left: 0.03em;
+    right: 0.03em;
+    height: 0.13em;
+    bottom: calc(0.53em + var(--fb-full, 0) * 0.05em);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 94 13' preserveAspectRatio='none'%3E%3Cpath d='M0.6 5.6 Q0.6 0.6 5.6 0.6 Q47 -0.6 88.4 0.6 Q93.4 0.6 93.4 5.6 V7.4 Q93.4 12.4 88.4 12.4 Q47 13.6 5.6 12.4 Q0.6 12.4 0.6 7.4 Z'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--fi-accent) 55%, rgba(255, 255, 255, 0.7)), color-mix(in srgb, var(--fi-accent) 62%, rgba(255, 255, 255, 0.45)));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0.02em 0.035em rgba(0, 0, 0, 0.22);
+    transition: transform 0.32s var(--fi-spring), bottom 0.35s var(--fi-soft);
+    will-change: transform;
+  }
+
+  :is(zen-folder, tab-group):not([collapsed]) > .tab-group-label-container .zia-fb-lid,
+  .zia-fi[zia-fb-peek] .zia-fb-lid {
+    transform: translate(-0.05em, -0.2em) rotate(-14deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .zia-fi :is(.zia-fi-fold, .zia-fb, .zia-fi-fold > *, .zia-fb > *) {
+      transition-duration: 0.01s !important;
+      animation: none !important;
+    }
+  }
+
+  /* ---- a folder's own icon, on the glass front ---- */
+
+  /* centred on the front, so it tips with it as the folder opens; on the
+     box, on its front. White on every folder, with no shadow. An emoji
+     keeps its own colours. */
+  .zia-fi-mark {
+    display: none;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0.5em;
+    height: 0.5em;
+    translate: -50% -50%;
+    object-fit: contain;
+    -moz-context-properties: fill, fill-opacity, stroke, stroke-opacity;
+    fill: rgb(255, 255, 255);
+    stroke: rgb(255, 255, 255);
+    pointer-events: none;
+  }
+
+  :is(zen-folder, tab-group)[zia-fi-marked] > .tab-group-label-container .zia-fi-mark {
+    display: block;
+  }
+}
 /* the tab, folder and tip cards (tip: 28o-tooltips.js) */
 :is(#zia-tab-card, #zia-folder-card, #zia-tip-card) {
   position: fixed;
@@ -3648,7 +4696,7 @@ zen-split-fake-tab {
 }
 
 /* a coloured folder's card takes its colour (zia.folders.tint-card) */
-@media -moz-pref("zia.folders.tint-card") {
+@media -moz-pref("zia.folders.glass") and -moz-pref("zia.folders.tint-card") {
   #zia-folder-card {
     &[zia-folder-color="green"] { --zia-folder-swatch: var(--zia-fc-green); }
     &[zia-folder-color="blue"] { --zia-folder-swatch: var(--zia-fc-blue); }
@@ -3767,14 +4815,14 @@ zen-split-fake-tab {
 /* the address in the toolbar's ink (with Zia's address bar; Zen's keeps
    its own, softer) */
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: rgb(255, 255, 255) !important;
   }
-  :root[zia-site-dark="true"] #urlbar:not([breakout-extend]) .urlbar-input {
+  :root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   }
 
-  :root[zia-site-light="true"] #urlbar:not([breakout-extend]) .urlbar-input {
+  :root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: var(--zia-light-ink) !important;
   }
 }
@@ -3898,6 +4946,32 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 
 :root[zen-sidebar-expanded="true"] .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
   margin-inline-end: var(--zia-tab-right-fix, 0px) !important;
+}
+
+@media -moz-pref("zia.folders.glass") {
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    font-weight: var(--zia-folder-weight) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 3 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    padding-inline-end: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    padding-inline-end: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
 }
 
 /* As in Dia, a tab that isn't the one you're on is a little dimmer, hovered
@@ -4747,6 +5821,23 @@ tab-group[split-view-group] .tab-group-container > .tabbrowser-tab::after {
   }
 }
 
+/* In a folder, a split's box ends where a tab's does, the folder's gap in
+   from its edge (it kept Zen's 2px, so it ran further right than the tabs
+   above and below it) */
+@media -moz-pref("zia.folders.glass") {
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) tab-group[split-view-group] > .tab-group-container {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) tab-group[split-view-group] > .tab-group-container {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) tab-group[split-view-group] > .tab-group-container {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 3 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+}
+
 :root[zen-sidebar-expanded="true"] tab-group[split-view-group]:is([hasactivetab], :has(.tabbrowser-tab[visuallyselected])) .tab-group-container {
   background: var(--zia-active-tab-bg) !important;
   /* the selected tab's glow, all three layers (04): with the first alone it was fainter */
@@ -5499,38 +6590,6 @@ findbar {
   }
 }
 
-/* The extensions that don't fit in the sidebar's address bar (Zen's single toolbar), on
-   a row of their own under it: the toolbar's icon buttons, as at the top of the page,
-   not Zen's filled tiles (which read as more essentials) */
-:root[zen-single-toolbar="true"] #zen-overflow-extensions-list:not(:empty) {
-  display: flex !important;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 6px 0 0 !important;
-
-  & .unified-extensions-item {
-    flex: none !important;
-  }
-
-  & .unified-extensions-item-action-button {
-    width: 28px !important;
-    height: 28px !important;
-    background-color: transparent !important;
-    border-radius: calc(7px * var(--zia-squircle-grow)) !important;
-    corner-shape: var(--zia-squircle-soft) !important;
-    box-shadow: none !important;
-
-    &:hover {
-      background-color: color-mix(in srgb, currentColor 10%, transparent) !important;
-    }
-  }
-
-  & :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
-    width: 16px !important;
-    height: 16px !important;
-  }
-}
-
 #zen-sidebar-foot-buttons toolbarbutton:not(#downloads-button) > .toolbarbutton-icon {
   opacity: 0.4;
   transition: none !important;
@@ -5562,13 +6621,13 @@ findbar {
    engine's name at the tabs' text size and Zia's x to leave it (#347).
    It was hidden altogether. With Zen's address bar it's Zen's. */
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar :is(#page-action-buttons, .urlbar-page-action) image,
-  #urlbar .urlbar-icon {
+  :root:not([zen-single-toolbar="true"]) #urlbar :is(#page-action-buttons, .urlbar-page-action) image,
+  :root:not([zen-single-toolbar="true"]) #urlbar .urlbar-icon {
     width: 14px !important;
     height: 14px !important;
   }
 
-  #urlbar #zen-site-data-icon-button image {
+  :root:not([zen-single-toolbar="true"]) #urlbar #zen-site-data-icon-button image {
     width: 15px !important;
     height: 14px !important;
   }
@@ -5788,7 +6847,7 @@ findbar {
 #zia-settings-menu-button {
   list-style-image: url("chrome://browser/skin/zen-icons/sliders.svg") !important;
 }
-#zen-loading-progress-bar {
+:root:not([zen-single-toolbar="true"]) #zen-loading-progress-bar {
   display: none !important;
 }
 
@@ -6552,8 +7611,8 @@ zen-folder .tab-reset-button {
 }
 
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar #identity-icon-label,
-  #urlbar .identity-icon-label {
+  :root:not([zen-single-toolbar="true"]) #urlbar #identity-icon-label,
+  :root:not([zen-single-toolbar="true"]) #urlbar .identity-icon-label {
     display: none !important;
   }
 }
@@ -8060,9 +9119,20 @@ zen-folder .tab-reset-button {
     background: var(--zia-tab-hover-bg) !important;
   }
 
-  /* folder names */
+  /* folder names, and coloured ones tinted towards dark rather than white */
   & :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container > label {
     color: var(--zia-sidebar-ink) !important;
+  }
+
+  @media -moz-pref("zia.folders.glass") {
+    & :is(zen-folder[zia-folder-color], tab-group:not([split-view-group])) > .tab-group-label-container > label {
+      color: color-mix(in srgb, var(--zia-folder-swatch, var(--zia-sidebar-ink)) 70%, var(--zia-sidebar-ink)) !important;
+    }
+
+    & zen-folder > .tab-group-label-container > .zia-folder-close {
+      fill: var(--zia-sidebar-ink) !important;
+      color: var(--zia-sidebar-ink) !important;
+    }
   }
 
   /* the space's name, tinted towards dark */
@@ -8217,6 +9287,26 @@ zen-folder .tab-reset-button {
 
     & .zia-ring-track {
       stroke: rgba(0, 0, 0, 0.12);
+    }
+  }
+
+  @media -moz-pref("zia.folders.glass") {
+    /* an empty folder's "Drag tabs here" slot */
+    &[zen-sidebar-expanded="true"] zen-folder[zia-empty] {
+      --zia-slot-dash: rgba(0, 0, 0, 0.10);
+      --zia-slot-ink: rgba(0, 0, 0, 0.45);
+      --zia-slot-glint: rgba(0, 0, 0, 0.85);
+    }
+
+    /* the glass folder and box: a deeper tint than the dark spaces' pale one
+       when it takes the space's colour, and a fine dark edge to hold it
+       against the cream */
+    & zen-folder:not([zia-folder-color]) > .tab-group-label-container .zia-fi {
+      --fi-accent: color-mix(in srgb, var(--zen-primary-color, #5ab9f5) 78%, rgb(70, 72, 80));
+    }
+
+    & .zia-fi {
+      filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.32)) drop-shadow(0 0.5px 1px rgba(0, 0, 0, 0.1));
     }
   }
 }

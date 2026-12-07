@@ -49,6 +49,7 @@
         noteError("address bar: full address", err);
       }
     });
+    new MutationObserver(updateTitle).observe(root, { attributes: true, attributeFilter: ["zen-single-toolbar"] });
   }
 
   // (an option: the page's whole address, as Firefox shows it, rather than the domain and title)
@@ -59,6 +60,10 @@
       return;
     }
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
+    if (root.getAttribute("zen-single-toolbar") === "true") {
+      urlbar?.removeAttribute("zia-has-title");
+      return;
+    }
     const browser = gBrowser.selectedBrowser;
     const uri = browser?.currentURI;
     let host = "";
@@ -418,6 +423,10 @@
 
   function watchCenteredAddress() {
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
+    if (root.getAttribute("zen-single-toolbar") === "true") {
+      urlbar?.removeAttribute("zia-has-title");
+      return;
+    }
     const box = gURLBar.inputField?.parentNode;
     const toolbar = document.getElementById("zen-appcontent-navbar-wrapper");
     if (!urlbar || !box || !toolbar) {
@@ -501,6 +510,10 @@
 
   function rememberClosedText() {
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
+    if (root.getAttribute("zen-single-toolbar") === "true") {
+      urlbar?.removeAttribute("zia-has-title");
+      return;
+    }
     if (!urlbar || urlbar.hasAttribute("breakout-extend") || root.getAttribute("zia-split") === "true") {
       return;
     }
@@ -530,6 +543,10 @@
 
   function alignOpenedUrlbar() {
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
+    if (root.getAttribute("zen-single-toolbar") === "true") {
+      urlbar?.removeAttribute("zia-has-title");
+      return;
+    }
     // Opened as wide as the closed bar: Zen measures that as the layout changes, but not
     // as compact mode takes the sidebar away, so it opened at its width beside the sidebar
     const container = document.getElementById("urlbar-container");

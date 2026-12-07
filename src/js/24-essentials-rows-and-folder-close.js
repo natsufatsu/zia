@@ -92,13 +92,20 @@
   }
 
   function watchFolderCloseButtons() {
-    const addAll = () => {
+    const sync = () => {
+      if (!glassFoldersOn()) {
+        for (const btn of document.querySelectorAll("zen-folder > .tab-group-label-container > .zia-folder-close")) {
+          btn.remove();
+        }
+        return;
+      }
       for (const folder of document.querySelectorAll("zen-folder")) {
         addFolderCloseButton(folder);
       }
     };
-    addAll();
-    setTimeout(addAll, 1500);
+    sync();
+    setTimeout(sync, 1500);
     gBrowser.tabContainer.addEventListener("TabGroupCreate", (event) => addFolderCloseButton(event.target));
+    watchPrefs(GLASS_FOLDERS_PREF, sync);
   }
 

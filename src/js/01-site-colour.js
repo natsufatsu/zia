@@ -26,6 +26,27 @@
   // URL bar; setting them there instead of on :root avoids forcing Gecko to
   // re-inherit and restyle every tab in #navigator-toolbox on every tab/space
   // switch between differently coloured sites.
+  const URLBAR_SITE_COLOR_VARS = [
+    "--zia-site-bg",
+    "--zia-ink-h",
+    "--zia-ink-s",
+    "--zia-light-ink-l",
+    "--zia-dark-ink",
+    "--zia-urlbar-hover-bg",
+    "--zia-pop-site-bg",
+  ];
+
+  function clearUrlbarSiteColor() {
+    const urlbar = document.getElementById("urlbar");
+    if (!urlbar) {
+      return;
+    }
+    for (const name of URLBAR_SITE_COLOR_VARS) {
+      urlbar.style.removeProperty(name);
+    }
+    urlbar.removeAttribute("zia-pop-site");
+  }
+
   function siteColorHosts() {
     const hosts = [];
     const wrapper = document.getElementById("zen-appcontent-wrapper");
@@ -33,7 +54,7 @@
     if (wrapper) {
       hosts.push(wrapper);
     }
-    if (urlbar && !wrapper?.contains(urlbar)) {
+    if (urlbar && !wrapper?.contains(urlbar) && root.getAttribute("zen-single-toolbar") !== "true") {
       hosts.push(urlbar);
     }
     return hosts.length ? hosts : [root];
@@ -56,6 +77,9 @@
   const siteColorOn = () => Services.prefs.getBoolPref("zia.toolbar.site-color", true);
 
   function applyColor(rgb) {
+    if (root.getAttribute("zen-single-toolbar") === "true") {
+      clearUrlbarSiteColor();
+    }
     // off: clear over Zen's own window colour (01-page-card-and-toolbar.css), not Zia's near-black
     setFlag("zia-theme-toolbar", !siteColorOn());
     if (!siteColorOn()) {
@@ -576,6 +600,7 @@
     if (
       !text ||
       !siteColorOn() ||
+      root.getAttribute("zen-single-toolbar") === "true" ||
       !Services.prefs.getBoolPref(POP_UP_SITE_COLOR_PREF, false) ||
       urlbar.hasAttribute("zia-classic") ||
       urlbar.getAttribute("zen-floating-urlbar") === "true"
@@ -608,6 +633,14 @@
         urlbar.style.removeProperty("--zia-pop-site-bg");
       }
     }).observe(urlbar, { attributes: true, attributeFilter: ["breakout-extend"] });
+    new MutationObserver(() => {
+      if (root.getAttribute("zen-single-toolbar") === "true") {
+        clearUrlbarSiteColor();
+      } else {
+        appliedColorKey = null;
+        updateColor();
+      }
+    }).observe(root, { attributes: true, attributeFilter: ["zen-single-toolbar"] });
   }
 
   const SITE_COLORS_PREF = "zia.siteColors";

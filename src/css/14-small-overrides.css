@@ -1,4 +1,4 @@
-#zen-loading-progress-bar {
+:root:not([zen-single-toolbar="true"]) #zen-loading-progress-bar {
   display: none !important;
 }
 

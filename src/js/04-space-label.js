@@ -61,9 +61,16 @@
       });
     }
 
-    const onSpaceSwitch = () => setTimeout(placeWorkspaceIndicator, 0);
+    const onSpaceSwitch = () => setTimeout(() => {
+      placeWorkspaceIndicator();
+      if (document.documentElement.getAttribute("zen-single-toolbar") === "true") {
+        requestAnimationFrame(() => {
+          document.getElementById("zen-sidebar-top-buttons")?.overflowable?._onLazyResize?.();
+        });
+      }
+    }, 0);
     watchPrefs(SPACE_LABEL_PREF, onSpaceSwitch);
-    new MutationObserver(onSpaceSwitch).observe(document.documentElement, { attributes: true, attributeFilter: ["zen-sidebar-expanded"] });
+    new MutationObserver(onSpaceSwitch).observe(document.documentElement, { attributes: true, attributeFilter: ["zen-sidebar-expanded", "zen-single-toolbar"] });
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
     gBrowser.tabContainer.addEventListener("TabSelect", onSpaceSwitch);
     prewarmSpaceSvgs();
@@ -108,7 +115,9 @@
       text.className = "zia-space-name";
       label.appendChild(text);
     }
-    text.textContent = (workspace.name || "").replace(blank, "");
+    const cleanName = (workspace.name || "").replace(blank, "");
+    text.textContent = cleanName;
+    setAttr(label, "title", cleanName || null);
 
     const mark = label.querySelector(".zia-space-svg");
     for (const name of ["zia-icon", "zia-has-icon", "zia-has-svg"]) {
@@ -292,8 +301,16 @@
     // stylesheet)
     const label = indicator?.querySelector("#zia-space-label");
     const place = spaceLabelPlace();
-    const blank = !!label && (place === "none" || (place === "icon" && !label.matches("[zia-has-icon], [zia-has-svg]")));
+    const single = document.documentElement.getAttribute("zen-single-toolbar") === "true";
+    const iconOnly = place === "icon" || (single && place === "top");
+    const blank = !!label && (place === "none" || (iconOnly && !label.matches("[zia-has-icon], [zia-has-svg]")));
+    const wasBlank = workspaceSlot.getAttribute("zia-blank") === "true";
     setAttr(workspaceSlot, "zia-blank", blank ? "true" : null);
+    if (single && wasBlank !== blank) {
+      requestAnimationFrame(() => {
+        document.getElementById("zen-sidebar-top-buttons")?.overflowable?._onLazyResize?.();
+      });
+    }
 
     spaceAttrObserver?.disconnect();
     mirrorSpaceAttributes(space);

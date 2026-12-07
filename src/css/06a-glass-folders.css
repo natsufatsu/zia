@@ -1,0 +1,619 @@
+/* Optional liquid glass folders (zia.folders.glass). */
+@property --zia-folder-bottom-extra {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@media -moz-pref("zia.folders.glass") {
+  :root[zen-sidebar-expanded="true"] tab-group:not([split-view-group]) {
+    display: flex !important;
+    flex-direction: column !important;
+    margin-block: 0 !important;
+    margin-inline-end: 0 !important;
+
+    & > .tab-group-container {
+      margin-inline-start: 0 !important;
+
+      &::after {
+        content: none !important;
+      }
+
+      & > :is(.tabbrowser-tab, tab-group, zen-folder) {
+        margin-inline-start: 14px !important;
+      }
+
+      & > tab-group:not([split-view-group]) {
+        margin-block: 0 !important;
+      }
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) {
+    --zia-folder-box-top: var(--tab-margin-block);
+    --zia-folder-inner-gap: 5px;
+    --zia-folder-box-bottom: 0px;
+    --zia-folder-box-right: var(--zia-folder-right-fix, 0px);
+    --zia-folder-box-left: var(--zia-folder-left-fix, 0px);
+    --zia-folder-box-radius: var(--zia-folder-radius);
+
+    position: relative;
+    isolation: isolate;
+    transition: none !important;
+
+    &[collapsed]:not([has-active], :has(tab[selected], tab[atg-folder-active])) {
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: var(--zia-folder-box-top) var(--zia-folder-box-right) calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra)) var(--zia-folder-box-left);
+      z-index: -1;
+      border-radius: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow));
+      corner-shape: var(--zia-squircle-row) !important;
+      pointer-events: none;
+      background-color: transparent;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: var(--zia-folder-box-top) var(--zia-folder-box-right) calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra)) var(--zia-folder-box-left);
+      /* Dia's row squircle; the fine shine round it a hairline ring, its
+         inside cut by the same squircle a hairline in (each corner exact,
+         two bars between), as a plain content-box cut stays square inside */
+      --zia-folder-hole: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow) - var(--zia-shine-width));
+      border-radius: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow));
+      corner-shape: var(--zia-squircle-row) !important;
+      pointer-events: none;
+      /* (Dia's row shine, measured off its folder rows: along the top and
+         bottom only, fading to nothing over half of each corner's length, so
+         the corners are about half as bright and the ends unlit) */
+      --zia-row-fade: calc(var(--zia-folder-box-radius) * var(--zia-squircle-row-grow) * 0.55);
+      background: linear-gradient(to right, transparent, var(--zia-shine-row-ink) var(--zia-row-fade), var(--zia-shine-row-ink) calc(100% - var(--zia-row-fade)), transparent);
+      mask:
+        linear-gradient(#000 0 0),
+        var(--zia-row-tl) var(--zia-shine-width) var(--zia-shine-width) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-tr) calc(100% - var(--zia-shine-width)) var(--zia-shine-width) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-bl) var(--zia-shine-width) calc(100% - var(--zia-shine-width)) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        var(--zia-row-br) calc(100% - var(--zia-shine-width)) calc(100% - var(--zia-shine-width)) / var(--zia-folder-hole) var(--zia-folder-hole) no-repeat,
+        linear-gradient(#000 0 0) calc(var(--zia-shine-width) + var(--zia-folder-hole) - 1px) var(--zia-shine-width) / calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-folder-hole) + 2px) calc(100% - 2 * var(--zia-shine-width)) no-repeat,
+        linear-gradient(#000 0 0) var(--zia-shine-width) calc(var(--zia-shine-width) + var(--zia-folder-hole) - 1px) / calc(100% - 2 * var(--zia-shine-width)) calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-folder-hole) + 2px) no-repeat;
+      mask-composite: subtract, add, add, add, add, add, add;
+      opacity: 0;
+    }
+
+    &:hover {
+      background-color: transparent !important;
+
+      &::before {
+        background-color: var(--zia-folder-hover-bg);
+      }
+
+      &::after {
+        opacity: 1;
+      }
+    }
+
+    & > .tab-group-label-container {
+      &::before,
+      &:hover::before {
+        background-color: transparent !important;
+      }
+
+      & > label {
+        color: rgb(255, 255, 255) !important;
+        font-weight: var(--zia-folder-weight) !important;
+        text-align: start !important;
+        overflow: hidden;
+        text-overflow: ellipsis;
+
+        &::after {
+          content: "";
+          display: inline-block;
+          width: 14px;
+          height: 14px;
+          margin-inline-start: 4px;
+          vertical-align: -2px;
+          opacity: var(--zia-folder-mark-opacity);
+          /* (drawn in the text's colour as a stroke, not a filled square cut to shape by a
+             mask: turned to point right, at a scale that makes it a part pixel wide, as on
+             Windows at 125%, the square's edge showed as a line over a closed folder's arrow.
+             A file, not an inline SVG: Zen 1.24's Firefox left an inline one's stroke blank) */
+          background: url("chrome://sine/content/zia/icons/folder-chevron.svg") center / contain no-repeat;
+          -moz-context-properties: stroke;
+          stroke: currentColor;
+          transform-origin: center;
+          transition: rotate 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+      }
+    }
+
+    &[collapsed] > .tab-group-label-container > label::after {
+      rotate: -90deg;
+    }
+
+    /* The box stops a tab gap above whatever's below, the same gap as
+     * between two tabs, and the padding inside makes up for it. The tabs sit
+     * the inner gap closer to the folder's name (the room under the name was
+     * more than above it), so the padding fits in the height a tab dragged in
+     * is given. Open or closed alike: switched off as a folder closed, its
+     * tabs dropped that gap before closing. The padding is the list's, not
+     * the folder's: Zen hides a folder by taking its height away (the
+     * workspace's folders tucked away), and a folder's own padding stayed,
+     * leaving a sliver for each. */
+    &:not(:has(> .tab-group-container[hidden])) {
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    & > .tab-group-container:not([hidden]) {
+      box-sizing: border-box;
+      margin-top: calc(-1 * var(--zia-folder-inner-gap)) !important;
+      padding-bottom: var(--zia-folder-inner-gap) !important;
+    }
+
+    /* (a folder in a folder: in by the same on the left as at the top level, as its right
+       side is, so its name sits as far into its box inside a folder as outside one, and it
+       lands where the dragged one was shown) */
+    & :is(zen-folder, tab-group:not([split-view-group])) {
+      --zia-folder-box-right: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap));
+      --zia-folder-box-bottom: var(--tab-margin-block);
+    }
+
+    & :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) {
+      --zia-folder-box-right: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap));
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-bg-shift] {
+    overflow: visible !important;
+
+    &::before,
+    &::after {
+      top: calc(var(--zia-folder-box-top) + var(--zia-drag-bg-top, 0px)) !important;
+      bottom: calc(var(--zia-folder-box-bottom) - var(--zia-folder-bottom-extra, 0px) - var(--zia-drag-bg-grow, 0px)) !important;
+      transition: top 100ms ease-out, bottom 100ms ease-out !important;
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-drop-slot]::before {
+    background-color: var(--zia-folder-hover-bg) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-drop-slot]::after {
+    opacity: 1 !important;
+  }
+
+  /* The folder a tab was dragged out of isn't highlighted, though Firefox
+     keeps it hovered until the mouse next moves (tab dragging) */
+  :root[zen-sidebar-expanded="true"]:not(#zia-none) :is(zen-folder, tab-group:not([split-view-group]))[zia-left]:not([zia-drop-slot]) {
+    &::before {
+      background-color: transparent !important;
+    }
+
+    &::after {
+      opacity: 0 !important;
+    }
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container > label {
+    font-size: var(--zia-text-size) !important;
+    /* in line with the tabs' names below (it started a point and a half left) */
+    translate: 1.5px 0;
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon {
+    translate: 0 var(--zia-folder-icon-offset);
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon svg:not(:has(.icon image:not([href=""]))) {
+    scale: 0.9;
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon svg:has(.icon image:not([href=""])) {
+    & :is(.back, .front, .dots) {
+      display: none !important;
+    }
+
+    & .icon {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+
+    & .icon image {
+      transform: translate(6px, 7px) scale(1.38) !important;
+    }
+  }
+
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container .tab-group-folder-icon:not(:has(.icon image:not([href=""]))) {
+    background-color: var(--zia-folder-mark-color);
+    mask: url("chrome://sine/content/zia/icons/tab-default.svg") center / 16px no-repeat;
+    translate: 0 0;
+
+    & svg :is(.back, .front, .dots) {
+      display: none !important;
+    }
+  }
+
+  :root[zen-sidebar-expanded="true"] zen-folder {
+    &[zia-folder-color="green"] { --zia-folder-swatch: var(--zia-fc-green); }
+    &[zia-folder-color="blue"] { --zia-folder-swatch: var(--zia-fc-blue); }
+    &[zia-folder-color="purple"] { --zia-folder-swatch: var(--zia-fc-purple); }
+    &[zia-folder-color="amber"] { --zia-folder-swatch: var(--zia-fc-amber); }
+    &[zia-folder-color="pink"] { --zia-folder-swatch: var(--zia-fc-pink); }
+    &[zia-folder-color="red"] { --zia-folder-swatch: var(--zia-fc-red); }
+    &[zia-folder-color="orange"] { --zia-folder-swatch: var(--zia-fc-orange); }
+
+    &[zia-folder-color]::after {
+      opacity: 1;
+    }
+
+    &[zia-folder-color]::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent);
+    }
+
+    &[zia-folder-color]:hover::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+  }
+
+  /* Optionally, a closed coloured folder is just its coloured name: the
+     tint and outline come in on hover and stay while it's open (or showing
+     its open tab, or taking a dragged tab) */
+  @media -moz-pref("zia.folders.tint-when-open") {
+    :root[zen-sidebar-expanded="true"] :is(zen-folder[zia-folder-color], tab-group:not([split-view-group]))[collapsed]:not(:hover, [zia-drop-slot], :has(.tabbrowser-tab[selected])) {
+      &::before {
+        background-color: transparent !important;
+      }
+
+      &::after {
+        opacity: 0 !important;
+      }
+    }
+  }
+
+  /* Advanced Tab Groups: a group wears its own colour; gradients arrive via --zia-group-swatch (zia.uc.js) */
+  :root[zen-sidebar-expanded="true"] tab-group:not([split-view-group]) {
+    --zia-folder-swatch: var(--zia-group-swatch, var(--tab-group-background-color, var(--tab-group-color, var(--zia-fc-white))));
+
+    &::after {
+      opacity: 1;
+    }
+
+    &::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent);
+    }
+
+    &:hover::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+
+    &[zia-drop-slot]::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent) !important;
+    }
+  }
+
+  zen-folder > .tab-group-label-container > .zia-folder-close {
+    display: none;
+    list-style-image: url("chrome://browser/skin/zen-icons/close.svg");
+    -moz-context-properties: fill, fill-opacity !important;
+    fill: rgb(255, 255, 255) !important;
+    fill-opacity: var(--zia-folder-mark-opacity) !important;
+    color: rgb(255, 255, 255) !important;
+    opacity: 1 !important;
+    width: var(--zia-close-size);
+    height: var(--zia-close-size);
+    min-width: var(--zia-close-size);
+    padding: 4px;
+    border-radius: calc(var(--zia-close-radius) * var(--zia-squircle-grow));
+    corner-shape: var(--zia-squircle) !important;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+  }
+
+  zen-folder > .tab-group-label-container:hover > .zia-folder-close,
+  zen-folder[zia-hover-held] > .tab-group-label-container > .zia-folder-close {
+    display: flex;
+  }
+
+  zen-folder > .tab-group-label-container > .zia-folder-close:hover {
+    background-color: var(--zia-close-hover-bg);
+  }
+
+  /* The slot's arrow as a letter in a one-letter font (the same arrow its
+     picture was, drawn solid; icons/zia-slot-arrow.ttf), so the light that
+     passes through the words as the folder opens starts on it */
+  @font-face {
+    font-family: "Zia Slot Arrow";
+    src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMiXaNTQAAAEoAAAAYGNtYXAADOBTAAABkAAAADRnbHlmo0LvdAAAAcwAAADSaGVhZDD+a24AAACsAAAANmhoZWEG3AQ3AAAA5AAAACRobXR4BgQAAAAAAYgAAAAIbG9jYQBpAAAAAAHEAAAABm1heHAABwBKAAABCAAAACBuYW1lF2PtXwAAAqAAAAB1cG9zdHN4dNgAAAMYAAAALAABAAAAAQAAgO7sOl8PPPUAAQPoAAAAAObsk+kAAAAA5uyT6QCP/8QDgQL4AAAAAwACAAAAAAAAAAEAAAPo/wYAAAQQAAABHgLyAAEAAAAAAAAAAAAAAAAAAAACAAEAAAACAEgABAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwMCAZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAPz8/PwAA4ADgAAPo/wYAAAPoAPoAAAAAAAAAAAAAAAAAAAAgAAAB9AAABBAAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAADgAP//AADgAP//IAEAAQAAAAAAAAAAAGkAAAAEAI//xAOBAvgAEQAjADUARwAAJQ8DLwMRPwMfAwMXFw8DLwQ/AxcXITc3HwMPBC8DNzcFHwMPAyEvAz8DAjwECxEUFBELBAQLERQUEQsEDwsEBAsRFBQR0AsEBAsRFBQRAVYRFBQRCwQEC9ARFBQRCwQECwFqFBELBAQLERT9dhQRCwQECxEUvBQRDAQEDBEUAggTEQwEBAwRE/4PERMUEQwEBAzQERMUEQwDAwwMAwMMERQTEdAMBAQMERQTEaYEDBEUExEMBAQMERMUEQwEAAAAAAAABAA2AAEAAAAAAAEADgAAAAEAAAAAAAIABwAOAAMAAQQJAAEAHAAVAAMAAQQJAAIADgAxWmlhIFNsb3QgQXJyb3dSZWd1bGFyAFoAaQBhACAAUwBsAG8AdAAgAEEAcgByAG8AdwBSAGUAZwB1AGwAYQByAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAQIFYXJyb3c=) format("truetype");
+    unicode-range: U+E000;
+  }
+
+  /* An open empty folder shows a dashed "Drag tabs here" slot exactly where
+   * the first tab will sit (sized from a real tab by zia.uc.js), outlined in
+   * the folder's colour, or a soft white for white and uncoloured folders.
+   * (A folder emptied by moving its last tab out collapses, zia.uc.js.)
+   * While a tab is dragged in, open or collapsed, the tab wears the dashes.
+   * The slot is drawn on the container so Zen's own folder code never sees an
+   * extra element; it shrinks away alongside the folder's collapse (the same
+   * spring, zia.uc.js), and --zia-slot-y moves it with its folder's header
+   * while rows slide aside for a drag. */
+  /* The slot's dashes, drawn: a 1px line round the tab's corner, in the
+     colour given as stroke (--zia-slot-dash). Firefox's own dashed border or
+     outline spread its dashes to fit each side, so their gaps fell between
+     pixels and ran grey along the top and bottom. zia.uc.js draws each
+     slot's to its size (two dashes centred on each corner, the sides' spaced
+     evenly between, every one on a whole pixel); this is the stand-in until
+     it has. The slot itself shows its folder's dashes live, from a canvas
+     redrawn to size at every step of a sidebar resize
+     (--zia-slot-dashes-live), so they never stretch. */
+  :root {
+    --zia-slot-dashes-image: url("chrome://sine/content/zia/icons/slot-dashes.svg");
+  }
+
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-empty] {
+    --zia-slot-dash: rgba(255, 255, 255, 0.13);
+    --zia-slot-ink: rgba(255, 255, 255, 0.5);
+    --zia-slot-glint: rgba(255, 255, 255, 0.88);
+
+    /* lightened, so it still stands out against the folder's own tint */
+    &[zia-folder-color]:not([zia-folder-color="white"]) {
+      --zia-slot-dash: color-mix(in srgb, color-mix(in srgb, var(--zia-folder-swatch), white 45%) 35%, transparent);
+    }
+
+    & > .tab-group-container::after {
+      content: "\E000\2002 Drag tabs here";
+      font-family: "Zia Slot Arrow", system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      height: var(--zia-slot-h, var(--tab-min-height, 35px));
+      margin-block: var(--zia-slot-mt, 2px) var(--zia-slot-mb, 2px);
+      margin-inline: var(--zia-slot-ms, 16px) var(--zia-slot-me, 7px);
+      overflow: hidden;
+      background: var(--zia-slot-dashes-live, var(--zia-slot-dashes-image)) 0 0 / 100% 100% no-repeat;
+      -moz-context-properties: stroke;
+      stroke: var(--zia-slot-dash);
+      border-radius: var(--zia-tab-radius);
+      color: var(--zia-slot-ink);
+      font-size: 12.5px;
+      white-space: nowrap;
+      translate: 0 var(--zia-slot-y, 0px);
+      pointer-events: none;
+      /* (there at once as the folder opens, as its tabs are; it fades as it
+         closes, below) */
+      transition:
+        opacity 0s,
+        translate 100ms ease-out;
+    }
+
+    /* As the folder opens, a light passes once through the words, left to
+       right, the way an AI's answer shines while it's written, then they rest
+       in their usual grey (the light is the words' background, cut to their
+       letters, the arrow's among them; the dashes stay as they are) */
+    &:not([collapsed]) > .tab-group-container::after {
+      background:
+        linear-gradient(100deg, var(--zia-slot-ink) 40%, var(--zia-slot-glint) 50%, var(--zia-slot-ink) 60%) 0 0 / 300% 100% no-repeat,
+        var(--zia-slot-dashes-live, var(--zia-slot-dashes-image)) 0 0 / 100% 100% no-repeat;
+      background-clip: text, border-box;
+      color: transparent;
+      animation: zia-slot-shine 1.6s cubic-bezier(0.45, 0, 0.25, 1) 0.15s both;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+
+    /* Like a tab, it stays where it sits while the folder opens over it or
+       closes on it (fading out as it closes), and only gives up its room once
+       the folder has shut: the folder's own time, the spring's with folders'
+       spring on, otherwise Zen's (0.18s) */
+    @media -moz-pref("zia.folders.bounce") {
+      & > .tab-group-container::after {
+        --zia-slot-time: var(--zia-spring-time);
+      }
+    }
+
+    /* (a folder inside a closed folder keeps it hidden too: with a tab
+       selected in the outer folder, Zen shows that tab alone) */
+    /* (it fades as the folder's tabs do as it closes over them, 06-tab-
+       animations: quicker, it was gone before the folder had moved, a snap) */
+    &[collapsed] > .tab-group-container::after,
+    :is(zen-folder, tab-group:not([split-view-group]))[collapsed] & > .tab-group-container::after {
+      height: 0;
+      margin-block: 0;
+      opacity: 0;
+      transition:
+        height 0s var(--zia-slot-time, 0.18s),
+        margin 0s var(--zia-slot-time, 0.18s),
+        opacity 220ms ease-in,
+        translate 100ms ease-out;
+    }
+    /* (there it shrinks away with the rest Zen hides, rather than waiting
+       for a folder of its own to shut) */
+    :is(zen-folder, tab-group:not([split-view-group]))[collapsed] &:not([collapsed]) > .tab-group-container::after {
+      transition:
+        height var(--zia-slot-time, 0.18s) cubic-bezier(0.42, 0, 0.58, 1),
+        margin var(--zia-slot-time, 0.18s) cubic-bezier(0.42, 0, 0.58, 1),
+        opacity var(--zia-slot-time, 0.18s) ease-out,
+        translate 100ms ease-out;
+    }
+
+    /* A tab dragged in takes the slot's place: the slot fades but keeps its
+     * room (the layout never changes mid-drag), and the tab, which would
+     * cover it anyway, carries its dashes instead (below). */
+    &[zia-drop-slot]:not([collapsed]) > .tab-group-container::after {
+      opacity: 0;
+      transition: opacity 100ms ease;
+    }
+
+    /* (back as a tab dragged in goes out again, it fades in) */
+    :root[zia-dragging-tab] &:not([collapsed]) > .tab-group-container::after {
+      transition:
+        opacity 100ms ease,
+        translate 100ms ease-out;
+    }
+
+    &:has(> .tab-group-label-container[zia-dragging]) > .tab-group-container::after {
+      transition: none;
+    }
+  }
+
+  /* A tab dragged into an empty folder, open or collapsed, wears the slot's
+   * dashes, so the drop spot stays marked while the tab is over it. */
+  :root[zen-sidebar-expanded="true"] .tabbrowser-tab[zia-dragging][zia-into-empty] > .tab-stack > .tab-background {
+    background-image: var(--zia-slot-dashes-image) !important;
+    background-size: 100% 100% !important;
+    background-repeat: no-repeat !important;
+    -moz-context-properties: stroke !important;
+    stroke: var(--zia-slot-dash) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] tab-group[split-view-group][zia-dragging][zia-into-empty] > .tab-group-container {
+    outline: 1px dashed var(--zia-slot-dash) !important;
+    outline-offset: -1px !important;
+  }
+
+  /* A coloured folder keeps its usual colour while a tab is dragged into it
+   * (its shine marks it as the target): not the plain hover wash, and not the
+   * hover tint either, which flickered off and on again as the tab dropped. */
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-folder-color]:not([zia-folder-color="white"])[zia-drop-slot]::before {
+    background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-wash), transparent) !important;
+  }
+
+  /* The selected tab stays dark on a folder's lighter box, as in Dia: its
+   * see-through black would otherwise take on the box's lightening and turn
+   * grey. Set only while the box shows (hovered, held, taking a drop, or
+   * coloured), so on a bare folder it matches the tabs outside. */
+  :root[zen-sidebar-expanded="true"] :is(zen-folder:is(:hover, [zia-hover-held], [zia-drop-slot], [zia-folder-color]), tab-group:not([split-view-group])) {
+    --zia-active-tab-bg: var(--zia-active-tab-bg-folder);
+  }
+
+  /* A folder just dropped keeps its hover box until the pointer leaves
+     (tab dragging, zia-hover-held) */
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group]))[zia-hover-held] {
+    &::before {
+      background-color: var(--zia-folder-hover-bg);
+    }
+
+    &::after {
+      opacity: 1;
+    }
+
+    &:is([zia-folder-color], tab-group)::before {
+      background-color: color-mix(in srgb, var(--zia-folder-swatch) var(--zia-folder-tint), transparent);
+    }
+  }
+
+  /* While a folder opens or closes, its tabs sit in their places and the
+     folder clips them as its height grows or shrinks (zia.uc.js) */
+  .tab-group-container[zia-folder-holding] {
+    overflow-y: clip !important;
+  }
+
+  /* A space collapsed (its name clicked) with a tab open in one of its
+     folders: Zen keeps just that tab, and hides its folder's name too. The
+     folder's name stays (and any folder it's in), so the tab isn't left
+     floating on its own. Marked on the space while it's collapsed and until
+     it has finished opening again (zia.uc.js): Zen leaves the name at no
+     height, which showed for a moment as it opened. */
+  zen-workspace[zia-keep-folder-names] :is(zen-folder, tab-group:not([split-view-group])):has(.tabbrowser-tab[selected]) > .tab-group-label-container {
+    /* (Zen's own height for it, which its collapse animates to nothing) */
+    height: calc(var(--tab-margin-block) * 2 + var(--tab-min-height)) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  /* ...and the tab keeps its place under it: Zen pulls it out to the edge
+     when the space collapses, as it would be with its folder hidden */
+  zen-workspace[zia-keep-folder-names] .tab-group-container > :is(.tabbrowser-tab[selected], tab-group[split-view-group]:has(.tabbrowser-tab[selected])) {
+    --zen-folder-indent: 14px !important;
+  }
+
+  /* The same inside a closed folder showing its selected tab: a folder in it
+     holding that tab (or the one it goes on showing once another is
+     selected) keeps its name, with the tab under it, as it would be
+     open. Zen hides the name and pulls the tab out to the closed folder's
+     edge, which left the inner folder's box round the lone tab. (Not with the
+     space's pinned tabs tucked away, which hide the closed folder's name and
+     that tab: the inner folder's name was left there on its own.) */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]):not(zen-workspace[collapsedpinnedtabs] *) :is(zen-folder, tab-group:not([split-view-group])):is(:has(.tabbrowser-tab:is([selected], [folder-active="true"])), [zia-keeps-name]) > .tab-group-label-container,
+  :root:not(#zia-none) zen-folder[zia-revealing] [zia-keeps-name] > .tab-group-label-container {
+    height: calc(var(--tab-margin-block) * 2 + var(--tab-min-height)) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-container > :is(.tabbrowser-tab:is([selected], [folder-active="true"], [zia-kept-tab]), tab-group[split-view-group]:has(.tabbrowser-tab:is([selected], [folder-active="true"]))) {
+    --zen-folder-indent: 14px !important;
+  }
+
+  /* Zen leaves the other tabs in that inner folder at their full height (it
+     only shrinks the closed folder's own), see-through, so the inner folder's
+     box stretched far below the tab shown. They shrink away with the rest:
+     no height, so their minimum height, which can be animated, sets it. (Not
+     once that inner folder's name is clicked: it opens where it is, zia.uc.js.) */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([selected], [visuallyselected], [folder-active="true"], [zia-kept-tab], [atg-folder-active], tab-group[split-view-group]:has(.tabbrowser-tab:is([selected], [visuallyselected], [folder-active="true"])) .tabbrowser-tab, :is([zia-open-in-closed], [zia-closing-in-closed]) .tabbrowser-tab) {
+    height: 0 !important;
+    min-height: 0 !important;
+    margin-block: 0 !important;
+    overflow: clip !important;
+    transition:
+      min-height 0.18s ease-in-out,
+      margin-block 0.18s ease-in-out,
+      opacity 0.18s ease-in-out !important;
+  }
+
+  /* ...and a folder in it that Zen hides goes entirely: its box and outline
+     stayed as a thin line that could still be hovered, and, open, its room at
+     the bottom left a gap under the tab shown */
+  :root:not(#zia-none) zen-folder[collapsed]:is([has-active], [zia-was-active]) :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab:is([selected], [folder-active="true"])), [zia-keeps-name], :is([zia-open-in-closed], [zia-closing-in-closed]) *) {
+    pointer-events: none;
+    padding-bottom: 0 !important;
+    transition: padding-bottom 0.18s ease-in-out !important;
+
+    &::before,
+    &::after {
+      opacity: 0 !important;
+    }
+  }
+
+  /* Letting go of that tab (zia.uc.js), the folder keeps its layout a
+     moment while it fades, the inner folder's name with it */
+  zen-folder[collapsed][zia-was-active] > .tab-group-container > .zen-tab-group-start {
+    margin-top: 0 !important;
+  }
+
+  :root:not(#zia-none):not(#zia-none-2) zen-folder[collapsed][zia-was-active] :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    opacity: 0 !important;
+    transition: opacity 0.15s ease-in !important;
+  }
+
+  /* ...and the folders it hides go entirely: Zen shrinks their contents to
+     nothing, but their colour and outline stayed, squashed into a thin
+     bright line above the kept folder */
+  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::before,
+  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::after {
+    opacity: 0 !important;
+  }
+
+  /* A folder whose tab was just dragged out, held while it eases shut: its
+     box keeps its bottom where it was (zia.uc.js) */
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-holding]::before,
+  :root[zen-sidebar-expanded="true"] zen-folder[zia-holding]::after {
+    bottom: var(--zia-hold-inset) !important;
+  }
+
+
+  @keyframes zia-slot-shine {
+    from {
+      background-position: 100% 0;
+    }
+
+    to {
+      background-position: 0 0;
+    }
+  }
+}

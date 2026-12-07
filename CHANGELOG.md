@@ -4,6 +4,18 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.54] — 2026-12-07
+
+### Added
+- **Opt-in Liquid glass folders** (`zia.folders.glass`, off by default in Zia Settings → Sidebar and folders):
+  - Restored glass folder boxes, shine, colour tints, close buttons, empty-folder slots, and glass folder icons/archive boxes behind `zia.folders.glass`, along with `zia.folders.bounce`, `zia.folders.tint-when-open`, and `zia.folders.tint-card` with live toggling.
+
+### Fixed
+- **Single-toolbar mode layout, pinned extensions, and URL bar** (`[zen-single-toolbar="true"]`):
+  - Reduced the top-row space indicator (`#zia-space-label`) to icon-only and constrained `#zen-sidebar-top-buttons` so toolbar items overflow cleanly into `>>` instead of spilling past the sidebar.
+  - Restored default Zen's `#zen-overflow-extensions-list` grid and native extension button transitions.
+  - Prevented site-colour ink from tinting the sidebar URL bar (and top-right window controls) and restored default Zen's closed sidebar URL bar styling.
+
 ## [2.122.53] — 2026-12-01
 
 ### Fixed

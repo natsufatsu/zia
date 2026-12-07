@@ -1,14 +1,14 @@
 /* the address in the toolbar's ink (with Zia's address bar; Zen's keeps
    its own, softer) */
 @media -moz-pref("zia.urlbar.zia-look") {
-  #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: rgb(255, 255, 255) !important;
   }
-  :root[zia-site-dark="true"] #urlbar:not([breakout-extend]) .urlbar-input {
+  :root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   }
 
-  :root[zia-site-light="true"] #urlbar:not([breakout-extend]) .urlbar-input {
+  :root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: var(--zia-light-ink) !important;
   }
 }
@@ -132,6 +132,32 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 
 :root[zen-sidebar-expanded="true"] .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
   margin-inline-end: var(--zia-tab-right-fix, 0px) !important;
+}
+
+@media -moz-pref("zia.folders.glass") {
+  :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    font-weight: var(--zia-folder-weight) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) .tabbrowser-tab:not([zen-essential]) > .tab-stack > :is(.tab-background, .tab-content) {
+    margin-inline-end: calc(var(--zia-folder-right-fix, 0px) + 3 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    padding-inline-end: calc(var(--zia-folder-right-fix, 0px) + var(--zia-folder-inner-gap, 5px)) !important;
+  }
+
+  :root[zen-sidebar-expanded="true"] :is(zen-folder, tab-group:not([split-view-group])) :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-label-container {
+    padding-inline-end: calc(var(--zia-folder-right-fix, 0px) + 2 * var(--zia-folder-inner-gap, 5px)) !important;
+  }
 }
 
 /* As in Dia, a tab that isn't the one you're on is a little dimmer, hovered

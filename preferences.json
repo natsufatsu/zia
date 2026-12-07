@@ -114,6 +114,27 @@
   },
   {
     "type": "checkbox",
+    "label": "A coloured folder's hover card takes its colour",
+    "property": "zia.folders.tint-card",
+    "defaultValue": false,
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.features.tab-hover-cards",
+          "value": true
+        }
+      },
+      {
+        "if": {
+          "property": "zia.folders.glass",
+          "value": true
+        }
+      }
+    ],
+    "operator": "AND"
+  },
+  {
+    "type": "checkbox",
     "label": "Sound bars on playing tabs (off: Zen's speaker)",
     "property": "zia.tabs.sound-bars",
     "defaultValue": true
@@ -358,6 +379,40 @@
     "property": "zia.spaces.collapse-icons",
     "since": "2.112.0",
     "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "label": "Liquid glass folders (off: Zen's own)",
+    "property": "zia.folders.glass",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "label": "Folders open and close with a spring",
+    "property": "zia.folders.bounce",
+    "defaultValue": true,
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.folders.glass",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Coloured folders show their colour only when hovered or open",
+    "property": "zia.folders.tint-when-open",
+    "defaultValue": false,
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.folders.glass",
+          "value": true
+        }
+      }
+    ]
   },
   {
     "type": "checkbox",
