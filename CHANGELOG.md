@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.56] — 2026-12-07
+
+### Changed
+- **Single-toolbar URL bar icon insets and text alignment** ([`02-address-bar.css`](src/css/02-address-bar.css)):
+  - Shifted `#identity-box` 1px right (`margin-inline-start: 1px`) so `#zen-site-data-icon-button` has equal 5px left, top, and bottom insets inside the sidebar URL bar.
+  - Aligned `.urlbar-input-box` left edge with sidebar folder and tab labels (`3px` margin-inline-start by default, `4.5px` when `zia.folders.glass` is enabled).
+
 ## [2.122.55] — 2026-12-07
 
 ### Changed

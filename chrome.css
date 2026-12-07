@@ -1332,16 +1332,29 @@
 }
 
 /* Single toolbar mode: move the site-data / extensions button to the left
-   of the URL bar while keeping page actions, pinned extensions, and copy-link
-   on the right. Keep it visible so the URL text doesn't shift on sidebar hover. */
+   of the URL bar (inset 5px on left/top/bottom inside the pill) while keeping
+   page actions, pinned extensions, and copy-link on the right, and align the
+   URL text with the sidebar folder and tab labels below. Keep the button
+   visible so the URL text doesn't shift on sidebar hover. */
 :root[zen-single-toolbar="true"]:not([zen-has-empty-tab="true"], [zen-little-window="true"]) #urlbar:not([breakout-extend]) {
   & #identity-box {
     order: 0 !important;
+    margin-inline-start: 1px !important;
   }
 
   & #zen-site-data-icon-button {
     opacity: 1 !important;
     visibility: visible !important;
+  }
+
+  & .urlbar-input-box {
+    margin-inline-start: 3px !important;
+  }
+}
+
+@media -moz-pref("zia.folders.glass") {
+  :root[zen-single-toolbar="true"]:not([zen-has-empty-tab="true"], [zen-little-window="true"]) #urlbar:not([breakout-extend]) .urlbar-input-box {
+    margin-inline-start: 4.5px !important;
   }
 }
 
