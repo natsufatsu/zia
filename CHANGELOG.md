@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.60] — 2026-12-08
+
+### Fixed
+- **Multiple-toolbar compact mode top row spacing** ([`16-compact-mode.css`](src/css/16-compact-mode.css)):
+  - Removed the double-subtracted top margin (`-4.5px` / `-1.5px`) on `#zen-sidebar-top-buttons` in compact multiple-toolbar mode (`calc(var(--zia-top-row-space) - 6.5px)` = `0px` over `#titlebar`'s `5px` compact padding), restoring even `7px` top padding matching non-compact mode, `8px` bottom gap, `9px` left inset, and vertical centering with `#back-button`.
+
 ## [2.122.59] — 2026-12-08
 
 ### Fixed

@@ -15,15 +15,11 @@
   margin-block-start: calc(var(--zia-top-row-space) - 8px) !important;
 }
 
-/* With the toolbar staying up beside it, the flyout sidebar's top row lines up with the
-   toolbar's buttons: the sidebar floats half a card gap down (below), and the row came out
-   that much lower than the back and reload buttons (thanks sapphired) */
-@media not -moz-pref("zen.view.compact.hide-toolbar") {
-  @media not -moz-pref("zia.compact.hide-toolbar") {
-    :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"]) #titlebar > #zen-sidebar-top-buttons {
-      margin-block-start: calc(var(--zia-top-row-space) - 8px + var(--zia-card-top-gap) - 6px - max(var(--zia-card-gap), 6px) / 2) !important;
-    }
-  }
+/* In compact multiple-toolbar mode, #titlebar already carries Zen's 5px compact padding,
+   so zero extra top margin keeps the workspace pill / buttons 7px from the flyout's top
+   edge (matching non-compact's 7px/8px/9px spacing) and vertically centered with #back-button. */
+:root[zen-compact-mode="true"]:not([zen-single-toolbar="true"]) #titlebar > #zen-sidebar-top-buttons {
+  margin-block-start: calc(var(--zia-top-row-space) - 6.5px) !important;
 }
 
 /* While Zen slides the sidebar in or out on switching compact mode, the
