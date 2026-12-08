@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.65] — 2026-12-08
+
+### Changed
+- **Essential tabs top padding in multiple-toolbar mode** ([`06-folders-and-sidebar.css`](src/css/06-folders-and-sidebar.css)):
+  - Added `padding-top: calc(var(--zen-toolbox-padding, 6px) + 4px) !important` (`9px`) on `.zen-essentials-container:not(:empty)` when `#zia-workspace-slot` is in the top row (`:not([zen-single-toolbar="true"], [zia-space-name-in-list="true"])`), increasing spacing above the first row of essential tabs without shifting workspaces without essentials.
+
 ## [2.122.64] — 2026-12-08
 
 ### Changed

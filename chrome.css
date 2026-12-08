@@ -2860,6 +2860,12 @@ zen-split-fake-tab {
   padding-bottom: var(--zia-essential-bottom-space) !important;
 }
 
+/* Add breathing room above the first row of essentials when multiple-toolbar mode pulls
+   #zen-sidebar-top-buttons' bottom margin up to align empty/folder-first workspaces. */
+:root[zen-sidebar-expanded="true"][zia-workspace-slot="true"]:not([zen-single-toolbar="true"], [zia-space-name-in-list="true"]) .zen-essentials-container:not(:empty) {
+  padding-top: calc(var(--zen-toolbox-padding, 6px) + 4px) !important;
+}
+
 .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background {
   background: var(--zia-essential-bg) !important;
   box-shadow: var(--zia-glass-edge) !important;
