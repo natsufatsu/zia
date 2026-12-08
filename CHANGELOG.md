@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.64] — 2026-12-08
+
+### Changed
+- **Multiple-toolbar top row bottom spacing** ([`06-folders-and-sidebar.css`](src/css/06-folders-and-sidebar.css)):
+  - Adjusted `#zen-sidebar-top-buttons` `margin-block-end` by 1 more pixel (`0px` → `-1px`, `calc(var(--zia-top-row-space) - 7.5px)`) in multiple-toolbar mode so the sidebar divider lines up flush with the top navbar's bottom border.
+
 ## [2.122.63] — 2026-12-08
 
 ### Changed
