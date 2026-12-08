@@ -8697,7 +8697,29 @@
     if (!navBar) {
       return;
     }
+    const toolbox = document.getElementById("navigator-toolbox");
+    const urlbar = document.getElementById("urlbar");
+    const SIDEBAR_SHOWN_ATTRS = [
+      "zen-has-hover",
+      "zen-user-show",
+      "zen-has-empty-tab",
+      "flash-popup",
+      "has-popup-menu",
+      "movingtab",
+      "zen-compact-mode-active",
+    ];
+    const COMPACT_CLOSE_MS = 260;
+
     const inCompactMode = () => root.getAttribute("zen-compact-mode") === "true";
+    const hideToolbarWithSidebar = () => Services.prefs.getBoolPref("zia.compact.hide-toolbar", false);
+    const zenHideToolbar = () => Services.prefs.getBoolPref("zen.view.compact.hide-toolbar", false);
+    const isPanelShown = () => inCompactMode() && !!toolbox && SIDEBAR_SHOWN_ATTRS.some((name) => toolbox.hasAttribute(name));
+    const isSidebarVisible = () =>
+      inCompactMode() &&
+      !!toolbox &&
+      (SIDEBAR_SHOWN_ATTRS.some((name) => toolbox.hasAttribute(name)) ||
+        root.getAttribute("zen-renaming-tab") === "true" ||
+        toolbox.hasAttribute("zia-renaming-group-input"));
 
     function moveTopRow() {
       if (!inCompactMode()) {
@@ -8736,14 +8758,55 @@
 
     new MutationObserver(moveTopRow).observe(navBar, { childList: true });
 
-    const toolbox = document.getElementById("navigator-toolbox");
-    const SIDEBAR_SHOWN_ATTRS = ["zen-has-hover", "zen-user-show", "zen-has-empty-tab", "flash-popup", "has-popup-menu", "movingtab", "zen-compact-mode-active"];
+    let hideTimer = 0;
+    let overflowTimer = 0;
+    let groupRenameObs = null;
 
-    const isPanelShown = () => inCompactMode() && !!toolbox && SIDEBAR_SHOWN_ATTRS.some((name) => toolbox.hasAttribute(name));
+    function clearCompactHidden() {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = 0;
+      }
+      document.getElementById("titlebar")?.removeAttribute("zia-compact-hidden");
+    }
 
-    function syncPanelOpen() {
-      setFlag("zia-panel-open", isPanelShown());
-      followCover();
+    function applyCompactHidden() {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = 0;
+      }
+      if (
+        !inCompactMode() ||
+        !toolbox ||
+        isSidebarVisible() ||
+        toolbox.getAttribute("animate") === "true" ||
+        root.hasAttribute("zen-compact-animating")
+      ) {
+        return;
+      }
+      document.getElementById("titlebar")?.setAttribute("zia-compact-hidden", "true");
+    }
+
+    function syncCompactHidden(immediate = false) {
+      if (
+        !inCompactMode() ||
+        !toolbox ||
+        isSidebarVisible() ||
+        toolbox.getAttribute("animate") === "true" ||
+        root.hasAttribute("zen-compact-animating")
+      ) {
+        clearCompactHidden();
+        return;
+      }
+      const titlebar = document.getElementById("titlebar");
+      if (!titlebar || titlebar.hasAttribute("zia-compact-hidden")) {
+        return;
+      }
+      if (immediate) {
+        applyCompactHidden();
+      } else if (!hideTimer) {
+        hideTimer = setTimeout(applyCompactHidden, COMPACT_CLOSE_MS);
+      }
     }
 
     // The top toolbar stays up while the sidebar is out, cut away only where
@@ -8757,10 +8820,51 @@
       } catch {}
       return el.getBoundingClientRect();
     };
-    const covered = () => [
-      document.getElementById("zen-appcontent-navbar-container"),
-      document.getElementById("urlbar"),
-    ].filter((el) => el && !toolbox?.contains(el));
+    const covered = () =>
+      [document.getElementById("zen-appcontent-navbar-container"), document.getElementById("urlbar")].filter(
+        (el) => el && !toolbox?.contains(el)
+      );
+    const needsToolbarCut = () => {
+      if (!inCompactMode() || !toolbox || root.getAttribute("zen-single-toolbar") === "true" || hideToolbarWithSidebar()) {
+        return false;
+      }
+      if (zenHideToolbar()) {
+        const wrapper = document.getElementById("zen-appcontent-navbar-wrapper");
+        return (
+          !!wrapper &&
+          (wrapper.hasAttribute("zen-has-hover") ||
+            wrapper.hasAttribute("has-popup-menu") ||
+            wrapper.hasAttribute("zen-compact-mode-active"))
+        );
+      }
+      return true;
+    };
+    let coverFrame = 0;
+    let coverStill = 0;
+    let coverLast = "";
+    let coverGeom = null;
+    function parseTranslateX(val, width, rightSide) {
+      if (!val || val === "none") {
+        return 0;
+      }
+      const s = String(val).trim();
+      if (/^-?[\d.]+px$/i.test(s)) {
+        return parseFloat(s);
+      }
+      if (/^-?[\d.]+%$/i.test(s)) {
+        return (parseFloat(s) / 100) * width;
+      }
+      return rightSide ? width : -width;
+    }
+    function clearToolbarCut() {
+      for (const el of covered()) {
+        if (el.style.clipPath) {
+          el.style.clipPath = "";
+        }
+      }
+      coverLast = "";
+      coverStill = 8;
+    }
     function cutUnder(el, over) {
       let start = 0;
       let end = 0;
@@ -8779,78 +8883,416 @@
       }
       return clip;
     }
-    let coverFrame = 0;
-    let coverStill = 0;
-    let coverLast = "";
-    let coverPad = null;
     function cover() {
       coverFrame = 0;
-      const compact = inCompactMode() && !!toolbox;
+      if (!needsToolbarCut()) {
+        clearToolbarCut();
+        return;
+      }
       let over = null;
-      if (compact) {
-        // (the sidebar's own card: the toolbox's padding round it is clear;
-        // avoid forcing a synchronous style/layout flush during workspace switch start)
-        const wsSwitching = !!(window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace);
-        const box = wsSwitching && typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
-          ? window.windowUtils.getBoundsWithoutFlushing(toolbox)
-          : toolbox.getBoundingClientRect();
-        if (box.right > 0 && box.left < window.innerWidth) {
-          if (!coverPad && !wsSwitching) {
-            const style = getComputedStyle(toolbox);
-            coverPad = {
-              left: parseFloat(style.paddingLeft) || 0,
-              right: parseFloat(style.paddingRight) || 0,
-            };
-          }
-          const pad = coverPad || { left: 0, right: 0 };
-          const left = box.left + pad.left;
-          const right = box.right - pad.right;
-          if (right > 0 && left < window.innerWidth) {
-            over = { left, right, top: box.top, bottom: box.bottom, width: Math.max(0, right - left) };
-          }
+      let animRunning = false;
+      const wsSwitching = !!(window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace);
+      const rawBox = boundsOf(toolbox);
+      if (!coverGeom && !wsSwitching) {
+        const style = getComputedStyle(toolbox);
+        coverGeom = {
+          padLeft: parseFloat(style.paddingLeft) || 0,
+          padRight: parseFloat(style.paddingRight) || 0,
+          left: parseFloat(style.left) || 0,
+          right: parseFloat(style.right) || 0,
+        };
+      }
+      let boxLeft = rawBox.left;
+      let boxRight = rawBox.right;
+      const anim = toolbox
+        .getAnimations()
+        .find((a) => a.transitionProperty === "translate" && a.playState === "running");
+      if (anim && coverGeom && rawBox.width > 0) {
+        const progress = anim.effect?.getComputedTiming?.().progress;
+        if (typeof progress === "number") {
+          animRunning = true;
+          const rightSide = root.getAttribute("zen-right-side") === "true";
+          const kfs = anim.effect.getKeyframes();
+          const fromX = parseTranslateX(kfs[0]?.translate, rawBox.width, rightSide);
+          const toX = parseTranslateX(kfs[kfs.length - 1]?.translate, rawBox.width, rightSide);
+          const curX = fromX + (toX - fromX) * progress;
+          const baseLeft = rightSide ? window.innerWidth - coverGeom.right - rawBox.width : coverGeom.left;
+          boxLeft = baseLeft + curX;
+          boxRight = boxLeft + rawBox.width;
         }
       }
-      const now = covered().map((el) => cutUnder(el, over && over.width ? over : null)).join("|");
+      if (boxRight > 0 && boxLeft < window.innerWidth) {
+        const pad = coverGeom || { padLeft: 0, padRight: 0 };
+        const left = boxLeft + pad.padLeft;
+        const right = boxRight - pad.padRight;
+        if (right > 0 && left < window.innerWidth) {
+          over = { left, right, top: rawBox.top, bottom: rawBox.bottom, width: Math.max(0, right - left) };
+        }
+      }
+      const now = covered()
+        .map((el) => cutUnder(el, over && over.width ? over : null))
+        .join("|");
       coverStill = now === coverLast ? coverStill + 1 : 0;
       coverLast = now;
-      if (!compact || (!over && !now && !isPanelShown())) {
+      if (animRunning) {
+        coverStill = 0;
+      }
+      if (!animRunning && ((!over && !now && !isPanelShown()) || coverStill >= 8)) {
         coverStill = 8;
         return;
       }
-      if (coverStill < 8) {
-        coverFrame = requestAnimationFrame(cover);
-      }
+      coverFrame = requestAnimationFrame(cover);
     }
     function followCover() {
+      if (!needsToolbarCut()) {
+        if (coverFrame) {
+          cancelAnimationFrame(coverFrame);
+          coverFrame = 0;
+        }
+        clearToolbarCut();
+        return;
+      }
       coverStill = 0;
       if (!coverFrame) {
         coverFrame = requestAnimationFrame(cover);
       }
     }
 
+    function syncPanelOpen() {
+      setFlag("zia-panel-open", hideToolbarWithSidebar() && isPanelShown());
+      syncCompactHidden();
+      followCover();
+    }
+
+    function syncFloatingUrlbar() {
+      const titlebar = document.getElementById("titlebar");
+      if (!titlebar || !urlbar) {
+        return;
+      }
+      const floating = urlbar.hasAttribute("open") && urlbar.getAttribute("zen-floating-urlbar") === "true";
+      setAttr(titlebar, "zia-floating-urlbar", floating ? "true" : null);
+    }
+
+    function syncRenamingGroupInput() {
+      if (!toolbox) {
+        return;
+      }
+      if (root.getAttribute("zen-renaming-group") !== "true") {
+        if (groupRenameObs) {
+          groupRenameObs.disconnect();
+          groupRenameObs = null;
+        }
+        if (toolbox.hasAttribute("zia-renaming-group-input")) {
+          toolbox.removeAttribute("zia-renaming-group-input");
+          syncCompactHidden();
+        }
+        return;
+      }
+      const updateGroupInputFlag = () => {
+        const input = document.getElementById("tab-label-input");
+        const hasInput = !!input && toolbox.contains(input);
+        if (hasInput !== toolbox.hasAttribute("zia-renaming-group-input")) {
+          setAttr(toolbox, "zia-renaming-group-input", hasInput ? "true" : null);
+          syncCompactHidden();
+        }
+      };
+      if (!groupRenameObs) {
+        groupRenameObs = new MutationObserver(updateGroupInputFlag);
+        groupRenameObs.observe(toolbox, { childList: true, subtree: true });
+      }
+      updateGroupInputFlag();
+    }
+
+    let lastSepBtn = null;
+    let lastWsIndicator = null;
+    function syncToolboxHover() {
+      const hovered = !!toolbox && toolbox.getAttribute("zen-has-implicit-hover") === "true";
+      if (toolbox && toolbox.contains(navBar)) {
+        setAttr(navBar, "zia-tb-hover", hovered ? "true" : null);
+      } else {
+        navBar.removeAttribute("zia-tb-hover");
+      }
+
+      const activeWs =
+        window.gZenWorkspaces?.activeWorkspaceElement || document.querySelector("zen-workspace[active], .zen-workspace-tabs-section[active]");
+      const sepBtn = activeWs?.querySelector(".pinned-tabs-container-separator toolbarbutton") || null;
+      if (lastSepBtn && lastSepBtn !== sepBtn) {
+        lastSepBtn.removeAttribute("zia-tb-hover");
+      }
+      lastSepBtn = sepBtn;
+      if (sepBtn) {
+        setAttr(sepBtn, "zia-tb-hover", hovered ? "true" : null);
+      }
+
+      let wsIndicator = null;
+      if (root.getAttribute("zen-unsynced-window") === "true") {
+        wsIndicator =
+          document.querySelector("#zia-workspace-slot > .zen-current-workspace-indicator") ||
+          activeWs?.querySelector(".zen-current-workspace-indicator") ||
+          null;
+      }
+      if (lastWsIndicator && lastWsIndicator !== wsIndicator) {
+        lastWsIndicator.removeAttribute("zia-tb-hover");
+      }
+      lastWsIndicator = wsIndicator;
+      if (wsIndicator) {
+        setAttr(wsIndicator, "zia-tb-hover", hovered ? "true" : null);
+      }
+    }
+
+    // Rewrite Zen's O(N) descendant #titlebar and #navigator-toolbox[zen-has-implicit-hover]
+    // rules so hover open/close avoids 100k-node selector invalidations and #titlebar
+    // visibility transitions.
+    let patchedCompactTitlebar = false;
+    let patchedImplicitHover = false;
+    function patchCompactHoverRules() {
+      if (!toolbox || (patchedCompactTitlebar && patchedImplicitHover)) {
+        return;
+      }
+      let compactTitlebarPatched = 0;
+      let implicitHoverPatched = 0;
+
+      const splitTopLevelCommas = (text) => {
+        const parts = [];
+        let depth = 0;
+        let start = 0;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (ch === "(" || ch === "[") {
+            depth++;
+          } else if ((ch === ")" || ch === "]") && depth > 0) {
+            depth--;
+          } else if (ch === "," && depth === 0) {
+            parts.push(text.slice(start, i).trim());
+            start = i + 1;
+          }
+        }
+        parts.push(text.slice(start).trim());
+        return parts;
+      };
+
+      const isToolboxSelector = (sel, parentIsToolbox) => {
+        const branches = splitTopLevelCommas(sel);
+        const isDirect =
+          sel.includes("#navigator-toolbox") &&
+          !sel.includes("#titlebar") &&
+          !sel.includes("#zen-") &&
+          branches.every((b) => /#navigator-toolbox(?::[a-z-]+\([^)]*\)|\[[^\]]*\]|\.[a-z0-9_-]+)*$/i.test(b));
+        const isNested =
+          parentIsToolbox && branches.every((b) => /(?:^|[\s>+~])&(?::[a-z-]+\([^)]*\)|\[[^\]]*\]|\.[a-z0-9_-]+)*$/i.test(b));
+        return isDirect || isNested;
+      };
+
+      const patchRule = (rule, parentIsToolbox, sheetHref) => {
+        const sel = rule.selectorText;
+        if (!sel) {
+          return parentIsToolbox;
+        }
+        const nextIsToolbox = isToolboxSelector(sel, parentIsToolbox);
+
+        if (sheetHref.includes("zen-compact-mode.css")) {
+          if (sel.includes("#navigator-toolbox") && sel.includes("#titlebar")) {
+            rule.selectorText = sel.replace(/(#navigator-toolbox(?::[a-z-]+\([^)]*\)|\[[^\]]*\])*)\s+(#titlebar\b)/g, "$1 > $2");
+            rule.style?.removeProperty("visibility");
+            rule.style?.removeProperty("transition");
+            compactTitlebarPatched++;
+          } else if (parentIsToolbox && /^\s*(?:&\s+)?#titlebar\b/.test(sel)) {
+            rule.selectorText = sel.replace(/^\s*(?:&\s+)?(#titlebar\b)/, "& > $1");
+            rule.style?.removeProperty("visibility");
+            rule.style?.removeProperty("transition");
+            compactTitlebarPatched++;
+          }
+        }
+
+        const latestSel = rule.selectorText || sel;
+        if (latestSel.includes("zen-has-implicit-hover")) {
+          if (sheetHref.includes("urlbar.css") || sheetHref.includes("zen-omnibox.css")) {
+            const rewritten = latestSel.replace(/#navigator-toolbox\[zen-has-implicit-hover=["']true["']\]/g, '#nav-bar[zia-tb-hover="true"]');
+            if (rewritten !== latestSel) {
+              rule.selectorText = rewritten;
+              implicitHoverPatched++;
+            }
+          } else if (
+            sheetHref.includes("zen-tabs") ||
+            sheetHref.includes("vertical-tabs.css") ||
+            sheetHref.includes("zen-workspaces.css")
+          ) {
+            const rewritten = latestSel.replace(/#navigator-toolbox\[zen-has-implicit-hover=["']true["']\]\s+&/g, '&[zia-tb-hover="true"]');
+            if (rewritten !== latestSel) {
+              rule.selectorText = rewritten;
+              implicitHoverPatched++;
+            }
+          }
+        }
+
+        return nextIsToolbox;
+      };
+
+      const walk = (rules, parentIsToolbox, sheetHref) => {
+        for (const rule of rules) {
+          let nextIsToolbox = parentIsToolbox;
+          if (rule.type === 1) {
+            nextIsToolbox = patchRule(rule, parentIsToolbox, sheetHref);
+          }
+          if (rule.styleSheet) {
+            try {
+              const subHref = rule.styleSheet.href || sheetHref;
+              walk(rule.styleSheet.cssRules, false, subHref);
+            } catch {}
+          }
+          if (rule.cssRules) {
+            try {
+              walk(rule.cssRules, nextIsToolbox, sheetHref);
+            } catch {}
+          }
+        }
+      };
+
+      try {
+        for (const sheet of document.styleSheets) {
+          try {
+            walk(sheet.cssRules, false, sheet.href || "");
+          } catch {}
+        }
+      } catch {}
+
+      if (compactTitlebarPatched >= 2) {
+        patchedCompactTitlebar = true;
+      }
+      if (implicitHoverPatched >= 3) {
+        patchedImplicitHover = true;
+      }
+      syncToolboxHover();
+    }
+
+    // Clear clip synchronously before hover-open starts, and defer Zen's synchronous
+    // gURLBar.updateTextOverflow() flush until after the 220ms close slide finishes.
+    function optimizeCompactExpandClose() {
+      const manager = window.gZenCompactModeManager;
+      if (!toolbox || !manager || manager.__ziaCloseOptimized || typeof manager._setElementExpandAttribute !== "function") {
+        return;
+      }
+      const origSetExpand = manager._setElementExpandAttribute;
+      manager._setElementExpandAttribute = function (element, value, attr = "zen-has-hover") {
+        if (element === toolbox) {
+          if (value) {
+            if (overflowTimer) {
+              clearTimeout(overflowTimer);
+              overflowTimer = 0;
+            }
+            clearCompactHidden();
+          } else if (attr === "zen-has-hover") {
+            const bar = window.gURLBar;
+            const origOverflow = bar?.updateTextOverflow;
+            if (typeof origOverflow === "function") {
+              bar.updateTextOverflow = () => {};
+              try {
+                return origSetExpand.apply(this, arguments);
+              } finally {
+                bar.updateTextOverflow = origOverflow;
+                if (overflowTimer) {
+                  clearTimeout(overflowTimer);
+                }
+                overflowTimer = setTimeout(() => {
+                  overflowTimer = 0;
+                  if (!toolbox.hasAttribute("zen-has-hover")) {
+                    try {
+                      window.gURLBar?.updateTextOverflow?.();
+                    } catch {}
+                  }
+                }, COMPACT_CLOSE_MS);
+              }
+            }
+          }
+        }
+        return origSetExpand.apply(this, arguments);
+      };
+      manager.__ziaCloseOptimized = true;
+    }
+
     if (toolbox) {
-      new MutationObserver(syncPanelOpen).observe(toolbox, { attributes: true, attributeFilter: SIDEBAR_SHOWN_ATTRS });
+      new MutationObserver((records) => {
+        let panelChanged = false;
+        let hoverChanged = false;
+        for (const record of records) {
+          if (record.attributeName === "zen-has-implicit-hover") {
+            hoverChanged = true;
+          } else {
+            panelChanged = true;
+          }
+        }
+        if (hoverChanged) {
+          syncToolboxHover();
+        }
+        if (panelChanged) {
+          syncPanelOpen();
+        }
+      }).observe(toolbox, { attributes: true, attributeFilter: [...SIDEBAR_SHOWN_ATTRS, "zen-has-implicit-hover", "animate"] });
+
       toolbox.addEventListener("transitionend", (event) => {
         if (event.target === toolbox && event.propertyName === "translate") {
+          applyCompactHidden();
           followCover();
         }
       });
     }
     window.addEventListener("resize", () => {
-      coverPad = null;
+      coverGeom = null;
       followCover();
     });
-    const urlbar = document.getElementById("urlbar");
+    for (const type of ["ZenWorkspacesUIUpdate", "ZenWorkspaceDataChanged", "AfterWorkspacesSessionRestore"]) {
+      window.addEventListener(type, syncToolboxHover);
+    }
+    watchPrefs("zen.workspaces.active", syncToolboxHover);
     if (urlbar) {
       urlbar.addEventListener("focus", followCover, true);
       urlbar.addEventListener("blur", followCover, true);
-      new MutationObserver(followCover).observe(urlbar, { attributes: true, attributeFilter: ["breakout-extend"] });
+      new MutationObserver(() => {
+        syncFloatingUrlbar();
+        followCover();
+      }).observe(urlbar, { attributes: true, attributeFilter: ["breakout-extend", "open", "zen-floating-urlbar"] });
+    }
+    const navbarWrapper = document.getElementById("zen-appcontent-navbar-wrapper");
+    if (navbarWrapper) {
+      new MutationObserver(followCover).observe(navbarWrapper, {
+        attributes: true,
+        attributeFilter: ["zen-has-hover", "has-popup-menu", "zen-compact-mode-active"],
+      });
     }
     new MutationObserver(() => {
-      coverPad = null;
+      coverGeom = null;
       moveTopRow();
+      syncRenamingGroupInput();
+      syncToolboxHover();
       syncPanelOpen();
-    }).observe(root, { attributes: true, attributeFilter: ["zen-compact-mode", "zen-sidebar-expanded"] });
+    }).observe(root, {
+      attributes: true,
+      attributeFilter: [
+        "zen-compact-mode",
+        "zen-sidebar-expanded",
+        "zen-compact-animating",
+        "zen-renaming-tab",
+        "zen-renaming-group",
+        "zen-single-toolbar",
+        "zen-unsynced-window",
+      ],
+    });
+    watchPrefs(["zia.compact.hide-toolbar", "zen.view.compact.hide-toolbar"], () => {
+      syncPanelOpen();
+    });
+    window.addEventListener(
+      "unload",
+      () => {
+        clearTimeout(hideTimer);
+        clearTimeout(overflowTimer);
+        if (coverFrame) {
+          cancelAnimationFrame(coverFrame);
+          coverFrame = 0;
+        }
+        groupRenameObs?.disconnect();
+      },
+      { once: true }
+    );
 
     // Zen's ZenHasPolyfill observes #navigator-toolbox with { childList: true, subtree: true }
     // in compact mode and runs a full-subtree querySelector across all tabs on every mutation
@@ -8886,13 +9328,14 @@
             }
           }
         }
+        const activeManager = window.gZenCompactModeManager;
         const hasMatch = activeMatches.size > 0;
         if (hasMatch) {
           if (!toolbox.hasAttribute("zen-compact-mode-active")) {
-            manager?._setElementExpandAttribute?.(toolbox, true, "zen-compact-mode-active");
+            activeManager?._setElementExpandAttribute?.(toolbox, true, "zen-compact-mode-active");
           }
         } else if (toolbox.hasAttribute("zen-compact-mode-active")) {
-          manager?._setElementExpandAttribute?.(toolbox, false, "zen-compact-mode-active");
+          activeManager?._setElementExpandAttribute?.(toolbox, false, "zen-compact-mode-active");
         }
       };
 
@@ -8962,7 +9405,8 @@
 
       const origConnect = polyfill.connectObserver.bind(polyfill);
       polyfill.connectObserver = function (observerId) {
-        if (observerId === manager?.sidebarObserverId) {
+        const activeManager = window.gZenCompactModeManager;
+        if (observerId === activeManager?.sidebarObserverId) {
           upgradeEntry(observerId);
           seedMatches();
         }
@@ -8971,7 +9415,8 @@
 
       const origDisconnect = polyfill.disconnectObserver.bind(polyfill);
       polyfill.disconnectObserver = function (observerId) {
-        if (observerId === upgradedId || observerId === manager?.sidebarObserverId) {
+        const activeManager = window.gZenCompactModeManager;
+        if (observerId === upgradedId || observerId === activeManager?.sidebarObserverId) {
           activeMatches.clear();
         }
         return origDisconnect(observerId);
@@ -9046,10 +9491,26 @@
       }
     }
 
-    patchCompactTopButtonsHasRule();
-    optimizeCompactHasPolyfill();
+    function retryCompactPatches() {
+      patchCompactTopButtonsHasRule();
+      patchCompactHoverRules();
+      optimizeCompactHasPolyfill();
+      optimizeCompactExpandClose();
+    }
+
+    retryCompactPatches();
+    if (!patchedCompactTitlebar || !patchedImplicitHover || !window.gZenCompactModeManager?.__ziaCloseOptimized || !window.ZenHasPolyfill?.__ziaFastSidebar) {
+      if (document.readyState !== "complete") {
+        window.addEventListener("load", retryCompactPatches, { once: true });
+      }
+      afterStartup("retryCompactPatches", retryCompactPatches);
+    }
+    syncFloatingUrlbar();
+    syncRenamingGroupInput();
+    syncToolboxHover();
     moveTopRow();
     syncPanelOpen();
+    syncCompactHidden(true);
   }
 
 // Excluded in fork: local AI folder naming disabled.
