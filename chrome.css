@@ -2984,10 +2984,10 @@ zen-split-fake-tab {
   margin-block-start: calc(var(--zia-top-row-space) + 0.5px + var(--zia-card-top-gap) - 6px) !important;
 }
 
-/* Reduce space below the workspace indicator row in multiple-toolbar mode by 2px so
-   folders and pinned items start closer beneath the top navbar line. */
+/* Reduce space below the workspace indicator row in multiple-toolbar mode by 4px total
+   (4px -> 0px) so folders and pinned items start closer beneath the top navbar line. */
 :root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"]) #zen-sidebar-top-buttons {
-  margin-block-end: calc(var(--zia-top-row-space) - 4.5px) !important;
+  margin-block-end: calc(var(--zia-top-row-space) - 6.5px) !important;
 }
 
 /* #TabsToolbar already puts a 5px flex gap above #zen-sidebar-foot-buttons and
