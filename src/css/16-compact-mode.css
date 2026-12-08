@@ -30,7 +30,7 @@
    top row keeps the spacing it has outside compact mode: with compact's,
    the row and everything under it rode 5.5px high through the slide and
    dropped into place as it ended. */
-:root[zen-compact-mode="true"][zen-compact-animating] #navigator-toolbox[animate="true"] #titlebar > #zen-sidebar-top-buttons {
+:root[zen-compact-mode="true"][zen-compact-animating] #navigator-toolbox[animate="true"] > #titlebar > #zen-sidebar-top-buttons {
   margin-block-start: calc(var(--zia-top-row-space) - 2.5px) !important;
 }
 
@@ -89,7 +89,7 @@
    element gap; Zia already places it with even gaps, so its top gap came out
    wider than its bottom one. (Not on Windows, where the window buttons sit up there.) */
 @media -moz-pref("zen.view.compact.hide-toolbar") and (not (-moz-platform: windows)) {
-  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"]) #navigator-toolbox:not([animate="true"]) #titlebar {
+  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"]) #navigator-toolbox:not([animate="true"]) > #titlebar {
     margin-top: 0 !important;
   }
 }
@@ -452,13 +452,29 @@
    to restyle every tab and descendant across all workspaces on every open and
    close (a visible stutter with hundreds or thousands of tabs). Keep
    `visibility: visible` and clip #titlebar away once it has slid off-screen
-   instead: `clip-path` is not inherited, so open/close restyles stay O(1). */
+   instead: `clip-path` is not inherited, and direct-child `> #titlebar` keeps
+   Stylo invalidation O(1) instead of walking tens of thousands of tab nodes.
+   Match #titlebar's clip-path delay to a smooth 0.2s close slide. */
 @media -moz-pref("zen.view.compact.hide-tabbar") or -moz-pref("zen.view.use-single-toolbar") {
+  :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [zen-renaming-tab="true"])
+    #navigator-toolbox:not(
+      [zen-has-hover],
+      [zen-user-show],
+      [zen-has-empty-tab],
+      [flash-popup],
+      [has-popup-menu],
+      [movingtab],
+      [zen-compact-mode-active],
+      [animate="true"]
+    ) {
+    transition: translate 0.2s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  }
+
   :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating])
-    #navigator-toolbox:not([animate="true"]) #titlebar {
+    #navigator-toolbox:not([animate="true"]) > #titlebar {
     visibility: visible !important;
     clip-path: inset(0 100% 0 0) !important;
-    transition: clip-path 0.15s step-end allow-discrete !important;
+    transition: clip-path 0.2s step-end allow-discrete !important;
   }
 
   :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [supress-primary-adjustment="true"]) {
@@ -470,13 +486,13 @@
         [has-popup-menu],
         [movingtab],
         [zen-compact-mode-active]
-      ):not([animate="true"]) #titlebar,
-    &[zen-renaming-tab="true"] #navigator-toolbox:not([animate="true"]) #titlebar {
+      ):not([animate="true"]) > #titlebar,
+    &[zen-renaming-tab="true"] #navigator-toolbox:not([animate="true"]) > #titlebar {
       clip-path: none !important;
       transition: none !important;
     }
 
-    &[zen-single-toolbar="true"] #navigator-toolbox:not([animate="true"]) #titlebar:has(> #nav-bar #urlbar[open][zen-floating-urlbar="true"]) {
+    &[zen-single-toolbar="true"] #navigator-toolbox:not([animate="true"]) > #titlebar[zia-floating-urlbar="true"] {
       clip-path: none !important;
       transition: none !important;
     }
@@ -490,7 +506,7 @@
         [movingtab],
         [zen-compact-mode-active],
         [animate="true"]
-      ) #titlebar:has(> #nav-bar #urlbar[open][zen-floating-urlbar="true"]) > :not(#nav-bar) {
+      ) > #titlebar[zia-floating-urlbar="true"] > :not(#nav-bar) {
       clip-path: inset(0 100% 0 0) !important;
     }
   }
@@ -505,7 +521,7 @@
     #navigator-toolbox:not([animate="true"]):has(#tab-label-input) {
     translate: none !important;
 
-    & #titlebar {
+    & > #titlebar {
       transition: none !important;
       visibility: visible !important;
       clip-path: none !important;

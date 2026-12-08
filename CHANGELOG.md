@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.58] — 2026-12-08
+
+### Fixed
+- **Compact-mode sidebar close freeze and missing slide-out animation on large tab profiles** ([`16-compact-mode.css`](src/css/16-compact-mode.css), [`21-compact-mode.js`](src/js/21-compact-mode.js)):
+  - Scoped `#navigator-toolbox ... #titlebar` rules in Zia and Zen's `zen-compact-mode.css` to direct child `> #titlebar`, replaced `#titlebar:has(...)` floating-URL-bar checks with a synced `[zia-floating-urlbar]` attribute, and redirected Zen's 4 `#navigator-toolbox[zen-has-implicit-hover="true"]` descendant rules onto direct `[zia-tb-hover]` targets (`#nav-bar`, active pinned separator, active unsynced workspace indicator) to avoid O(tabs) Stylo subtree walks on hover open/close.
+  - Deferred `gURLBar.updateTextOverflow()` out of Zen's compact close path so removing `zen-has-implicit-hover` and `zen-has-hover` batches into one style pass.
+  - Stopped `cover()` from running in single-toolbar/hidden-toolbar modes and replaced its per-frame `toolbox.getBoundingClientRect()` layout flushes in multi-toolbar mode with `getBoundsWithoutFlushing()` + `getAnimations()` progress interpolation.
+  - Smoothed compact sidebar close to `translate 0.2s cubic-bezier(0.32, 0.72, 0, 1)` matched with `#titlebar`'s `clip-path 0.2s step-end allow-discrete`.
+
 ## [2.122.57] — 2026-12-08
 
 ### Added
