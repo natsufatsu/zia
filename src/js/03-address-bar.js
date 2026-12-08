@@ -566,8 +566,10 @@
     if ((urlbar?.getAttribute("zen-floating-urlbar") === "true" && !urlbarAtBottom()) || single) {
       openOffset = 0;
       openOffsetX = 0;
-      root.style.setProperty("--zia-urlbar-open-offset", "0px");
-      root.style.setProperty("--zia-urlbar-open-offset-x", "0px");
+      if (urlbar) {
+        setStyle(urlbar, "--zia-urlbar-open-offset", "0px");
+        setStyle(urlbar, "--zia-urlbar-open-offset-x", "0px");
+      }
       return;
     }
     if (!urlbar?.hasAttribute("breakout-extend")) {
@@ -599,18 +601,18 @@
       !Services.prefs.getBoolPref("zia.urlbar.center-text.pop-up-left", false);
     if (!openedByClick && openOffsetX) {
       openOffsetX = 0;
-      root.style.setProperty("--zia-urlbar-open-offset-x", "0px");
+      setStyle(urlbar, "--zia-urlbar-open-offset-x", "0px");
     }
     if (openedByClick && inputRect?.width) {
       const dx = centred ? -openOffsetX : closedTextRect.left - inputRect.left;
       const dy = closedTextRect.centerY - (inputRect.top + inputRect.height / 2);
       if (Math.abs(dx) > 0.5) {
         openOffsetX += dx;
-        root.style.setProperty("--zia-urlbar-open-offset-x", `${openOffsetX}px`);
+        setStyle(urlbar, "--zia-urlbar-open-offset-x", `${openOffsetX}px`);
       }
       if (Math.abs(dy) > 0.5) {
         openOffset += dy;
-        root.style.setProperty("--zia-urlbar-open-offset", `${openOffset}px`);
+        setStyle(urlbar, "--zia-urlbar-open-offset", `${openOffset}px`);
       }
       if (!urlbarAtBottom()) {
         keepOpenedUrlbarInWindow(urlbar);
@@ -623,7 +625,7 @@
     const diff = desiredOpenTop() - top;
     if (Math.abs(diff) > 0.5) {
       openOffset += diff;
-      root.style.setProperty("--zia-urlbar-open-offset", `${openOffset}px`);
+      setStyle(urlbar, "--zia-urlbar-open-offset", `${openOffset}px`);
     }
     reachWindowTop(urlbar);
   }
@@ -643,7 +645,7 @@
     setStyle(urlbar, "--zia-pop-trim-top", dy > 0.5 ? `${dy}px` : null);
     if (Math.abs(dx) > 0.5) {
       openOffsetX += dx;
-      root.style.setProperty("--zia-urlbar-open-offset-x", `${openOffsetX}px`);
+      setStyle(urlbar, "--zia-urlbar-open-offset-x", `${openOffsetX}px`);
     }
   }
 

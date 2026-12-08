@@ -7062,6 +7062,64 @@ findbar {
 #zen-emojis-picker-none {
   list-style-image: url("chrome://sine/content/zia/icons/ui/trash.svg") !important;
 }
+/* Zen's compact-mode stylesheet defines several inherited --zen-* custom properties
+   inside :root[zen-compact-mode="true"]:not([zen-compact-animating]) #navigator-toolbox
+   (including CSSNestedDeclarations rules) and toggles position: relative on #titlebar.
+   zia.uc.js strips those toggled declarations so toggling compact mode doesn't restyle
+   thousands of tab nodes; keep their exact unconditional values here instead, and keep
+   #zen-sidebar-top-buttons / #nav-bar visually first in #titlebar via flexbox order so
+   they can be appended after #TabsToolbar without triggering Firefox's ~ #TabsToolbar
+   sibling invalidation across the entire tab strip. */
+#navigator-toolbox {
+  --zen-compact-float: var(--zen-element-separation);
+  --zen-compact-mode-no-padding-radius-fix: 0px;
+  --zen-compact-top-toolbar-hidden-fix: 0px;
+  --zen-compact-hidden-distance: calc(100% - var(--zen-compact-float) - 1px);
+  --zen-compact-hidden-translate: calc(-1 * var(--zen-compact-hidden-distance));
+  --zen-toolbox-top-align: var(--zen-element-separation);
+}
+
+@media (-moz-platform: macos) {
+  #navigator-toolbox {
+    --zen-compact-mode-no-padding-radius-fix: -2px;
+  }
+}
+
+@media (-moz-mac-tahoe-theme) {
+  #navigator-toolbox {
+    --zen-compact-mode-no-padding-radius-fix: -4px;
+  }
+}
+
+:root[zen-no-padding="true"] #navigator-toolbox {
+  --zen-compact-float: 10px;
+  --zen-compact-top-toolbar-hidden-fix: var(--zen-compact-float);
+  --zen-compact-mode-no-padding-radius-fix: 6px;
+}
+
+#navigator-toolbox[zen-right-side="true"] {
+  --zen-compact-hidden-translate: var(--zen-compact-hidden-distance);
+}
+
+#navigator-toolbox > #titlebar {
+  position: relative;
+}
+
+#navigator-toolbox > #zen-sidebar-top-buttons,
+#titlebar > #zen-sidebar-top-buttons {
+  order: -2 !important;
+}
+
+#navigator-toolbox > #nav-bar,
+#titlebar > #nav-bar {
+  order: -1 !important;
+}
+
+:root[zen-compact-mode="true"]:not([zen-sidebar-expanded="true"], [customizing], [inDOMFullscreen="true"], [zen-compact-animating])
+  #navigator-toolbox:not([animate="true"]) > #titlebar {
+  --zen-toolbox-max-width: 62px !important;
+}
+
 :root[zen-compact-mode="true"] .zen-toolbar-background::after {
   box-shadow: var(--zia-glass-edge) !important;
 }

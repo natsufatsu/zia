@@ -232,6 +232,14 @@
     let rafId = 0;
     const flush = () => {
       rafId = 0;
+      if (compactSliding()) {
+        whenCompactSettled(() => {
+          if (pending.size && !rafId) {
+            rafId = requestAnimationFrame(flush);
+          }
+        });
+        return;
+      }
       for (const target of pending) {
         for (const el of [target, target.scrollbox]) {
           if (el?.scrollLeft) {

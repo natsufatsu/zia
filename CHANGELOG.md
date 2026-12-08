@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.68] — 2026-12-08
+
+### Changed
+- **Eliminate compact mode toggle restyle freezes on large tab strips** ([`21-compact-mode.js`](src/js/21-compact-mode.js), [`16-compact-mode.css`](src/css/16-compact-mode.css), [`03-address-bar.js`](src/js/03-address-bar.js), [`29-start.js`](src/js/29-start.js)):
+  - Walked `CSSNestedDeclarations` (`rule.type === 0`) in `zen-compact-mode.css` to strip toggled `--zen-*` custom properties and `#titlebar`'s `visibility`/`transition`/`position` declarations, replacing them with unconditional defaults on `#navigator-toolbox` and `#titlebar` (preserving collapsed compact `62px` width).
+  - Routed `#zen-sidebar-top-buttons` and `#nav-bar` insertions into `#titlebar` and `#navigator-toolbox` via `append()` + CSS flexbox `order` (`-2` / `-1`) to avoid triggering Firefox's `~ :is(#TabsToolbar, #nav-bar)` full-strip sibling invalidation on every toggle.
+  - Guarded no-op `setAttribute("orient"/"closebuttons")` and `--zen-toolbox-min-width` writes during `gZenVerticalTabsManager._updateEvent()`, preserved Zen's native `marginLeft`/`marginRight` toggle slide while removing redundant `relative -> fixed -> relative` flashes before enter / after exit, and deferred synthetic `resize` + `ZenHasPolyfill.connectObserver` past the slide.
+  - Skipped `cover()` during `[zen-compact-animating]`/`[animate="true"]`, deferred `keepSidebarUnscrolledSideways()` `scrollLeft` flushes while sliding, and scoped `--zia-urlbar-open-offset*` to `#urlbar` instead of `root.style`.
+
 ## [2.122.67] — 2026-12-08
 
 ### Changed
