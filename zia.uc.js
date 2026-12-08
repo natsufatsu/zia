@@ -1843,7 +1843,12 @@
       }
       setStyle(urlbar, "--zia-center-shift", Math.abs(shift) >= 1 ? `${Math.round(shift)}px` : null);
     };
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(() => {
+      if (compactSliding()) {
+        return;
+      }
+      update();
+    });
     observer.observe(box, { box: "border-box" });
     observer.observe(toolbar, { box: "border-box" });
     // (and a frame on, once the opened bar's in place: moved without a change of size,
@@ -3839,6 +3844,9 @@
       }
       watched.add(box);
       new ResizeObserver(() => {
+        if (compactSliding()) {
+          return;
+        }
         const sep = box.separatorElement || box.querySelector(".pinned-tabs-container-separator");
         if (sep && sep.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1) {
           fix(pins);
@@ -8825,7 +8833,15 @@
         (el) => el && !toolbox?.contains(el)
       );
     const needsToolbarCut = () => {
-      if (!inCompactMode() || !toolbox || root.getAttribute("zen-single-toolbar") === "true" || hideToolbarWithSidebar()) {
+      if (
+        !inCompactMode() ||
+        !toolbox ||
+        root.getAttribute("zen-single-toolbar") === "true" ||
+        hideToolbarWithSidebar() ||
+        root.hasAttribute("zen-compact-animating") ||
+        toolbox.getAttribute("animate") === "true" ||
+        toolbox.hasAttribute("zia-compact-slide")
+      ) {
         return false;
       }
       if (zenHideToolbar()) {
@@ -9165,6 +9181,129 @@
       syncToolboxHover();
     }
 
+    // Replace Zen's main-thread marginLeft/marginRight toggle animation (which
+    // reflows every tab and shrinks/widens the page per frame) with a GPU
+    // compositor translateX slide so toggling compact mode stays 60fps+.
+    function optimizeCompactToggleAnimation() {
+      const manager = window.gZenCompactModeManager;
+      if (!toolbox || !manager || manager.__ziaToggleOptimized || typeof manager.animateCompactMode !== "function") {
+        return;
+      }
+      const origAnimate = manager.animateCompactMode;
+      manager.animateCompactMode = function (isCompactMode) {
+        const canAnimate =
+          Services.prefs.getBoolPref("zen.view.compact.animate-sidebar", true) &&
+          !this.isSidebarPotentiallyOpen() &&
+          !this._preventAnimateCollapse &&
+          typeof this._wasInCompactMode === "undefined" &&
+          this.canHideSidebar &&
+          typeof toolbox.animate === "function";
+        if (!canAnimate) {
+          return origAnimate.call(this, isCompactMode);
+        }
+
+        delete this._preventAnimateCollapse;
+        clearCompactHidden();
+        if (toolbox.__ziaToggleAnim) {
+          try {
+            toolbox.__ziaToggleAnim.cancel();
+          } catch {}
+          toolbox.__ziaToggleAnim = null;
+        }
+
+        return new Promise((resolve) => {
+          root.setAttribute("zen-compact-animating", "true");
+          toolbox.setAttribute("animate", "true");
+          if (this._ignoreNextHover) {
+            this._setElementExpandAttribute?.(toolbox, false);
+          }
+          toolbox.style.transition = "none";
+          toolbox.style.removeProperty("margin-right");
+          toolbox.style.removeProperty("margin-left");
+          toolbox.style.removeProperty("transform");
+
+          const browser = document.getElementById("browser");
+          const browserBox = browser ? boundsOf(browser) : null;
+          const dockedBox = boundsOf(toolbox);
+          const titlebarBox = boundsOf(document.getElementById("titlebar"));
+          const savedWidth = toolbox.hasAttribute("width") ? parseFloat(toolbox.getAttribute("width")) : 0;
+          let slideWidth = isCompactMode
+            ? Math.round(dockedBox.width || titlebarBox?.width || savedWidth || 240)
+            : Math.round(toolbox.__ziaDockedWidth || titlebarBox?.width || savedWidth || dockedBox.width || 240);
+          slideWidth = Math.max(1, slideWidth);
+          if (isCompactMode) {
+            toolbox.__ziaDockedWidth = slideWidth;
+          }
+          const origInlineWidth = toolbox.style.width;
+          const rightSide = !!this.sidebarIsOnRight || root.getAttribute("zen-right-side") === "true";
+          const offscreenX = rightSide ? slideWidth : -slideWidth;
+          const fromX = isCompactMode ? "0px" : `${offscreenX}px`;
+          const toX = isCompactMode ? `${offscreenX}px` : "0px";
+
+          if (browserBox && browserBox.height > 0) {
+            toolbox.style.setProperty("--zia-slide-top", `${Math.round(browserBox.top)}px`);
+            toolbox.style.setProperty("--zia-slide-height", `${Math.round(browserBox.height)}px`);
+          }
+          toolbox.style.width = `${slideWidth}px`;
+          toolbox.setAttribute("zia-compact-slide", isCompactMode ? "out" : "in");
+
+          let anim = null;
+          let settled = false;
+          const finish = () => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            if (toolbox.__ziaToggleAnim === anim) {
+              toolbox.__ziaToggleAnim = null;
+            }
+            toolbox.style.transition = "none";
+            if (isCompactMode) {
+              toolbox.style.pointerEvents = "none";
+            }
+            toolbox.removeAttribute("zia-compact-slide");
+            toolbox.removeAttribute("animate");
+            toolbox.style.removeProperty("--zia-slide-top");
+            toolbox.style.removeProperty("--zia-slide-height");
+            if (origInlineWidth) {
+              toolbox.style.width = origInlineWidth;
+            } else {
+              toolbox.style.removeProperty("width");
+            }
+            toolbox.style.removeProperty("margin-right");
+            toolbox.style.removeProperty("margin-left");
+            toolbox.style.removeProperty("transform");
+            if (this._ignoreNextHover) {
+              setTimeout(() => {
+                delete this._ignoreNextHover;
+              });
+            }
+            root.removeAttribute("zen-compact-animating");
+            try {
+              anim?.cancel();
+            } catch {}
+            requestAnimationFrame(() => {
+              toolbox.style.removeProperty("pointer-events");
+              toolbox.style.removeProperty("transition");
+            });
+            resolve();
+          };
+
+          try {
+            anim = toolbox.animate(
+              { transform: [`translateX(${fromX})`, `translateX(${toX})`] },
+              { duration: 180, easing: "cubic-bezier(0.22, 0.61, 0.36, 1)", fill: "forwards" }
+            );
+            toolbox.__ziaToggleAnim = anim;
+            anim.finished.then(finish, finish);
+          } catch {
+            finish();
+          }
+        });
+      };
+      manager.__ziaToggleOptimized = true;
+    }
+
     // Clear clip synchronously before hover-open starts, and defer Zen's synchronous
     // gURLBar.updateTextOverflow() flush until after the 200ms close slide finishes.
     function optimizeCompactExpandClose() {
@@ -9348,8 +9487,8 @@
 
       const seedMatches = () => {
         activeMatches = new Set();
-        for (const el of toolbox.querySelectorAll(SIDEBAR_ACTIVE_SELECTOR)) {
-          if (el.tagName?.toLowerCase() !== "menu") {
+        for (const el of toolbox.querySelectorAll("[panelopen], [open], [breakout-extend]")) {
+          if (matchesValid(el)) {
             activeMatches.add(el);
           }
         }
@@ -9517,10 +9656,17 @@
       patchCompactHoverRules();
       optimizeCompactHasPolyfill();
       optimizeCompactExpandClose();
+      optimizeCompactToggleAnimation();
     }
 
     retryCompactPatches();
-    if (!patchedCompactTitlebar || !patchedImplicitHover || !window.gZenCompactModeManager?.__ziaCloseOptimized || !window.ZenHasPolyfill?.__ziaFastSidebar) {
+    if (
+      !patchedCompactTitlebar ||
+      !patchedImplicitHover ||
+      !window.gZenCompactModeManager?.__ziaCloseOptimized ||
+      !window.gZenCompactModeManager?.__ziaToggleOptimized ||
+      !window.ZenHasPolyfill?.__ziaFastSidebar
+    ) {
       if (document.readyState !== "complete") {
         window.addEventListener("load", retryCompactPatches, { once: true });
       }
@@ -10101,6 +10247,10 @@
     let frame = 0;
     const schedule = () => {
       if (!glassFoldersOn()) {
+        return;
+      }
+      if (compactSliding() || document.getElementById("navigator-toolbox")?.hasAttribute("animate")) {
+        whenCompactSettled(schedule);
         return;
       }
       if (!frame) {

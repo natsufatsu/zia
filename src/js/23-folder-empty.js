@@ -302,6 +302,10 @@
       if (!glassFoldersOn()) {
         return;
       }
+      if (compactSliding() || document.getElementById("navigator-toolbox")?.hasAttribute("animate")) {
+        whenCompactSettled(schedule);
+        return;
+      }
       if (!frame) {
         frame = requestAnimationFrame(() => {
           frame = 0;

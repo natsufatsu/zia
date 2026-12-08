@@ -472,7 +472,12 @@
       }
       setStyle(urlbar, "--zia-center-shift", Math.abs(shift) >= 1 ? `${Math.round(shift)}px` : null);
     };
-    const observer = new ResizeObserver(update);
+    const observer = new ResizeObserver(() => {
+      if (compactSliding()) {
+        return;
+      }
+      update();
+    });
     observer.observe(box, { box: "border-box" });
     observer.observe(toolbar, { box: "border-box" });
     // (and a frame on, once the opened bar's in place: moved without a change of size,

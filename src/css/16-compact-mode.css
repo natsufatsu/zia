@@ -582,4 +582,43 @@
   }
 }
 
+/* Compositor-only overlay slide while toggling compact mode ON/OFF (21-compact-mode.js). */
+:root[zen-compact-animating] #navigator-toolbox[animate="true"][zia-compact-slide] {
+  position: fixed !important;
+  top: var(--zia-slide-top, 0px) !important;
+  height: var(--zia-slide-height, 100%) !important;
+  inset-inline: auto !important;
+  left: 0 !important;
+  right: auto !important;
+  margin: 0 !important;
+  z-index: 100 !important;
+  transition: none !important;
+  will-change: transform !important;
+  pointer-events: none !important;
+
+  & > #titlebar {
+    position: relative !important;
+    visibility: visible !important;
+    clip-path: none !important;
+    transition: none !important;
+  }
+
+  & .zen-toolbar-background {
+    display: flex !important;
+    backdrop-filter: none !important;
+    background: var(--zen-compact-mode-toolbar-background, var(--zen-main-browser-background-toolbar)) !important;
+
+    &::before,
+    &::after {
+      opacity: var(--zen-background-opacity, 1) !important;
+    }
+  }
+}
+
+:root[zen-compact-animating][zen-right-side="true"] #navigator-toolbox[animate="true"][zia-compact-slide] {
+  left: auto !important;
+  right: 0 !important;
+}
+
+
 
