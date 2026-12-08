@@ -452,9 +452,10 @@
    to restyle tens of thousands of tab nodes on open/close, freezing the short
    0.15s ease close slide so it vanishes with zero visible frames. Keep
    `visibility: visible` with zero transitions on #titlebar during the slide,
-   smooth the close curve to 0.22s ease-in-out (leaving Zen's 0.25s open spring
-   intact), and let zia.uc.js apply [zia-compact-hidden="true"] only after the
-   toolbox translate transition finishes. */
+   keep the open state on `translate: 0px` so Gecko's transform layer stays
+   promoted without teardown/re-promotion hitching on close, smooth the close
+   curve to 0.2s ease-out (leaving Zen's 0.25s open spring intact), and let
+   zia.uc.js apply [zia-compact-hidden="true"] only after the slide finishes. */
 @media -moz-pref("zen.view.compact.hide-tabbar") or -moz-pref("zen.view.use-single-toolbar") {
   :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [zen-renaming-tab="true"])
     #navigator-toolbox:not(
@@ -468,7 +469,23 @@
       [animate="true"],
       [zia-renaming-group-input="true"]
     ) {
-    transition: translate 0.22s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    transition: translate 0.2s cubic-bezier(0.22, 0.61, 0.36, 1) !important;
+  }
+
+  :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [supress-primary-adjustment="true"]) {
+    & #navigator-toolbox:is(
+        [zen-has-hover],
+        [zen-user-show],
+        [zen-has-empty-tab],
+        [flash-popup],
+        [has-popup-menu],
+        [movingtab],
+        [zen-compact-mode-active],
+        [zia-renaming-group-input="true"]
+      ):not([animate="true"]),
+    &[zen-renaming-tab="true"] #navigator-toolbox:not([animate="true"]) {
+      translate: 0px !important;
+    }
   }
 
   :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating])
@@ -516,7 +533,7 @@
 @media -moz-pref("zen.view.compact.hide-tabbar") or -moz-pref("zen.view.use-single-toolbar") {
   :root[zen-compact-mode="true"][zen-renaming-group="true"]:not([customizing], [inDOMFullscreen="true"], [supress-primary-adjustment="true"])
     #navigator-toolbox:not([animate="true"])[zia-renaming-group-input="true"] {
-    translate: none !important;
+    translate: 0px !important;
 
     & > #titlebar {
       transition: none !important;

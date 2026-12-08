@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.59] — 2026-12-08
+
+### Fixed
+- **Multiple-toolbar compact mode workspace indicator visibility** ([`21-compact-mode.js`](src/js/21-compact-mode.js)):
+  - Updated `syncTopEmpty()` to recognize Zia's visible `#zia-workspace-slot` inside `#zen-sidebar-top-buttons` so Windows multiple-toolbar mode no longer marks the top row `zia-top-empty="true"` and hides the workspace name/icon when entering compact mode.
+  - Added live observation of `#zia-workspace-slot` (`zia-blank`) and `:root` (`zia-space-name-in-list`, `customizing`) so empty/collapsed/list-mode states still collapse the row cleanly.
+- **Full-expand compact sidebar close hitch** ([`16-compact-mode.css`](src/css/16-compact-mode.css), [`21-compact-mode.js`](src/js/21-compact-mode.js)):
+  - Kept `#navigator-toolbox` promoted with `translate: 0px` when open, switched close easing to `0.2s cubic-bezier(0.22, 0.61, 0.36, 1)`, updated `parseTranslateX` for multi-toolbar clipping compatibility, and skipped redundant `"zen-has-hover"` writes on leave.
+
 ## [2.122.57] — 2026-12-08
 
 ### Added

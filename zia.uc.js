@@ -8708,7 +8708,7 @@
       "movingtab",
       "zen-compact-mode-active",
     ];
-    const COMPACT_CLOSE_MS = 260;
+    const COMPACT_CLOSE_MS = 240;
 
     const inCompactMode = () => root.getAttribute("zen-compact-mode") === "true";
     const hideToolbarWithSidebar = () => Services.prefs.getBoolPref("zia.compact.hide-toolbar", false);
@@ -8848,10 +8848,10 @@
         return 0;
       }
       const s = String(val).trim();
-      if (/^-?[\d.]+px$/i.test(s)) {
+      if (/^-?[\d.]+px(?:\s|$)/i.test(s)) {
         return parseFloat(s);
       }
-      if (/^-?[\d.]+%$/i.test(s)) {
+      if (/^-?[\d.]+%(?:\s|$)/i.test(s)) {
         return (parseFloat(s) / 100) * width;
       }
       return rightSide ? width : -width;
@@ -9166,7 +9166,7 @@
     }
 
     // Clear clip synchronously before hover-open starts, and defer Zen's synchronous
-    // gURLBar.updateTextOverflow() flush until after the 220ms close slide finishes.
+    // gURLBar.updateTextOverflow() flush until after the 200ms close slide finishes.
     function optimizeCompactExpandClose() {
       const manager = window.gZenCompactModeManager;
       if (!toolbox || !manager || manager.__ziaCloseOptimized || typeof manager._setElementExpandAttribute !== "function") {
@@ -9181,6 +9181,13 @@
               overflowTimer = 0;
             }
             clearCompactHidden();
+            if (
+              attr === "zen-has-hover" &&
+              toolbox.getAttribute("zen-has-hover") === "true" &&
+              toolbox.getAttribute("zen-has-implicit-hover") === "true"
+            ) {
+              return;
+            }
           } else if (attr === "zen-has-hover") {
             const bar = window.gURLBar;
             const origOverflow = bar?.updateTextOverflow;
@@ -9442,10 +9449,24 @@
         return;
       }
       const target = document.getElementById("zen-sidebar-top-buttons-customization-target");
+      let observedSlot = null;
+      const obs = new MutationObserver(() => syncTopEmpty());
       const syncTopEmpty = () => {
+        const slot = document.getElementById("zia-workspace-slot");
+        if (slot && slot !== observedSlot) {
+          observedSlot = slot;
+          obs.observe(slot, { childList: true, attributes: true, attributeFilter: ["zia-blank"] });
+        }
         const hasWinButtons = !!topButtons.querySelector(".titlebar-buttonbox-container");
         const hasCustom = !![...(target?.children || [])].some((el) => el.id !== "zen-sidebar-top-buttons-separator");
-        setAttr(topButtons, "zia-top-empty", !hasWinButtons && !hasCustom ? "true" : null);
+        const hasWorkspaceSlot =
+          !!slot &&
+          slot.parentElement === topButtons &&
+          slot.childElementCount > 0 &&
+          root.getAttribute("zia-space-name-in-list") !== "true" &&
+          root.getAttribute("customizing") !== "true" &&
+          slot.getAttribute("zia-blank") !== "true";
+        setAttr(topButtons, "zia-top-empty", !hasWinButtons && !hasCustom && !hasWorkspaceSlot ? "true" : null);
       };
       let patched = false;
       try {
@@ -9484,11 +9505,11 @@
       }
       topButtons.__ziaEmptyAttrPatched = true;
       syncTopEmpty();
-      const obs = new MutationObserver(syncTopEmpty);
       obs.observe(topButtons, { childList: true });
       if (target) {
         obs.observe(target, { childList: true });
       }
+      obs.observe(root, { attributes: true, attributeFilter: ["zia-space-name-in-list", "customizing"] });
     }
 
     function retryCompactPatches() {
