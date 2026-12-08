@@ -289,7 +289,7 @@
    space's name stay level with the toolbar's buttons: set for Zia's 6px, they sat 5px low
    with Zen's gap at 1px, and high with a wider one or the page edge to edge) */
 :root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"]) #zen-sidebar-top-buttons {
-  margin-block-start: calc(var(--zia-top-row-space) - 2.5px + var(--zia-card-top-gap) - 6px) !important;
+  margin-block-start: calc(var(--zia-top-row-space) + 0.5px + var(--zia-card-top-gap) - 6px) !important;
 }
 
 /* #TabsToolbar already puts a 5px flex gap above #zen-sidebar-foot-buttons and

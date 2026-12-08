@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.61] — 2026-12-08
+
+### Fixed
+- **Multiple-toolbar non-compact top row alignment** ([`06-folders-and-sidebar.css`](src/css/06-folders-and-sidebar.css)):
+  - Adjusted `:root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"]) #zen-sidebar-top-buttons` `margin-block-start` (`calc(var(--zia-top-row-space) + 0.5px + var(--zia-card-top-gap) - 6px)`), lowering `#zia-workspace-slot` by 3px so the workspace pill (`27px` center) lines up horizontally with `#urlbar` (`27px`), `#zen-appcontent-navbar-container` (`27px`), and compact multiple-toolbar mode (`27px`).
+
 ## [2.122.60] — 2026-12-08
 
 ### Fixed
