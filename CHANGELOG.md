@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.57] — 2026-12-08
+
+### Added
+- **Toggle for folder filing box icon** (`zia.folders.filing-box`, on by default under Liquid glass folders):
+  - Added a live-toggled setting in Zia Settings → Sidebar and folders (`zia.folders.filing-box`) to disable the filing/archive box icon for folders with four or more items, keeping the regular glass folder icon instead.
+
 ## [2.122.56] — 2026-12-07
 
 ### Changed

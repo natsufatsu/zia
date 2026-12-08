@@ -77,6 +77,16 @@
     }
   }
 
+  const FOLDER_FILING_BOX_PREF = "zia.folders.filing-box";
+
+  function folderFilingBoxOn() {
+    try {
+      return Services.prefs.getBoolPref(FOLDER_FILING_BOX_PREF, true);
+    } catch (err) {
+      return true;
+    }
+  }
+
   const FEATURES = ["media-player", "find-bar", "icon-picker", "undo-close", "tab-hover-cards", "tab-numbers"];
 
   function featureOn(name) {

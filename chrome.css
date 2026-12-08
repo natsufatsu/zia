@@ -4072,6 +4072,16 @@ zen-split-fake-tab {
   :is(zen-folder, tab-group)[zia-fi-marked] > .tab-group-label-container .zia-fi-mark {
     display: block;
   }
+
+  @media not -moz-pref("zia.folders.filing-box") {
+    .zia-fi > .zia-fb {
+      display: none !important;
+    }
+
+    :is(zen-folder, tab-group)[zia-fi-full] > .tab-group-label-container .zia-fi-fold {
+      opacity: 1 !important;
+    }
+  }
 }
 /* the tab, folder and tip cards (tip: 28o-tooltips.js) */
 :is(#zia-tab-card, #zia-folder-card, #zia-tip-card) {

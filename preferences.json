@@ -416,6 +416,20 @@
   },
   {
     "type": "checkbox",
+    "label": "Filing box icon for folders with 4 or more items (off: always use the folder icon)",
+    "property": "zia.folders.filing-box",
+    "defaultValue": true,
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.folders.glass",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
     "label": "Icon picker for folders and spaces (5,166 icons)",
     "property": "zia.features.icon-picker",
     "defaultValue": true

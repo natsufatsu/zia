@@ -198,6 +198,28 @@
     if (!icon) {
       return;
     }
+    clearTimeout(folder.ziaBoxMorphTimer);
+    if (!folderFilingBoxOn()) {
+      folder.removeAttribute("zia-fi-full");
+      icon.style.setProperty("--fb-full", "0");
+      clearTimeout(icon.ziaReplayOff);
+      icon.removeAttribute("zia-fb-peek");
+      for (const el of icon.querySelectorAll(".zia-fi-fold, .zia-fb, .zia-fb-pass")) {
+        clearTimeout(el.ziaReplayOff);
+        el.removeAttribute("zia-morph-out");
+        el.removeAttribute("zia-morph-in");
+        el.removeAttribute("zia-in");
+        el.removeAttribute("zia-out");
+      }
+      for (const sheet of icon.querySelectorAll(".zia-fb-sheet")) {
+        clearTimeout(sheet.ziaKeep);
+        clearTimeout(sheet.ziaReplayOff);
+        sheet.removeAttribute("zia-on");
+        sheet.removeAttribute("zia-fall");
+        sheet.removeAttribute("zia-rise");
+      }
+      return;
+    }
     const shown = count > FOLDER_ICON_MAX_SHEETS ? Math.min(count, FOLDER_BOX_MAX_SHEETS) : 0;
     const wasShown = before > FOLDER_ICON_MAX_SHEETS ? Math.min(before, FOLDER_BOX_MAX_SHEETS) : 0;
     const full = count > FOLDER_ICON_MAX_SHEETS;
@@ -220,7 +242,11 @@
     if (up || down) {
       const wait = down ? FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS : 0;
       const [out, into] = up ? [".zia-fi-fold", ".zia-fb"] : [".zia-fb", ".zia-fi-fold"];
-      setTimeout(() => folder.toggleAttribute("zia-fi-full", full), wait);
+      folder.ziaBoxMorphTimer = setTimeout(() => {
+        if (folderFilingBoxOn()) {
+          folder.toggleAttribute("zia-fi-full", full);
+        }
+      }, wait);
       replayFolderIcon(icon.querySelector(out), "zia-morph-out", wait, 200);
       replayFolderIcon(icon.querySelector(into), "zia-morph-in", wait + 140, 420);
     }
@@ -235,7 +261,7 @@
       // until it's gone
       if (down && was && i < count) {
         clearTimeout(sheet.ziaKeep);
-        sheet.ziaKeep = setTimeout(() => sheet.toggleAttribute("zia-on", folder.ziaFolderItems > FOLDER_ICON_MAX_SHEETS && i < Math.min(folder.ziaFolderItems, FOLDER_BOX_MAX_SHEETS)), FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS + 200);
+        sheet.ziaKeep = setTimeout(() => sheet.toggleAttribute("zia-on", folderFilingBoxOn() && folder.ziaFolderItems > FOLDER_ICON_MAX_SHEETS && i < Math.min(folder.ziaFolderItems, FOLDER_BOX_MAX_SHEETS)), FOLDER_BOX_LID_LEAD_MS + FOLDER_BOX_SHEET_MS + 200);
         return;
       }
       clearTimeout(sheet.ziaKeep);
@@ -292,6 +318,7 @@
         icon.remove();
       }
       for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+        clearTimeout(folder.ziaBoxMorphTimer);
         folder.removeAttribute("zia-fi-marked");
         folder.removeAttribute("zia-fi-full");
         folder.removeAttribute("zia-fi-count");
@@ -337,8 +364,11 @@
       event.target?.toggleAttribute?.("zia-icon-on-folder", !!readIconOnFolder()[event.target.id]);
     });
     addIconOnFolderMenuItem();
-    watchPrefs(GLASS_FOLDERS_PREF, () => {
+    watchPrefs([GLASS_FOLDERS_PREF, FOLDER_FILING_BOX_PREF], () => {
       clearTimeout(timer);
+      for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+        folder.ziaFolderItems = null;
+      }
       restoreIconOnFolder();
       countAllFolderSheets();
     });

@@ -103,6 +103,7 @@
     "zia.folders.glass": ["Liquid glass folders", "Glass folder boxes, icons, colours and archive boxes. Off: Zen's own."],
     "zia.folders.bounce": ["Springy folders", "Folders open and close with a spring."],
     "zia.folders.tint-when-open": ["Folder colour on hover only", "Coloured folders show their colour when hovered or open."],
+    "zia.folders.filing-box": ["Filing box for 4+ items", "Folders with four or more items turn into a filing box. Off: always keep the folder icon."],
     "zia.features.icon-picker": ["Icon picker", "For folders and spaces, with 5,166 icons."],
     "zia.sidebar-panels.style": ["Zia-style panels", "Bookmarks, History and Synced Tabs."],
     "zia.sidebar-panels.beside": ["Panels beside the page", "Full height, as a second sidebar."],
