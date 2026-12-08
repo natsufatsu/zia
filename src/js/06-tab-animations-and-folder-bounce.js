@@ -1025,9 +1025,6 @@
       }
       watched.add(box);
       new ResizeObserver(() => {
-        if (compactSliding()) {
-          return;
-        }
         const sep = box.separatorElement || box.querySelector(".pinned-tabs-container-separator");
         if (sep && sep.getBoundingClientRect().bottom <= box.getBoundingClientRect().top + 1) {
           fix(pins);

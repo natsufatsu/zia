@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.67] — 2026-12-08
+
+### Changed
+- **Revert compact mode toggle changes from 2.122.66** ([`21-compact-mode.js`](src/js/21-compact-mode.js), [`16-compact-mode.css`](src/css/16-compact-mode.css), [`23-folder-empty.js`](src/js/23-folder-empty.js), [`06-tab-animations-and-folder-bounce.js`](src/js/06-tab-animations-and-folder-bounce.js), [`03-address-bar.js`](src/js/03-address-bar.js)):
+  - Reverted all v2.122.66 code and CSS changes back to v2.122.65 (`ba373117`).
+
 ## [2.122.66] — 2026-12-08
 
 ### Changed
