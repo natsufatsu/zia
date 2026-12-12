@@ -315,6 +315,12 @@
   },
   {
     "type": "checkbox",
+    "label": "Inactive essentials use active-tab style without glow (also applies to the URL bar and pinned extensions in single-toolbar mode)",
+    "property": "zia.essentials.active-tab-style",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
     "label": "Throttle high-polling-rate mice during tab drag (smooths 500Hz+ mice on Windows, Bug 1306925)",
     "property": "zia.tabs.throttle-high-poll-drag",
     "defaultValue": false

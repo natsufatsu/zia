@@ -7157,6 +7157,7 @@
     set("zia.toolbar.menu-button", true);
     set("zia.essentials.fill-row", false);
     set("zia.essentials.split", true);
+    set("zia.essentials.active-tab-style", false);
     set("zia.pip.dia-style", true);
     set("zia.pip.tuck", true);
     set("zia.multiview", true);
@@ -26315,6 +26316,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.essentials.two-per-row": ["Two essentials per row", "For a narrower sidebar."],
     "zia.essentials.fill-row": ["Stretch the last essential", "It fills the rest of its row."],
     "zia.essentials.split": ["Split essentials", "Drag a two-site split onto the essentials. Experimental."],
+    "zia.essentials.active-tab-style": ["Active-tab style for essentials", "Inactive essentials (and the URL bar and pinned extensions in single-toolbar mode) use the active tab's fill and diagonal shine without its glow."],
     "zia.sidebar.text-size": ["Sidebar text size", ""],
     "zia.sidebar.space-label": ["Space name and icon", "Where the open space's name and icon show. Hidden, or the icon only, the spaces at the foot of the sidebar keep their icons."],
     "zia.spaces.collapse-icons": ["Space switcher as dots", "The spaces at the foot of the sidebar show as dots, with the open space's icon. Each icon shows as you point at it."],

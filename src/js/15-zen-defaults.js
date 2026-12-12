@@ -131,6 +131,7 @@
     set("zia.toolbar.menu-button", true);
     set("zia.essentials.fill-row", false);
     set("zia.essentials.split", true);
+    set("zia.essentials.active-tab-style", false);
     set("zia.pip.dia-style", true);
     set("zia.pip.tuck", true);
     set("zia.multiview", true);

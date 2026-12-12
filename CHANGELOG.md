@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.70] — 2026-12-12
+
+### Added
+- **Active-tab style option for inactive essentials** (`zia.essentials.active-tab-style`, default off; [`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js), [`15-zen-defaults.js`](src/js/15-zen-defaults.js)):
+  - Added a Zia Settings checkbox under **Tabs and essentials** that gives inactive essential tabs — plus the sidebar URL bar and pinned extensions row in single-toolbar mode — the active regular tab's surface (`--zia-active-tab-bg` fill and diagonal `--zia-tab-shine-layers` hairline ring) without its outer glow.
+  - Leaves selected essential tabs and multiple-toolbar mode completely untouched.
+
 ## [2.122.69] — 2026-12-12
 
 ### Changed
