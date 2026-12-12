@@ -803,6 +803,45 @@
   }
 }
 
+/* Single toolbar mode: match the sidebar URL bar and the pinned extensions row
+   under it to Zia's essential tiles (fill, hover, squircle corners, and glass
+   edge; the glass-off hairline shine is in 27b-glass-off.css and light spaces
+   in 23-light-spaces.css). Strictly scoped to single-toolbar mode. */
+:root[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) {
+  & > .urlbar-background {
+    border-radius: min(calc(var(--zia-essential-radius) * var(--zia-squircle-grow)), 17px) !important;
+    corner-shape: var(--zia-squircle) !important;
+    background: var(--zia-essential-bg) !important;
+    box-shadow: var(--zia-glass-edge) !important;
+    transition: none !important;
+  }
+
+  &:is(:hover, [focused]) > .urlbar-background {
+    background: rgba(255, 255, 255, 0.16) !important;
+    transition: none !important;
+  }
+}
+
+:root[zen-single-toolbar="true"]:not(#zia-none) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
+  position: relative !important;
+  border-radius: min(calc(var(--zia-tab-radius) * var(--zia-squircle-grow)), 12.5px) !important;
+  corner-shape: var(--zia-squircle) !important;
+  background: var(--zia-essential-bg) !important;
+  box-shadow: var(--zia-glass-edge) !important;
+  transition: none !important;
+
+  & > .toolbarbutton-badge-stack {
+    position: relative !important;
+    z-index: 1 !important;
+    background: transparent !important;
+  }
+
+  &:is(:hover, [open], [checked]) {
+    background: rgba(255, 255, 255, 0.16) !important;
+    transition: none !important;
+  }
+}
+
 /* Answers in the pop-up, the result in larger type: maths, units and time
    zones (Firefox's rows) and colours (Zia's, with a swatch) */
 .urlbarView-row:is([dynamicType="calculator"], [dynamicType="unitConversion"], [dynamicType="ziaColour"]) strong {

@@ -191,10 +191,12 @@
     background-color: rgba(0, 0, 0, 0.07) !important;
   }
 
-  /* essentials: a fine dark edge round each tile, or with Zia's glass on, the
-     glass's own light edge, as the dark spaces have (the plain line took its
-     place, so light spaces had no glass on their essentials) */
-  & .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background {
+  /* essentials (and in single-toolbar mode, the sidebar URL bar and pinned
+     extensions under it): a fine dark edge round each tile, or with Zia's
+     glass on, the glass's own light edge, as the dark spaces have */
+  & .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
+  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
+  &[zen-single-toolbar="true"] #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
     box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.07) !important;
 
     @media -moz-pref("zia.glass") {
@@ -202,7 +204,9 @@
     }
   }
 
-  & .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background {
+  & .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background,
+  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]):is(:hover, [focused]) > .urlbar-background,
+  &[zen-single-toolbar="true"] #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button:is(:hover, [open], [checked]) {
     background: rgba(255, 255, 255, 0.72) !important;
   }
 

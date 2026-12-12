@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.69] — 2026-12-12
+
+### Changed
+- **Match single-toolbar URL bar and pinned extensions to essential tabs** ([`02-address-bar.css`](src/css/02-address-bar.css), [`23-light-spaces.css`](src/css/23-light-spaces.css), [`27-liquid-glass.css`](src/css/27-liquid-glass.css), [`27b-glass-off.css`](src/css/27b-glass-off.css), [`28m-liquid-glass.js`](src/js/28m-liquid-glass.js)):
+  - Styled the single-toolbar sidebar URL bar (`#urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background`) and the pinned extensions row underneath it (`#zen-overflow-extensions-list .unified-extensions-item-action-button`) with Zia's essential-tile translucent fill (`--zia-essential-bg`), hover fill, squircle corners, masked `--zia-shine-layers` hairline ring (`zia.glass` off), `--zia-glass-edge` bevel + press light (`zia.glass` on), and light-space (`zia-light`) parity.
+  - Scoped strictly to `:root[zen-single-toolbar="true"]` (excluding `[popup-window]` and `[zen-little-window]`) so multiple-toolbar mode and opened URL bar popups are completely unaffected.
+
 ## [2.122.68] — 2026-12-08
 
 ### Changed

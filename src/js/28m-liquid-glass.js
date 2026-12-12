@@ -7,6 +7,8 @@
     const PRESSABLE = [
       // (essentials, not the plain tabs, which have no glass)
       [".tabbrowser-tab[zen-essential]", (hit) => hit, (owner) => owner.querySelector(":scope > .tab-stack > .tab-background")],
+      // (in single-toolbar mode, the pinned extension tiles right under the URL bar)
+      [":root[zen-single-toolbar='true'] #zen-overflow-extensions-list .unified-extensions-item-action-button", (hit) => hit, (owner) => owner],
       // (not Clear, whose icon is its background picture)
       ["zen-library :is(.zen-library-filter-button, .zen-library-filter-done, .zen-library-filter-chip):not(.zia-library-clear)", (hit) => hit, (owner) => owner],
       // (the chosen Library section lights the tile that slides behind it,
