@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.73] — 2026-12-12
+
+### Added
+- **Minimal workspace pill (no outline) option in Essentials style** (`workspace-pill-flat`; [`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json)):
+  - Added a 4th option to the **Essentials style** (`zia.essentials.style`) dropdown with a clean outline-free translucent surface (`rgba(255, 255, 255, 0.1)` dark / `rgba(0, 0, 0, 0.1)` light, `box-shadow: none`, no `::after` shine) for inactive essentials plus the single-toolbar URL bar and pinned extensions row, while keeping the outlined **Minimal workspace pill** option.
+
 ## [2.122.72] — 2026-12-12
 
 ### Added

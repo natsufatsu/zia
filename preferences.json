@@ -330,6 +330,10 @@
       {
         "label": "Minimal workspace pill",
         "value": "workspace-pill"
+      },
+      {
+        "label": "Minimal workspace pill (no outline)",
+        "value": "workspace-pill-flat"
       }
     ]
   },
