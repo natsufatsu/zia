@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.71] — 2026-12-12
+
+### Changed
+- **Glow on loaded essential tabs in active-tab style** ([`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js)):
+  - Under `zia.essentials.active-tab-style`, loaded (awake, `:not([pending])`) inactive essential tabs now get the active-tab glow (dark ambient halo and light-space lift shadow, respecting `zia.tabs.no-glow`), while asleep (`[pending]`) essentials, the single-toolbar URL bar, and pinned extensions stay glow-free.
+  - Set `overflow: visible` on non-empty visible `.zen-essentials-container` when the option is enabled so loaded essentials' glow isn't clipped at the grid edge.
+
 ## [2.122.70] — 2026-12-12
 
 ### Added

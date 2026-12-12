@@ -1,14 +1,42 @@
 /* Optional (zia.essentials.active-tab-style): inactive essential tabs — and in
    single-toolbar mode, the sidebar URL bar and the pinned extensions row under
    it — take the active regular tab's surface (darker fill and diagonal hairline
-   shine) without its outer glow. Active (selected) essential tabs and
-   multiple-toolbar mode stay untouched. */
+   shine). Loaded (awake) inactive essentials get the active-tab glow; asleep
+   ([pending]) essentials, the URL bar, and pinned extensions have no glow.
+   Active (selected) essential tabs and multiple-toolbar mode stay untouched. */
 @media -moz-pref("zia.essentials.active-tab-style") {
+  /* Let loaded essentials' outer glow breathe past the essentials grid (Zen
+     sets overflow: hidden on .zen-essentials-container). */
+  :root[zen-sidebar-expanded="true"] .zen-essentials-container:not(:empty, [hidden="true"]) {
+    overflow: visible !important;
+  }
+
   :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
   :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
   :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
     background: var(--zia-active-tab-bg) !important;
     box-shadow: none !important;
+  }
+
+  /* Loaded (not asleep / [pending]) inactive essentials get the active tab's glow */
+  :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([pending], [visuallyselected]) > .tab-stack > .tab-background {
+    box-shadow:
+      0 0 var(--zia-active-glow-blur) var(--zia-active-glow-spread) var(--zia-active-glow-color),
+      0 calc(-1 * var(--zia-active-glow-reach)) var(--zia-active-glow-blur) var(--zia-active-glow-spread) var(--zia-active-glow-color),
+      0 var(--zia-active-glow-reach) var(--zia-active-glow-blur) var(--zia-active-glow-spread) var(--zia-active-glow-color) !important;
+  }
+
+  :root[zia-light]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([pending], [visuallyselected]) > .tab-stack > .tab-background {
+    box-shadow:
+      0 0 0 0.5px rgba(0, 0, 0, 0.06),
+      0 1px 3px rgba(0, 0, 0, 0.08),
+      0 4px 14px var(--zia-light-tab-lift, rgba(0, 0, 0, 0.08)) !important;
+  }
+
+  @media -moz-pref("zia.tabs.no-glow") {
+    :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not(#zia-none-4) .tabbrowser-tab[zen-essential]:not([pending], [visuallyselected]) > .tab-stack > .tab-background {
+      box-shadow: none !important;
+    }
   }
 
   :root:not(#zia-none):not(#zia-none-2) .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background {

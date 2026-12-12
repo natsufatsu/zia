@@ -315,7 +315,7 @@
   },
   {
     "type": "checkbox",
-    "label": "Inactive essentials use active-tab style without glow (also applies to the URL bar and pinned extensions in single-toolbar mode)",
+    "label": "Inactive essentials use active-tab style (loaded essentials glow, asleep ones don't; also styles the URL bar and pinned extensions in single-toolbar mode)",
     "property": "zia.essentials.active-tab-style",
     "defaultValue": false
   },
