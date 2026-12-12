@@ -11101,13 +11101,17 @@ zen-workspace-creation {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), inset 0 0 0 0.5px rgba(0, 0, 0, 0.1);
   }
 }
-/* Optional (zia.essentials.active-tab-style): inactive essential tabs — and in
-   single-toolbar mode, the sidebar URL bar and the pinned extensions row under
-   it — take the active regular tab's surface (darker fill and diagonal hairline
-   shine). Loaded (awake) inactive essentials get the active-tab glow; asleep
-   ([pending]) essentials, the URL bar, and pinned extensions have no glow.
-   Active (selected) essential tabs and multiple-toolbar mode stay untouched. */
-@media -moz-pref("zia.essentials.active-tab-style") {
+/* Optional (zia.essentials.style): alternate surface styles for inactive
+   essential tabs — plus the sidebar URL bar and the pinned extensions row under
+   it in single-toolbar mode. Active (selected) essential tabs and
+   multiple-toolbar mode stay untouched.
+     - "default": Zia's default essential tile look
+     - "active-tab": active regular tab's darker fill and diagonal hairline
+       shine; loaded (awake) inactive essentials get the active-tab glow while
+       asleep ([pending]) essentials, the URL bar, and pinned extensions don't
+     - "workspace-pill": minimal frosted workspace-pill surface with a clean
+       uniform 1px inner border and no gradient shine or glow */
+@media -moz-pref("zia.essentials.style", "active-tab") {
   /* Let loaded essentials' outer glow breathe past the essentials grid (Zen
      sets overflow: hidden on .zen-essentials-container). */
   :root[zen-sidebar-expanded="true"] .zen-essentials-container:not(:empty, [hidden="true"]) {
@@ -11189,6 +11193,41 @@ zen-workspace-creation {
       linear-gradient(#000 0 0) calc(var(--zia-shine-width) + var(--zia-sq-hole) - 1px) var(--zia-shine-width) / calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-sq-hole) + 2px) calc(100% - 2 * var(--zia-shine-width)) no-repeat,
       linear-gradient(#000 0 0) var(--zia-shine-width) calc(var(--zia-shine-width) + var(--zia-sq-hole) - 1px) / calc(100% - 2 * var(--zia-shine-width)) calc(100% - 2 * var(--zia-shine-width) - 2 * var(--zia-sq-hole) + 2px) no-repeat !important;
     mask-composite: subtract, add, add, add, add, add, add !important;
+  }
+}
+
+@media -moz-pref("zia.essentials.style", "workspace-pill") {
+  :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
+    background: rgba(255, 255, 255, 0.12) !important;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+  }
+
+  :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]):is(:hover, [focused]) > .urlbar-background,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button:is(:hover, [open], [checked]) {
+    background: rgba(255, 255, 255, 0.16) !important;
+  }
+
+  :root[zia-light]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
+  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
+  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
+    background: rgba(0, 0, 0, 0.08) !important;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  :root[zia-light]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background,
+  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]):is(:hover, [focused]) > .urlbar-background,
+  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button:is(:hover, [open], [checked]) {
+    background: rgba(0, 0, 0, 0.12) !important;
+  }
+
+  :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential]:not([visuallyselected], [zia-split-tile]) > .tab-stack > .tab-background::after,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background::after,
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button::after {
+    content: none !important;
+    display: none !important;
   }
 }
 /* Ultra (zia.ultra, on by default): effects ported from Libraries.dev

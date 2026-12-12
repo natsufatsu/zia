@@ -314,10 +314,24 @@
     "defaultValue": true
   },
   {
-    "type": "checkbox",
-    "label": "Inactive essentials use active-tab style (loaded essentials glow, asleep ones don't; also styles the URL bar and pinned extensions in single-toolbar mode)",
-    "property": "zia.essentials.active-tab-style",
-    "defaultValue": false
+    "type": "dropdown",
+    "label": "Style of inactive essentials (also applies to the URL bar and pinned extensions in single-toolbar mode)",
+    "property": "zia.essentials.style",
+    "defaultValue": "default",
+    "options": [
+      {
+        "label": "Zia default",
+        "value": "default"
+      },
+      {
+        "label": "Active tab (loaded essentials glow)",
+        "value": "active-tab"
+      },
+      {
+        "label": "Minimal workspace pill",
+        "value": "workspace-pill"
+      }
+    ]
   },
   {
     "type": "checkbox",

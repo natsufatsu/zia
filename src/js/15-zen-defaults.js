@@ -131,7 +131,17 @@
     set("zia.toolbar.menu-button", true);
     set("zia.essentials.fill-row", false);
     set("zia.essentials.split", true);
-    set("zia.essentials.active-tab-style", false);
+    try {
+      if (defaults.getPrefType("zia.essentials.style") !== Services.prefs.PREF_STRING || defaults.getStringPref("zia.essentials.style") !== "default") {
+        defaults.setStringPref("zia.essentials.style", "default");
+      }
+      if (Services.prefs.getBoolPref("zia.essentials.active-tab-style", false)) {
+        Services.prefs.setStringPref("zia.essentials.style", "active-tab");
+        Services.prefs.clearUserPref("zia.essentials.active-tab-style");
+      }
+    } catch (err) {
+      noteError("zen defaults: essentials style", err);
+    }
     set("zia.pip.dia-style", true);
     set("zia.pip.tuck", true);
     set("zia.multiview", true);

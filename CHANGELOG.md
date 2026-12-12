@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.72] — 2026-12-12
+
+### Added
+- **Minimal workspace pill mode in Essentials style dropdown** (`zia.essentials.style`; [`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js), [`15-zen-defaults.js`](src/js/15-zen-defaults.js)):
+  - Converted `zia.essentials.active-tab-style` into a 3-mode **Essentials style** dropdown (`default`, `active-tab`, `workspace-pill`) with automatic migration from the previous boolean pref.
+  - Added **Minimal workspace pill** (`workspace-pill`), styling inactive essentials — plus the sidebar URL bar and pinned extensions row in single-toolbar mode — with a clean frosted fill (`rgba(255, 255, 255, 0.12)` dark / `rgba(0, 0, 0, 0.08)` light), uniform `1px` inner border (`rgba(255, 255, 255, 0.08)` / `rgba(0, 0, 0, 0.08)`), and no gradient shine or glow.
+
 ## [2.122.71] — 2026-12-12
 
 ### Changed
