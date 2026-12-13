@@ -339,6 +339,12 @@
   },
   {
     "type": "checkbox",
+    "label": "Glow around active essential tabs and pinned extensions (same soft glow as the selected tab)",
+    "property": "zia.essentials.glow",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
     "label": "Throttle high-polling-rate mice during tab drag (smooths 500Hz+ mice on Windows, Bug 1306925)",
     "property": "zia.tabs.throttle-high-poll-drag",
     "defaultValue": false

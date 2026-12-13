@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.74] — 2026-12-13
+
+### Added
+- **Glow on active essentials and pinned extensions option** (`zia.essentials.glow`, default off; [`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js), [`15-zen-defaults.js`](src/js/15-zen-defaults.js)):
+  - Added a Zia Settings checkbox under **Tabs and essentials** that applies the selected tab's soft outer glow (dark ambient halo and light-space lift shadow, respecting `zia.tabs.no-glow`) to active (selected) essential tabs (via `.tab-stack::before` inset `2px` to bypass the squircle mask cleanly) and single-toolbar pinned extensions (`#zen-overflow-extensions-list > .unified-extensions-item`, preserving inner borders/glass edges) across all **Essentials style** modes.
+
 ## [2.122.73] — 2026-12-12
 
 ### Added
