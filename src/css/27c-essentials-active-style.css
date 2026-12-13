@@ -164,10 +164,11 @@
 }
 
 /* Optional (zia.essentials.glow): add the selected tab's soft outer glow to
-   active (selected) essential tabs and single-toolbar pinned extensions. Placed
-   on .tab-stack::before (inset 2px to match .tab-background's exact box) and
-   .unified-extensions-item so the glow isn't clipped by the selected essential's
-   squircle mask and preserves any inner tile border/glass edge. */
+   active (selected) essential tabs and hovered/clicked/open single-toolbar
+   pinned extensions. Placed on .tab-stack::before (inset 2px to match
+   .tab-background's exact box) and .unified-extensions-item so the glow isn't
+   clipped by the selected essential's squircle mask and preserves any inner
+   tile fill/border/glass edge. */
 @media -moz-pref("zia.essentials.glow") {
   :root[zen-sidebar-expanded="true"] .zen-essentials-container:not(:empty, [hidden="true"]) {
     overflow: visible !important;
@@ -191,7 +192,7 @@
       0 var(--zia-active-glow-reach) var(--zia-active-glow-blur) var(--zia-active-glow-spread) var(--zia-active-glow-color) !important;
   }
 
-  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item {
+  :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item:is(:hover, :active, [open], :has(> .unified-extensions-item-action-button:is(:hover, :active, [open], [checked]))) {
     border-radius: min(calc(var(--zia-tab-radius) * var(--zia-squircle-grow)), 12.5px) !important;
     corner-shape: var(--zia-squircle) !important;
     box-shadow:
@@ -201,7 +202,7 @@
   }
 
   :root[zia-light]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack::before,
-  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item {
+  :root[zia-light][zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item:is(:hover, :active, [open], :has(> .unified-extensions-item-action-button:is(:hover, :active, [open], [checked]))) {
     box-shadow:
       0 0 0 0.5px rgba(0, 0, 0, 0.06),
       0 1px 3px rgba(0, 0, 0, 0.08),
@@ -210,7 +211,7 @@
 
   @media -moz-pref("zia.tabs.no-glow") {
     :root:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not(#zia-none-4) .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack::before,
-    :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not(#zia-none-4) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item {
+    :root[zen-single-toolbar="true"]:not(#zia-none):not(#zia-none-2):not(#zia-none-3):not(#zia-none-4) #zen-overflow-extensions-list:not(:empty) > .unified-extensions-item:is(:hover, :active, [open], :has(> .unified-extensions-item-action-button:is(:hover, :active, [open], [checked]))) {
       box-shadow: none !important;
     }
   }

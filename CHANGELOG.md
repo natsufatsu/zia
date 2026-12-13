@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.75] — 2026-12-13
+
+### Fixed
+- **Scope pinned extension glow to hovered/clicked/open state** ([`27c-essentials-active-style.css`](src/css/27c-essentials-active-style.css), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js)):
+  - Restricted `zia.essentials.glow` on `#zen-overflow-extensions-list > .unified-extensions-item` to `:is(:hover, :active, [open], :has(> .unified-extensions-item-action-button:is(:hover, :active, [open], [checked])))` instead of all pinned extensions at rest, eliminating the overlapping glow fog that washed out the pinned extension pills.
+
 ## [2.122.74] — 2026-12-13
 
 ### Added

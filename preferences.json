@@ -339,7 +339,7 @@
   },
   {
     "type": "checkbox",
-    "label": "Glow around active essential tabs and pinned extensions (same soft glow as the selected tab)",
+    "label": "Glow around active essential tabs and hovered/open pinned extensions (same soft glow as the selected tab)",
     "property": "zia.essentials.glow",
     "defaultValue": false
   },

@@ -98,7 +98,7 @@
     "zia.essentials.fill-row": ["Stretch the last essential", "It fills the rest of its row."],
     "zia.essentials.split": ["Split essentials", "Drag a two-site split onto the essentials. Experimental."],
     "zia.essentials.style": ["Essentials style", "Surface style for inactive essentials, plus the sidebar URL bar and pinned extensions in single-toolbar mode."],
-    "zia.essentials.glow": ["Glow on active essentials and pinned extensions", "Adds the selected tab's soft outer glow to active essential tabs and single-toolbar pinned extensions."],
+    "zia.essentials.glow": ["Glow on active essentials and pinned extensions", "Adds the selected tab's soft outer glow to active essential tabs and hovered or open single-toolbar pinned extensions."],
     "zia.sidebar.text-size": ["Sidebar text size", ""],
     "zia.sidebar.space-label": ["Space name and icon", "Where the open space's name and icon show. Hidden, or the icon only, the spaces at the foot of the sidebar keep their icons."],
     "zia.spaces.collapse-icons": ["Space switcher as dots", "The spaces at the foot of the sidebar show as dots, with the open space's icon. Each icon shows as you point at it."],
