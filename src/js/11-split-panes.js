@@ -155,7 +155,10 @@
     let pivotX = 18;
     let pivotY = 18;
     let otherPanes = [];
-    let hoveredTarget = null;
+    let otherSnapshots = new Map();
+    let activeGhosts = new Map();
+    let swapHistory = [];
+    let nextSwapAllowedAt = 0;
     let shield = null;
     let card = null;
 
@@ -164,28 +167,137 @@
     const TILT_GAIN = 0.0095;
     const SPRING_K = 190;
     const SPRING_C = 20;
+    const SWAP_INSET = 12;
 
-    const clearHover = () => {
-      if (hoveredTarget) {
-        hoveredTarget.removeAttribute("zia-split-drop-target");
-        hoveredTarget = null;
+    const refreshOtherPanes = () => {
+      otherPanes = containers
+        .filter((c) => c !== container)
+        .map((c) => ({ container: c, rect: c.getBoundingClientRect() }));
+    };
+
+    const cleanupGhost = (target) => {
+      const entry = activeGhosts.get(target);
+      if (!entry) {
+        return;
+      }
+      activeGhosts.delete(target);
+      clearTimeout(entry.timer);
+      entry.ghost.remove();
+      if (target !== container) {
+        target.removeAttribute("zia-pane-drag-placeholder");
       }
     };
 
-    const updateHover = (clientX, clientY) => {
-      let next = null;
+    const cleanupAllGhosts = () => {
+      for (const target of [...activeGhosts.keys()]) {
+        cleanupGhost(target);
+      }
+    };
+
+    const animateSiblingShift = (target, fromRect, toRect) => {
+      cleanupGhost(target);
+
+      const tBar = target.querySelector(".zia-pane-bar");
+      const tBg = (tBar && getComputedStyle(tBar).backgroundColor) || "rgb(28, 28, 30)";
+      const ghost = document.createElementNS(XHTML_NS, "div");
+      ghost.className = "zia-drag-sibling-ghost";
+      ghost.style.left = `${fromRect.left.toFixed(1)}px`;
+      ghost.style.top = `${fromRect.top.toFixed(1)}px`;
+      ghost.style.width = `${fromRect.width.toFixed(1)}px`;
+      ghost.style.height = `${fromRect.height.toFixed(1)}px`;
+      ghost.style.backgroundColor = tBg;
+
+      if (tBar) {
+        const barClone = tBar.cloneNode(true);
+        barClone.style.setProperty("--zia-pane-bg", tBg);
+        barClone.removeAttribute("window-buttons");
+        ghost.appendChild(barClone);
+      }
+
+      const cachedCanvas = otherSnapshots.get(target);
+      const shotClone = document.createElementNS(XHTML_NS, "canvas");
+      shotClone.className = "zia-drag-card-shot";
+      shotClone.style.backgroundColor = tBg;
+      if (cachedCanvas && cachedCanvas.width > 0 && cachedCanvas.height > 0) {
+        shotClone.width = cachedCanvas.width;
+        shotClone.height = cachedCanvas.height;
+        const ctx = shotClone.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(cachedCanvas, 0, 0);
+        }
+      } else {
+        shotClone.__ziaPending = true;
+        paintPaneSnapshot(paneBrowser(target), shotClone, tBg);
+      }
+      ghost.appendChild(shotClone);
+
+      target.setAttribute("zia-pane-drag-placeholder", "true");
+      if (card?.isConnected) {
+        root.insertBefore(ghost, card);
+      } else {
+        root.appendChild(ghost);
+      }
+
+      const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
+      const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
+      const tx = toRect.left - fromRect.left;
+      const ty = toRect.top - fromRect.top;
+
+      ghost.getBoundingClientRect();
+      ghost.classList.add("zia-drag-sibling-sliding");
+      ghost.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+
+      const finishGhost = () => cleanupGhost(target);
+      const onEnd = (ev) => {
+        if (ev.target === ghost && ev.propertyName === "transform") {
+          ghost.removeEventListener("transitionend", onEnd);
+          finishGhost();
+        }
+      };
+      ghost.addEventListener("transitionend", onEnd);
+      const timer = setTimeout(() => {
+        ghost.removeEventListener("transitionend", onEnd);
+        finishGhost();
+      }, 280);
+      activeGhosts.set(target, { ghost, timer });
+    };
+
+    const performLiveSwap = (targetContainer) => {
+      const now = performance.now();
+      if (now < nextSwapAllowedAt) {
+        return;
+      }
+      try {
+        const splitter = window.gZenViewSplitter;
+        const dragTab = gBrowser.getTabForBrowser(paneBrowser(container));
+        const targetTab = gBrowser.getTabForBrowser(paneBrowser(targetContainer));
+        const dragNode = dragTab && splitter?.getSplitNodeFromTab?.(dragTab);
+        const targetNode = targetTab && splitter?.getSplitNodeFromTab?.(targetTab);
+        const viewData = splitter?._data?.[splitter?.currentView];
+        if (!dragNode || !targetNode || dragNode === targetNode || !viewData?.layoutTree) {
+          return;
+        }
+        const fromRect = targetContainer.getBoundingClientRect();
+        splitter.swapNodes(dragNode, targetNode);
+        splitter.applyGridLayout(viewData.layoutTree);
+        swapHistory.push([dragNode, targetNode]);
+        const toRect = targetContainer.getBoundingClientRect();
+        nextSwapAllowedAt = now + 240;
+        refreshOtherPanes();
+        animateSiblingShift(targetContainer, fromRect, toRect);
+      } catch (err) {
+        noteError("split panes: live swap", err);
+      }
+    };
+
+    const checkLiveSwap = (clientX, clientY) => {
       for (const entry of otherPanes) {
         const r = entry.rect;
-        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-          next = entry.container;
-          break;
-        }
-      }
-      if (next !== hoveredTarget) {
-        clearHover();
-        if (next) {
-          next.setAttribute("zia-split-drop-target", "true");
-          hoveredTarget = next;
+        const ix = Math.min(SWAP_INSET, r.width * 0.15);
+        const iy = Math.min(SWAP_INSET, r.height * 0.15);
+        if (clientX >= r.left + ix && clientX <= r.right - ix && clientY >= r.top + iy && clientY <= r.bottom - iy) {
+          performLiveSwap(entry.container);
+          return;
         }
       }
     };
@@ -227,9 +339,18 @@
       const gripRect = grip.getBoundingClientRect();
       pivotX = Math.max(8, gripRect.left + gripRect.width / 2 - startRect.left);
       pivotY = Math.max(8, gripRect.top + gripRect.height / 2 - startRect.top);
-      otherPanes = containers
-        .filter((c) => c !== container)
-        .map((c) => ({ container: c, rect: c.getBoundingClientRect() }));
+      refreshOtherPanes();
+
+      // Pre-capture sibling snapshots so live swaps glide with zero delay.
+      for (const entry of otherPanes) {
+        const sBrowser = paneBrowser(entry.container);
+        const sBar = entry.container.querySelector(".zia-pane-bar");
+        const sBg = (sBar && getComputedStyle(sBar).backgroundColor) || "rgb(28, 28, 30)";
+        const sCanvas = document.createElementNS(XHTML_NS, "canvas");
+        sCanvas.__ziaPending = true;
+        otherSnapshots.set(entry.container, sCanvas);
+        paintPaneSnapshot(sBrowser, sCanvas, sBg);
+      }
 
       // Full-window transparent chrome shield prevents OOP <browser> frames
       // from swallowing pointer events without using setPointerCapture or
@@ -272,6 +393,9 @@
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur, false);
       shotCanvas.__ziaPending = false;
+      for (const sCanvas of otherSnapshots.values()) {
+        sCanvas.__ziaPending = false;
+      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -284,26 +408,29 @@
       }
       active = false;
 
-      const dropTarget = cancelled ? null : hoveredTarget;
-      clearHover();
-
-      if (dropTarget) {
+      if (cancelled && swapHistory.length) {
+        cleanupAllGhosts();
         try {
           const splitter = window.gZenViewSplitter;
-          const dragTab = gBrowser.getTabForBrowser(paneBrowser(container));
-          const targetTab = gBrowser.getTabForBrowser(paneBrowser(dropTarget));
-          const dragNode = dragTab && splitter?.getSplitNodeFromTab?.(dragTab);
-          const targetNode = targetTab && splitter?.getSplitNodeFromTab?.(targetTab);
           const viewData = splitter?._data?.[splitter?.currentView];
-          if (dragNode && targetNode && dragNode !== targetNode && viewData?.layoutTree) {
-            splitter.swapNodes(dragNode, targetNode);
-            splitter.applyGridLayout(viewData.layoutTree);
-            if (dragTab && gBrowser.selectedTab !== dragTab) {
-              gBrowser.selectedTab = dragTab;
+          if (splitter && viewData?.layoutTree) {
+            for (let i = swapHistory.length - 1; i >= 0; i--) {
+              const [n1, n2] = swapHistory[i];
+              splitter.swapNodes(n1, n2);
             }
+            splitter.applyGridLayout(viewData.layoutTree);
           }
         } catch (err) {
-          noteError("split panes: swap", err);
+          noteError("split panes: cancel revert", err);
+        }
+      } else if (swapHistory.length) {
+        try {
+          const dragTab = gBrowser.getTabForBrowser(paneBrowser(container));
+          if (dragTab && gBrowser.selectedTab !== dragTab) {
+            gBrowser.selectedTab = dragTab;
+          }
+        } catch (err) {
+          noteError("split panes: select after swap", err);
         }
       }
 
@@ -317,6 +444,7 @@
       card = null;
 
       if (!activeCard) {
+        cleanupAllGhosts();
         container.removeAttribute("zia-pane-drag-placeholder");
         root.removeAttribute("zia-split-dragging");
         schedulePanes();
@@ -333,6 +461,8 @@
           return;
         }
         cleaned = true;
+        cleanupAllGhosts();
+        otherSnapshots.clear();
         container.removeAttribute("zia-pane-drag-placeholder");
         activeCard.remove();
         root.removeAttribute("zia-split-dragging");
@@ -366,7 +496,7 @@
         begin();
       }
       frameDx += stepDx;
-      updateHover(ev.clientX, ev.clientY);
+      checkLiveSwap(ev.clientX, ev.clientY);
     };
 
     const onUp = (ev) => {
