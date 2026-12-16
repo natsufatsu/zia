@@ -766,13 +766,24 @@
 }
 
 /* Zen Integrations hover preview panel (Google Calendar, Gmail, Notion, Figma):
-   match Zia's hover-card squircle corners and glass edge while keeping Zen's
-   native light/dark surface contrast. */
+   match Zia's hover-card squircle corners, glass edge, and springy appear /
+   disappear motion while keeping Zen's native light/dark surface contrast. */
 #zen-integrations-panel {
   --panel-border-color: transparent !important;
   --panel-border-radius: calc(var(--zia-tab-card-radius) * var(--zia-squircle-grow)) !important;
   --arrowpanel-border-color: transparent !important;
   --arrowpanel-border-radius: calc(var(--zia-tab-card-radius) * var(--zia-squircle-grow)) !important;
+  --panel-motion-duration-enter: 260ms !important;
+  --panel-motion-duration-exit: 120ms !important;
+  --panel-motion-duration-fade: 120ms !important;
+  --panel-motion-easing: cubic-bezier(0.2, 0.9, 0.3, 1.2) !important;
+  --panel-motion-scale: 0.7 !important;
+  --panel-motion-translate-y: 0px !important;
+
+  &[animate="cancel"] {
+    --panel-motion-scale: 0.85 !important;
+    --panel-motion-easing: ease-in !important;
+  }
 
   &::part(content) {
     border-radius: var(--panel-border-radius) !important;
