@@ -124,7 +124,7 @@
   --zia-pop-radius: 16.5px;
   --zia-split-card-radius: 14px;
 
-  --zia-split-backdrop: rgb(23, 23, 23);
+  --zia-split-backdrop: transparent;
   /* (the music player a deeper shade of the sidebar than the selected tab) */
   --zia-media-bg: rgba(0, 0, 0, 0.25);
   --zia-media-card-height: 64px;
@@ -6369,7 +6369,7 @@ findbar {
   }
 
   & #tabbrowser-tabpanels[zen-split-view="true"] {
-    background-color: var(--zia-split-backdrop) !important;
+    background-color: transparent !important;
     border-radius: var(--zia-card-radius) !important;
   }
 

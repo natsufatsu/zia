@@ -5,7 +5,7 @@
   }
 
   & #tabbrowser-tabpanels[zen-split-view="true"] {
-    background-color: var(--zia-split-backdrop) !important;
+    background-color: transparent !important;
     border-radius: var(--zia-card-radius) !important;
   }
 
