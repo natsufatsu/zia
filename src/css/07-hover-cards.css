@@ -767,12 +767,21 @@
 
 /* Zen Integrations hover preview panel (Google Calendar, Gmail, Notion, Figma):
    match Zia's hover-card squircle corners, glass edge, and springy appear /
-   disappear motion while keeping Zen's native light/dark surface contrast. */
+   disappear motion. Opt out of Windows Mica popups on this panel so its
+   squircle corners and scale enter/exit transitions aren't forced to 0s or
+   backed by a static rectangular Mica backdrop. */
 #zen-integrations-panel {
+  appearance: none !important;
+  -moz-default-appearance: none !important;
+  background: transparent !important;
   --panel-border-color: transparent !important;
   --panel-border-radius: calc(var(--zia-tab-card-radius) * var(--zia-squircle-grow)) !important;
   --arrowpanel-border-color: transparent !important;
   --arrowpanel-border-radius: calc(var(--zia-tab-card-radius) * var(--zia-squircle-grow)) !important;
+  --panel-background: light-dark(rgb(250, 250, 251), var(--zia-tab-card-bg)) !important;
+  --panel-background-color: light-dark(rgb(250, 250, 251), var(--zia-tab-card-bg)) !important;
+  --panel-box-shadow-margin: 12px !important;
+  --panel-shadow-margin: 12px !important;
   --panel-motion-duration-enter: 260ms !important;
   --panel-motion-duration-exit: 120ms !important;
   --panel-motion-duration-fade: 120ms !important;
@@ -780,16 +789,24 @@
   --panel-motion-scale: 0.7 !important;
   --panel-motion-translate-y: 0px !important;
 
+  &:not([animate="false"]) {
+    transition-property: transform, opacity, -moz-window-transform, -moz-window-opacity !important;
+    transition-duration: 260ms, 120ms, 260ms, 120ms !important;
+    transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.2), ease-out, cubic-bezier(0.2, 0.9, 0.3, 1.2), ease-out !important;
+  }
+
   &[animate="cancel"] {
     --panel-motion-scale: 0.85 !important;
-    --panel-motion-easing: ease-in !important;
+    transition-duration: 120ms, 120ms, 120ms, 120ms !important;
+    transition-timing-function: ease-in, ease-in, ease-in, ease-in !important;
   }
 
   &::part(content) {
+    background: light-dark(rgb(250, 250, 251), var(--zia-tab-card-bg)) !important;
     border-radius: var(--panel-border-radius) !important;
     corner-shape: var(--zia-squircle) !important;
     border: none !important;
-    box-shadow: var(--zia-glass-edge-lit) !important;
+    box-shadow: var(--zia-glass-edge-lit), 0 14px 36px rgba(0, 0, 0, 0.38) !important;
     overflow: clip !important;
   }
 
