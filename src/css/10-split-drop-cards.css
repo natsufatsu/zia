@@ -175,7 +175,7 @@
 }
 
 :root:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] {
-  --zia-split-pad: 3px;
+  --zia-split-pad: 2px;
   /* each pane's corners sit evenly inside the frame round them (the page's
      corner, less the gap): a set 8px only matched it on macOS, and on
      Windows, where the page takes its corner from the window's, the
@@ -191,8 +191,9 @@
       border-radius: var(--zia-split-radius) !important;
       clip-path: none !important;
       overflow: clip !important;
-      outline: 1px solid rgba(255, 255, 255, 0.06) !important;
+      outline: 1px solid rgba(255, 255, 255, 0.07) !important;
       outline-offset: -1px !important;
+      transition: outline-color 0.16s ease !important;
 
       & :is(.browserStack, browser) {
         clip-path: none !important;
@@ -200,10 +201,18 @@
       }
 
       &.deck-selected {
-        outline: 1.5px solid rgba(255, 255, 255, 0.4) !important;
-        outline-offset: 0 !important;
+        outline: 1px solid rgba(255, 255, 255, 0.16) !important;
+        outline-offset: -1px !important;
       }
     }
+  }
+}
+
+:root[zia-light]:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
+  outline: 1px solid rgba(0, 0, 0, 0.08) !important;
+
+  &.deck-selected {
+    outline: 1px solid rgba(0, 0, 0, 0.18) !important;
   }
 }
 

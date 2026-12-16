@@ -137,21 +137,33 @@
     background-color: rgba(255, 255, 255, 0.72);
   }
 
-  /* the sound badge on a tab's icon (an essential's, a pinned one's): a white
-     disc for the dark bars, as the selected tab is a white card (the dark disc
-     sat heavy on the pale tiles, with the bars dark on it) */
-  & .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
-    fill: var(--zia-sidebar-ink) !important;
-    background-color: rgba(255, 255, 255, 0.94) !important;
-    outline-color: rgba(0, 0, 0, 0.08) !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16) !important;
-
-    &[muted] {
-      fill: color-mix(in srgb, var(--zia-sidebar-ink) 80%, transparent) !important;
+  /* the sound badge on a tab's icon: dark floating notes & inverted minimal
+     muted/blocked icons when Zia's tab media indicator is on, or a white disc
+     for Zen's fallback badge when off */
+  @media -moz-pref("zia.tabs.sound-bars") {
+    & #navigator-toolbox .tabbrowser-tab[soundplaying]:not([muted]) .zen-media-notes {
+      color: var(--zia-sidebar-ink) !important;
     }
 
-    &:hover {
-      background-color: rgb(255, 255, 255) !important;
+    & #navigator-toolbox .tab-icon-overlay:not([crashed]):is([muted], [activemedia-blocked]) {
+      filter: invert(1) !important;
+    }
+  }
+
+  @media (not -moz-pref("zia.tabs.sound-bars")) {
+    & .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
+      fill: var(--zia-sidebar-ink) !important;
+      background-color: rgba(255, 255, 255, 0.94) !important;
+      outline-color: rgba(0, 0, 0, 0.08) !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16) !important;
+
+      &[muted] {
+        fill: color-mix(in srgb, var(--zia-sidebar-ink) 80%, transparent) !important;
+      }
+
+      &:hover {
+        background-color: rgb(255, 255, 255) !important;
+      }
     }
   }
 
@@ -171,6 +183,23 @@
 
     &:hover:not([active="true"]) > .zen-workspace-icon[no-icon="true"] {
       background: rgba(0, 0, 0, 0.42) !important;
+    }
+  }
+
+  @media -moz-pref("zia.spaces.pill") {
+    & #zen-workspaces-button {
+      background-color: rgba(0, 0, 0, 0.08) !important;
+
+      & toolbarbutton.subviewbutton:not(:has(> .zen-workspace-icon[no-icon="true"])) {
+        &[active="true"] {
+          background-color: rgba(0, 0, 0, 0.1) !important;
+          border-color: rgba(0, 0, 0, 0.08) !important;
+        }
+
+        &:not([active="true"]):hover {
+          background-color: rgba(0, 0, 0, 0.08) !important;
+        }
+      }
     }
   }
 

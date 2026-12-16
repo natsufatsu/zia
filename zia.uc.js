@@ -6172,6 +6172,44 @@
   const ICONS = "chrome://sine/content/zia/icons/";
   const paneColorTimers = new WeakMap();
 
+  function makeInlineSvg(draw) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    draw(svg);
+    return svg;
+  }
+
+  function gripSvg() {
+    return makeInlineSvg((svg) => {
+      svg.setAttribute("fill", "currentColor");
+      for (const cy of [4, 8, 12]) {
+        for (const cx of [5.5, 10.5]) {
+          const dot = document.createElementNS(SVG_NS, "circle");
+          dot.setAttribute("cx", String(cx));
+          dot.setAttribute("cy", String(cy));
+          dot.setAttribute("r", "1.2");
+          svg.appendChild(dot);
+        }
+      }
+    });
+  }
+
+  function unsplitSvg() {
+    return makeInlineSvg((svg) => {
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.5");
+      svg.setAttribute("stroke-linecap", "round");
+      const line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", "3.5");
+      line.setAttribute("y1", "8");
+      line.setAttribute("x2", "12.5");
+      line.setAttribute("y2", "8");
+      svg.appendChild(line);
+    });
+  }
+
   function splitContainers() {
     const panels = gBrowser.tabpanels;
     if (panels?.getAttribute("zen-split-view") !== "true") {
@@ -6196,10 +6234,14 @@
     button.className = `zia-pane-button zia-pane-${name}`;
     button.setAttribute("title", label);
     button.setAttribute("aria-label", label);
-    const img = document.createElementNS(XHTML_NS, "img");
-    img.setAttribute("src", icon);
-    img.setAttribute("alt", "");
-    button.appendChild(img);
+    if (typeof icon === "function") {
+      button.appendChild(icon());
+    } else {
+      const img = document.createElementNS(XHTML_NS, "img");
+      img.setAttribute("src", icon);
+      img.setAttribute("alt", "");
+      button.appendChild(img);
+    }
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       onClick(event, button);
@@ -6219,9 +6261,30 @@
     };
 
     bar.addEventListener("mousedown", selectPane);
-    // (Zen's own sidebar button sits in the toolbar a split hides, and a
-    // hidden button's doCommand does nothing: this goes to Zen's command)
-    bar.appendChild(paneButton("sidebar", "Toggle sidebar", () => document.getElementById("cmd_zenCompactModeToggle")?.doCommand()));
+
+    // Dia's 6-dot drag grip: triggers Zen's native split-pane rearrange drag
+    // animation (works on both Zen Twilight and stable Zen).
+    const grip = paneButton("grip", "Drag to rearrange split pane", () => {}, gripSvg);
+    grip.classList.add("zen-split-view-actions-rearrange", "zen-tab-rearrange-button");
+    grip.setAttribute("draggable", "true");
+    grip.addEventListener("dragstart", (event) => {
+      event.stopPropagation();
+      try {
+        window.gZenViewSplitter?.onBrowserDragStart?.(event);
+      } catch (err) {
+        noteError("split panes: grip dragstart", err);
+      }
+    });
+    grip.addEventListener("dragend", (event) => {
+      event.stopPropagation();
+      try {
+        window.gZenViewSplitter?.onBrowserDragEnd?.(event);
+      } catch (err) {
+        noteError("split panes: grip dragend", err);
+      }
+    });
+    bar.appendChild(grip);
+
     bar.appendChild(paneButton("back", "Back", () => paneBrowser(container)?.goBack()));
     bar.appendChild(paneButton("forward", "Forward", () => paneBrowser(container)?.goForward()));
     bar.appendChild(
@@ -6279,9 +6342,38 @@
       })
     );
 
+    const sep = document.createElementNS(XHTML_NS, "span");
+    sep.className = "zia-pane-actions-sep";
+    bar.appendChild(sep);
+
+    // Dia's minus (—) button: separates this pane out of split view into its
+    // own standalone tab without closing it.
     bar.appendChild(
-      // Closes the pane's tab, as Dia's does (Zen's own only takes it out of
-      // the split, into a tab of its own)
+      paneButton(
+        "unsplit",
+        "Separate from split view",
+        () => {
+          const tab = tabOf();
+          if (!tab) {
+            return;
+          }
+          try {
+            if (typeof window.gZenViewSplitter?.removeTabFromGroup === "function") {
+              window.gZenViewSplitter.removeTabFromGroup(tab, undefined, { forUnsplit: true });
+            } else {
+              selectPane();
+              window.gZenViewSplitter?.unsplitCurrentView?.();
+            }
+          } catch (err) {
+            noteError("split panes: unsplit", err);
+          }
+        },
+        unsplitSvg
+      )
+    );
+
+    bar.appendChild(
+      // Closes the pane's tab, as Dia's does
       paneButton("close", "Close", () => {
         const tab = tabOf();
         if (tab && !tab.closing) {
@@ -6365,19 +6457,25 @@
 
     let host = "";
     let isHomePage = false;
+    let isBlankNewTab = false;
     try {
       const uri = browser.currentURI;
-      if (!isMultiviewURI(uri)) {
-        host = /^https?$/.test(uri.scheme) ? uri.displayHost.replace(/^www\./, "") : uri.spec !== "about:blank" ? uri.spec : "";
+      isBlankNewTab =
+        uri.spec === "about:blank" ||
+        uri.spec === "about:newtab" ||
+        uri.spec === "about:home" ||
+        uri.spec === "chrome://browser/content/blanktab.html";
+      if (!isMultiviewURI(uri) && !isBlankNewTab) {
+        host = /^https?$/.test(uri.scheme) ? uri.displayHost.replace(/^www\./, "") : uri.spec;
       }
       isHomePage = (uri.filePath === "/" || uri.filePath === "") && !uri.query && !uri.ref;
     } catch (err) {
       // (no address yet, or one without a host or path)
     }
     const title = (browser.contentTitle || tab?.label || "").trim();
-    bar.querySelector(".zia-pane-host").textContent = host || title || "New Tab";
+    bar.querySelector(".zia-pane-host").textContent = isBlankNewTab ? "" : host || title;
     bar.querySelector(".zia-pane-rest").textContent =
-      host && title && title !== host && !isHomePage ? ` / ${title}` : "";
+      !isBlankNewTab && host && title && title !== host && !isHomePage ? ` / ${title}` : "";
 
     bar.querySelector(".zia-pane-back").disabled = !browser.canGoBack;
     bar.querySelector(".zia-pane-forward").disabled = !browser.canGoForward;
@@ -6449,8 +6547,11 @@
       }
       updatePaneBar(container);
     }
+    const focused = containers.find((c) => c.classList.contains("deck-selected")) || containers[0];
     for (const container of containers) {
-      container.querySelector(".zia-pane-bar")?.toggleAttribute("first", container === leftmost?.container);
+      const bar = container.querySelector(".zia-pane-bar");
+      bar?.toggleAttribute("first", container === leftmost?.container);
+      bar?.toggleAttribute("active", container === focused);
     }
     placeWindowButtons(containers);
     placeOpenedAddressBar(containers);
@@ -7390,6 +7491,7 @@
     set("zia.essentials.fill-row", false);
     set("zia.essentials.split", true);
     set("zia.essentials.glow", false);
+    set("zia.spaces.pill", true);
     try {
       if (defaults.getPrefType("zia.essentials.style") !== Services.prefs.PREF_STRING || defaults.getStringPref("zia.essentials.style") !== "default") {
         defaults.setStringPref("zia.essentials.style", "default");
@@ -26547,7 +26649,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.cards.blur": ["See-through hover cards", "What's behind is blurred. Solid while a video shows, which keeps its colours."],
     "zia.cards.page-picture": ["Page pictures", "A picture of the tab's page at the top of its hover card."],
     "zia.folders.tint-card": ["Folder-coloured cards", "A coloured folder's hover card takes its colour."],
-    "zia.tabs.sound-bars": ["Sound bars", "On playing tabs. Off: Zen's speaker."],
+    "zia.tabs.sound-bars": ["Tab media indicator", "Floating music notes on playing tabs with minimal muted and autoplay-blocked icons. Off: Zen's speaker."],
     "zia.sound-bars.color": ["Sound bars' colour", "As the glow, the music's artwork, or plain."],
     "zia.sound-bars.always-move": ["Always animate sound bars", "Even when your system asks for less motion."],
     "zia.features.tab-numbers": ["Tab numbers", "Hold Cmd/Ctrl (or Option/Alt) to number your tabs, then type one to go to it."],
@@ -26566,6 +26668,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.essentials.glow": ["Glow on active essentials and pinned extensions", "Adds the selected tab's soft outer glow to active essential tabs and hovered or open single-toolbar pinned extensions."],
     "zia.sidebar.text-size": ["Sidebar text size", ""],
     "zia.sidebar.space-label": ["Space name and icon", "Where the open space's name and icon show. Hidden, or the icon only, the spaces at the foot of the sidebar keep their icons."],
+    "zia.spaces.pill": ["Space switcher pill", "Wraps the spaces at the foot of the sidebar in a compact rounded pill with a highlight around the active space."],
     "zia.spaces.collapse-icons": ["Space switcher as dots", "The spaces at the foot of the sidebar show as dots, with the open space's icon. Each icon shows as you point at it."],
     "zia.folders.glass": ["Liquid glass folders", "Glass folder boxes, icons, colours and archive boxes. Off: Zen's own."],
     "zia.folders.bounce": ["Springy folders", "Folders open and close with a spring."],

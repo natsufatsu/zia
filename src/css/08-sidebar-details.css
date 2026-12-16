@@ -66,6 +66,35 @@
   }
 }
 
+/* Optional (zia.spaces.pill, on by default): compact frosted pill around
+   the workspace switcher buttons at the foot of the sidebar */
+@media -moz-pref("zia.spaces.pill") {
+  #zen-workspaces-button {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    border-radius: 10px !important;
+    padding: 3px !important;
+    container-type: inherit !important;
+    width: auto !important;
+
+    & toolbarbutton.subviewbutton:not(:has(> .zen-workspace-icon[no-icon="true"])) {
+      border-radius: 7px !important;
+      max-width: 22px !important;
+      min-width: 22px !important;
+      max-height: 22px !important;
+      min-height: 22px !important;
+
+      &[active="true"] {
+        background-color: rgba(255, 255, 255, 0.12) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      }
+
+      &:not([active="true"]):hover {
+        background-color: rgba(255, 255, 255, 0.1) !important;
+      }
+    }
+  }
+}
+
 .pinned-tabs-container-separator toolbarseparator {
   background: rgba(255, 255, 255, 0.13) !important;
 }

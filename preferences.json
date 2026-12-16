@@ -135,7 +135,7 @@
   },
   {
     "type": "checkbox",
-    "label": "Sound bars on playing tabs (off: Zen's speaker)",
+    "label": "Floating music notes & minimal mute/blocked icons on tabs (off: Zen's speaker)",
     "property": "zia.tabs.sound-bars",
     "defaultValue": true
   },
@@ -402,6 +402,13 @@
         "value": "none"
       }
     ]
+  },
+  {
+    "type": "checkbox",
+    "label": "Space switcher pill at the foot of the sidebar (compact rounded container with active highlight)",
+    "property": "zia.spaces.pill",
+    "since": "2.122.77",
+    "defaultValue": true
   },
   {
     "type": "checkbox",

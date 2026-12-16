@@ -8,8 +8,7 @@
 }
 
 :root[zia-split="true"] .zen-view-splitter-header-container {
-  z-index: 5 !important;
-  translate: 0 var(--zia-toolbar-height) !important;
+  display: none !important;
 }
 
 /* Only the little move-and-expand pill itself takes the pointer: the

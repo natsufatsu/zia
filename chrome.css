@@ -1793,45 +1793,47 @@
   }
 }
 
-/* Zen 1.23's floating music notes, over playing tabs and the media card:
-   gone, as Zia's sound bars already show what's playing */
-.zen-media-notes {
+/* Zen 1.23's floating music notes on the media player card:
+   gone, as Zia's media player card has its own sound bars */
+#zen-media-controls-toolbar .zen-media-notes {
   display: none !important;
 }
 
-.tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
-  list-style-image: var(--zia-sound-wave, url("chrome://sine/content/zia/icons/sound-wave.svg")) !important;
-  -moz-context-properties: fill !important;
-  fill: rgb(255, 255, 255) !important;
-  background-color: rgba(22, 22, 22, 0.86) !important;
-  background-image: none !important;
-  border-radius: 999px !important;
-  corner-shape: round !important;
-  outline: 0.5px solid rgba(255, 255, 255, 0.18) !important;
-  outline-offset: -0.5px !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
-  transition: background-color 0.15s ease !important;
+@media (not -moz-pref("zia.tabs.sound-bars")) {
+  .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
+    list-style-image: var(--zia-sound-wave, url("chrome://sine/content/zia/icons/sound-wave.svg")) !important;
+    -moz-context-properties: fill !important;
+    fill: rgb(255, 255, 255) !important;
+    background-color: rgba(22, 22, 22, 0.86) !important;
+    background-image: none !important;
+    border-radius: 999px !important;
+    corner-shape: round !important;
+    outline: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    outline-offset: -0.5px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+    transition: background-color 0.15s ease !important;
 
-  &[muted] {
-    list-style-image: var(--zia-sound-muted, url("chrome://sine/content/zia/icons/sound-muted.svg")) !important;
-    fill: rgba(255, 255, 255, 0.8) !important;
-  }
-
-  /* a site waiting to play (autoplay blocked): Zen's music note becomes
-     a small play button in the same badge, and a click plays it */
-  &[activemedia-blocked]:not([soundplaying], [muted]) {
-    list-style-image: url("chrome://sine/content/zia/icons/media-blocked.svg") !important;
-
-    &::before,
-    &::after {
-      content: none !important;
-      background: none !important;
-      mask: none !important;
+    &[muted] {
+      list-style-image: var(--zia-sound-muted, url("chrome://sine/content/zia/icons/sound-muted.svg")) !important;
+      fill: rgba(255, 255, 255, 0.8) !important;
     }
-  }
 
-  &:hover {
-    background-color: rgba(48, 48, 48, 0.92) !important;
+    /* a site waiting to play (autoplay blocked): Zen's music note becomes
+       a small play button in the same badge, and a click plays it */
+    &[activemedia-blocked]:not([soundplaying], [muted]) {
+      list-style-image: url("chrome://sine/content/zia/icons/media-blocked.svg") !important;
+
+      &::before,
+      &::after {
+        content: none !important;
+        background: none !important;
+        mask: none !important;
+      }
+    }
+
+    &:hover {
+      background-color: rgba(48, 48, 48, 0.92) !important;
+    }
   }
 }
 
@@ -1853,47 +1855,90 @@
   }
 }
 
-@media -moz-pref("zia.tabs.sound-bars") {
-/* Sound bars in place of Zen's speaker, next to the favicon */
 .zia-tab-sound {
-  display: none;
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-inline: -3px 5px;
-  border-radius: 5px;
-  background: var(--zia-sound-wave, url("chrome://sine/content/zia/icons/sound-wave.svg")) center / 16px no-repeat;
-  cursor: pointer;
-  transition: background-color 0.15s ease, scale 0.15s ease;
-
-  &:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-  }
-
-  &:active {
-    scale: 0.9;
-  }
+  display: none !important;
 }
 
-.tabbrowser-tab[muted] > .tab-stack > .tab-content > .zia-tab-sound {
-  background-image: var(--zia-sound-muted, url("chrome://sine/content/zia/icons/sound-muted.svg"));
-}
+@media -moz-pref("zia.tabs.sound-bars") {
+  /* Tab playing / muted / autoplay-blocked indicator (media.css style):
+     animated floating music notes over playing favicons using Zen's built-in
+     note-indicator.svg sprite sheet, plus minimal muted dots & blocked icon. */
+  #navigator-toolbox {
+    & .tabbrowser-tab:is([soundplaying], [muted], [activemedia-blocked]) .tab-content .tab-audio-button {
+      display: none !important;
+    }
 
-:root[zen-sidebar-expanded="true"] .tabbrowser-tab:not([zen-essential]):is([soundplaying], [muted]) {
-  & > .tab-stack > .tab-content > .zia-tab-sound {
-    display: block;
-  }
+    & .tabbrowser-tab[soundplaying]:not([muted]) {
+      & .tab-icon-stack {
+        position: relative;
+        overflow: visible !important;
+      }
 
-  & .tab-content .tab-audio-button {
-    display: none !important;
-  }
+      & .zen-media-notes {
+        display: block !important;
+        position: absolute !important;
+        left: 50% !important;
+        top: -12px !important;
+        width: 26px !important;
+        height: 26px !important;
+        translate: -50% 0 !important;
+        z-index: 2 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: none !important;
+        color: rgb(255, 255, 255) !important;
+        --zen-media-notes-animation: zen-note-sprite !important;
+      }
+    }
 
-  /* (nor Zen's badge on the favicon, drawn as small bars too: users saw it in the open
-     sidebar beside the bars, two waveforms on one tab; Discord, 28 Nov) */
-  & .tab-icon-overlay:not([crashed]) {
-    display: none !important;
+    & .tab-icon-overlay:not([crashed]) {
+      &:is([soundplaying], [muted], [activemedia-blocked]) {
+        display: block !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        outline: none !important;
+        box-shadow: none !important;
+        right: 0px !important;
+        inset-inline-end: 0px !important;
+        scale: 2 !important;
+      }
+
+      /* Keep overlay transparent & clickable on playing tabs so clicking the
+         favicon still toggles mute while .zen-media-notes animates above it. */
+      &[soundplaying]:not([muted]) {
+        list-style-image: none !important;
+        top: 0px !important;
+        scale: 1 !important;
+      }
+
+      &:is([activemedia-blocked]):not([soundplaying], [muted]) {
+        list-style-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAAyCAYAAAAeP4ixAAAACXBIWXMAAAsTAAALEwEAmpwYAAAEb0lEQVR4nO2YW4hWVRTHP7URvM6ooWYa1kPlQ4GXxISyC4mUVg/RZQyjKLUsUcsmJRm8pqUgXSCRbhZCqT1mkARaWm+l9qK9jCKZ2KhUD4nWLxbuM/1ncfb3nfPNGaeH84cPPtZ/n7XX2pe1/3tXKiVKlChR4v8I4BZgFtCnB/q+AnjQYuiqo2bgby6htbAIs/e/KvRtMTxWr5PpwHn+w3uFR1o7hg+kf4vlnrwOrgHaxckp4Npuizgex3Wh7wS/AWOyftwH2C8f/wFM6Pao4/FMDDEk+BboneXDBXTGbMe/CvwKbOqGoFcCx4Hlzv64i2l+LUdXAmflg22Of9E5bCowif7O92LHfyLcGWBYNWerXePhwt0JXBT+G6BXUYmEPvaKf+trmnAj3CCvjDkZ5Bq2CDcwTHmCX4DRRSYR+hkNnJR+jgEDhH/FDfTANCdPukaDhXtNuL+AKe7Qmgc8kjNoKyrPAwuBBrHfGvpIsEa4wSG2BE+kOf5aGrwl9mGuarzhvtsqXOZkgOfku3cdt1G434Ghwr0t3B7vtNGt/8nCLXUzpU7nC5c+QvFEnnXfzhVuqFvmS4WbIvYLunIqQUslOKWbGDgk3GqxD3HTvE+XSGjTFxgXfn1TOPtGD7sm4dcId1DsvYHTwt2nTtcJ8anbfIrxkQrX7ipc/7A8zkkb+/860E/aDXeDsUq4Ca7vq4XbkbaHjNglRMdhZEJN7G1upn4W7mWXxHfEccAl0yLcEbH3cpXyUXcoJ9ihiRwU4qHIqOtM3Sh2U6YjIhs1hg3S/ipR2IYbhNtOyrkBPCz2HzURzfx2sW8T+2axPyD2Q27d63KK4awruT8Jd3+KjDd8KPZpYj+miZyJ7IPPI8tHK84XYrdNnRU68rvTdBSwROy7IvunPW8iLZGyuzuy5GrhevnuS7HP60oiurRuE/tHGZbW4R5eWm15N/tnkZG3jTpSOCuxtbBe2o8C/onM1PYMm/0HTWRnpPzanV0FnJbfo5Fl1y+U2Bj2u/K7rI7yuyJWftdGyuwYF8T4yLR7yW/JbHAyw/6vd0lEpTmXboaxA3FnmtowYmYViXI4okSb3L0+TaI0iERJ46pJlLVpZ0WQKNY2wb1eNJoAS9DxjmRl142qisa5btSeqdSnfg1PO8WtM/WScFPFbjEPqibj36wi4ze677YI15wjEbuLJNjiuE1VZPw7wn2V92K1zr0vTXUXq6dsM+a5+oZS/UKYmQY34ucjirvRzdScvFfdAa6CnMz8vtS1q26biVDhlwvXnnrVzfD4cIe7fH1f5OND2MQH3PpX3TfSHbattZ6DVK587PjFdEZjgYlY34pFjtfD0arWkLzVxD/Q2fSeUCleYDKbQ5DLnH1O7uoYXjfsWTKBVayJlR4CMAn4U+LZm+nJVE50/4g9ttujdrCHc/eIfVpP+EywJ3xXBjvV+ssB4H3p32K5q15HzVKpOp5kLheA1tD3RRWN9Tq7Cbi7sOjyl+QZwM090X+JEiVKlKjUwr/rwkME7dPwYwAAAABJRU5ErkJggg==") !important;
+        margin: 0px 3px !important;
+        top: 0px !important;
+
+        &::before,
+        &::after {
+          content: none !important;
+          background: none !important;
+          mask: none !important;
+        }
+      }
+
+      &:is([muted]) {
+        list-style-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAACWCAMAAAAL34HQAAAAAXNSR0IB2cksfwAAAAlwSFlzAAALEwAACxMBAJqcGAAAAb9QTFRFAAAA////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////AlH9xQAAAJV0Uk5TAAgcOltfVzEYBCl4zN/r7+a+Yx4PPlBPMA0DVK//mzgBE1ym0urpmUwLBihxqdrcs30K0fu7hf7ld8ny9+JpESu2/JL0dmeEBYNhbkrZVr/9lwmJsfnD+uju7c7U8cbKoQ6u15hzB4FmkDeqJhqe+BmPrGvNLpzsjhWr87lLsgIbfsf1aIrYpCr24CBVckcdnTNYe1JodJtZAAADqElEQVR4nO2WW0gUYRSAz0kRjVolDGUXL4UaXirJyMJbRYRUKEQXkFK0ILOCLvQoJj70Fj4ElVRSFoVYkYhkRGSKZTcK1NSgNPOS2YMSCZJOu+7MP//Yzk4HIhXO9zKHb/6d+XZ2HAdhToKzHeAZzqLAWRQ4iwJnUeAsCpxFgbMocBYFzqLAWRQ4iwJnUeAsCpxFgbMocBYFzqLAWRQ4iwJnUeAsCpxFgbMocBYFzqLAWRQ4iwJnUeAsCpxFgbMocBaF+ZCFGuOzlSNKpHmhu2nSF/G7YVEwoit5cMZnTfS/zbI7zyAsYo/YsczVCjjgQHwvfdJEQxy6d2BH/BtJr2mPUxRQXHSApdezHKHDYg7B4V5t9l+FA1r3M/2DJhrAdx1+dm0jnHGNwmY4Tzt9yHDlxS9ptYkXWRvx54Cuo/tH1N8xwxe7NDua/EW7MCYa7AnjPdo8th4fqGMmttg0HRnQJs5k5rUszGwDAyvr3dvtzTZdOoLrwKsGn+Q+3SdirTplKW91HdY6CRZeXK2gxcas0JfubbZ8gyThPfCoO9XLtRMnX0s7kmvUYVervNxHuevZ3/kja/dzY9aSd+6tLVC2YS3gVcMew30W0K0OMYZHzoZqsPAia28LGHComam9sk25DV41pPXIfsUjddjSJevIJrDwImvzB2NW6i1P5xdf30TP+PoRzRbLzbzIWvvVmKUtmeUss3srp0m26TfBq4Z9jbIfG1WHQJusM26AhRdZ+58YszZdd2/zHkvSHtsw6FXnY7v09IOtV9ThwEN5ebxSaeG1rHyfBmNWJlZMbw/VSzLErj2ITLQ9q1u+R3dcVNxnKayTbHRMrdpu5vWrVTRi+NPOwvPu4Rii9pCB8IRO7Tcy0XAcm8RNmrR8Qj0IHPX7KJ5nIWlKOVh4/X/iqYogMSdFVYmDn0b1bxJyEM+ChYbQAlR/fsjDMqGLlWvqlKtcHQIrr2fFbusT1yv/UmGp2HEGsSoXoD3Kv3xEP56ZhgVleMG1dWTjuH6QkgDlfr9rOKwUT0mrTbz8vlU06J/46lOKHcer2+UTRR5xvqhUFuAJgL/Qzgs2segkXE5fWmqwJd+eHoRzP/yGZqz26A1vp/mJiG1Tq2tiKmae6X8zH97l5w6cRYGzKHAWBc6iwFkUOIsCZ1HgLAqcRYGzKHAWBc6iwFkUOIsCZ1HgLAqcRYGzKHAWBc6iwFkUOIsCZ1HgLAqcRYGzKHAWBc6iwFkUOIsCZ1H4DdCcIqZ2xl9xAAAAAElFTkSuQmCC") !important;
+        top: 0px !important;
+      }
+    }
+
+    & .tabbrowser-tab:is([muted], [activemedia-blocked]) .tab-icon-image {
+      opacity: 0 !important;
+
+      &:hover {
+        opacity: 1 !important;
+      }
+    }
   }
-}
 }
 
 @media -moz-pref("zia.page.rounding") {
@@ -4968,6 +5013,35 @@ zen-split-fake-tab {
   }
 }
 
+/* Optional (zia.spaces.pill, on by default): compact frosted pill around
+   the workspace switcher buttons at the foot of the sidebar */
+@media -moz-pref("zia.spaces.pill") {
+  #zen-workspaces-button {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    border-radius: 10px !important;
+    padding: 3px !important;
+    container-type: inherit !important;
+    width: auto !important;
+
+    & toolbarbutton.subviewbutton:not(:has(> .zen-workspace-icon[no-icon="true"])) {
+      border-radius: 7px !important;
+      max-width: 22px !important;
+      min-width: 22px !important;
+      max-height: 22px !important;
+      min-height: 22px !important;
+
+      &[active="true"] {
+        background-color: rgba(255, 255, 255, 0.12) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      }
+
+      &:not([active="true"]):hover {
+        background-color: rgba(255, 255, 255, 0.1) !important;
+      }
+    }
+  }
+}
+
 .pinned-tabs-container-separator toolbarseparator {
   background: rgba(255, 255, 255, 0.13) !important;
 }
@@ -5920,7 +5994,7 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 }
 
 :root:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] {
-  --zia-split-pad: 3px;
+  --zia-split-pad: 2px;
   /* each pane's corners sit evenly inside the frame round them (the page's
      corner, less the gap): a set 8px only matched it on macOS, and on
      Windows, where the page takes its corner from the window's, the
@@ -5936,8 +6010,9 @@ zen-workspace arrowscrollbox::part(scrollbox) {
       border-radius: var(--zia-split-radius) !important;
       clip-path: none !important;
       overflow: clip !important;
-      outline: 1px solid rgba(255, 255, 255, 0.06) !important;
+      outline: 1px solid rgba(255, 255, 255, 0.07) !important;
       outline-offset: -1px !important;
+      transition: outline-color 0.16s ease !important;
 
       & :is(.browserStack, browser) {
         clip-path: none !important;
@@ -5945,10 +6020,18 @@ zen-workspace arrowscrollbox::part(scrollbox) {
       }
 
       &.deck-selected {
-        outline: 1.5px solid rgba(255, 255, 255, 0.4) !important;
-        outline-offset: 0 !important;
+        outline: 1px solid rgba(255, 255, 255, 0.16) !important;
+        outline-offset: -1px !important;
       }
     }
+  }
+}
+
+:root[zia-light]:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
+  outline: 1px solid rgba(0, 0, 0, 0.08) !important;
+
+  &.deck-selected {
+    outline: 1px solid rgba(0, 0, 0, 0.18) !important;
   }
 }
 
@@ -6291,7 +6374,37 @@ findbar {
   }
 
   & .browserSidebarContainer:is([is-zen-split="true"], [zen-split="true"]) {
-    margin: var(--zia-split-gap) !important;
+    margin: var(--zia-split-pad, 2px) !important;
+  }
+
+  /* Hide Zen's native per-pane split toolbar (Zen Twilight), side action dots,
+     floating split header pill (stable Zen), and active orange ::after border
+     so Zia's Dia-style split pane bar is the single clean header on each pane. */
+  & .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay):not([zen-browser-toolbar="developer"]) {
+    --zen-browser-toolbar-inset: 0px !important;
+
+    & .zen-browser-toolbar[split],
+    & .zen-browser-toolbar:not([developer]) {
+      display: none !important;
+    }
+
+    & .browserStack > :not(.zen-browser-toolbar) {
+      margin-top: 0 !important;
+    }
+
+    &::after {
+      display: none !important;
+    }
+  }
+
+  & .zen-split-view-dots,
+  & #zen-split-view-actions,
+  & .zen-view-splitter-header-container {
+    display: none !important;
+  }
+
+  & .browserSidebarContainer[zen-split-dragging] .zia-pane-bar {
+    opacity: 0 !important;
   }
 
   & #zen-appcontent-navbar-wrapper {
@@ -6375,30 +6488,84 @@ findbar {
 
 .zia-pane-bar {
   --zia-pane-fg: rgb(251, 251, 254);
-  --zia-pane-hover: rgba(255, 255, 255, 0.1);
+  --zia-pane-hover: rgba(255, 255, 255, 0.09);
   grid-area: rdm-toolbar;
   position: relative;
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   height: var(--zia-toolbar-height);
-  padding-inline: 8px;
+  padding-inline: 7px 6px;
   background-color: var(--zia-pane-bg, var(--zia-fallback-bg));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   color: var(--zia-pane-fg);
-  transition: background-color var(--zia-color-fade) ease;
+  transition: background-color var(--zia-color-fade) ease, opacity 0.15s ease;
 
   &[light] {
     --zia-pane-fg: rgb(28, 28, 30);
-    --zia-pane-hover: rgba(0, 0, 0, 0.07);
-    border-bottom-color: rgba(0, 0, 0, 0.12);
+    --zia-pane-hover: rgba(0, 0, 0, 0.06);
+    border-bottom-color: rgba(0, 0, 0, 0.08);
+  }
+
+  /* Dia split view: inactive panes softly dim their bar controls so the active
+     pane stands out naturally without a loud accent border. */
+  &:not([active]) > :is(.zia-pane-button, .zia-pane-address, .zia-pane-extensions) {
+    opacity: 0.45;
+    transition: opacity 0.15s ease;
+  }
+
+  &:not([active]):hover > :is(.zia-pane-button, .zia-pane-address, .zia-pane-extensions) {
+    opacity: 0.92;
+  }
+
+  /* Keep inactive panes ultra-clean (grip, nav, URL, unsplit, close) like Dia;
+     reveal copy-link & site-settings on the active pane or on bar hover. */
+  &:not([active]):not(:hover) > :is(.zia-pane-copy-link, .zia-pane-site-settings) {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
 .zia-pane-bar[window-buttons] {
   padding-inline-end: var(--zia-split-buttons-width) !important;
+}
+
+.zia-pane-grip {
+  width: 22px !important;
+  margin-inline-end: 2px !important;
+  cursor: grab !important;
+
+  &:active {
+    cursor: grabbing !important;
+  }
+
+  & :is(img, svg) {
+    width: 14px !important;
+    height: 14px !important;
+    fill: currentColor !important;
+    stroke: none !important;
+    opacity: 0.62 !important;
+    pointer-events: none;
+  }
+
+  &:hover :is(img, svg) {
+    opacity: 0.95 !important;
+  }
+}
+
+.zia-pane-actions-sep {
+  width: 1px;
+  height: 12px;
+  margin-inline: 3px;
+  background: currentColor;
+  opacity: 0.12;
+  flex: none;
+}
+
+.zia-pane-bar:not([active]):not(:hover) > .zia-pane-actions-sep {
+  opacity: 0;
 }
 
 .zia-pane-extensions {
@@ -6459,31 +6626,37 @@ findbar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
+  transition: background-color 0.12s ease, opacity 0.15s ease;
 
   &:hover:not([disabled]) {
     background: var(--zia-pane-hover);
   }
 
-  & img {
-    width: 16px;
-    height: 16px;
-    -moz-context-properties: fill, fill-opacity;
+  & :is(img, svg) {
+    width: 15px;
+    height: 15px;
+    -moz-context-properties: fill, fill-opacity, stroke;
     fill: currentColor;
     /* (faded as a whole: overlapping strokes showed brighter) */
-    opacity: 0.85;
+    opacity: 0.82;
     pointer-events: none;
   }
 
-  &[disabled] img {
-    opacity: 0.35;
+  &.zia-pane-unsplit svg {
+    fill: none;
+    stroke: currentColor;
+  }
+
+  &[disabled] :is(img, svg) {
+    opacity: 0.28;
   }
 }
 
@@ -6494,18 +6667,18 @@ findbar {
   height: var(--zia-urlbar-height);
   display: flex;
   align-items: center;
-  margin-inline: 6px 2px;
-  padding-inline: 8px;
+  margin-inline: 5px 4px;
+  padding-inline: 7px;
   border-radius: var(--zia-urlbar-radius);
   white-space: nowrap;
   overflow: hidden;
   cursor: text;
   font-size: var(--zia-text-size);
   font-weight: var(--zia-tab-weight);
-  transition: background-color 0.06s linear;
+  transition: background-color 0.08s linear;
 
   &:hover {
-    background: rgba(0, 0, 0, 0.2);
+    background: rgba(255, 255, 255, 0.07);
   }
 
   & .zia-pane-host {
@@ -6514,6 +6687,7 @@ findbar {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    font-weight: 500;
   }
 
   & .zia-pane-rest {
@@ -6521,12 +6695,12 @@ findbar {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    opacity: 0.55;
+    opacity: 0.48;
   }
 }
 
 .zia-pane-bar[light] .zia-pane-address:hover {
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(0, 0, 0, 0.055);
 }
 
 :root[zia-split="true"]:not([inDOMFullscreen="true"]) #urlbar[breakout-extend]:not([zia-classic]) {
@@ -7034,8 +7208,7 @@ findbar {
 }
 
 :root[zia-split="true"] .zen-view-splitter-header-container {
-  z-index: 5 !important;
-  translate: 0 var(--zia-toolbar-height) !important;
+  display: none !important;
 }
 
 /* Only the little move-and-expand pill itself takes the pointer: the
@@ -9437,21 +9610,33 @@ zen-folder .tab-reset-button {
     background-color: rgba(255, 255, 255, 0.72);
   }
 
-  /* the sound badge on a tab's icon (an essential's, a pinned one's): a white
-     disc for the dark bars, as the selected tab is a white card (the dark disc
-     sat heavy on the pale tiles, with the bars dark on it) */
-  & .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
-    fill: var(--zia-sidebar-ink) !important;
-    background-color: rgba(255, 255, 255, 0.94) !important;
-    outline-color: rgba(0, 0, 0, 0.08) !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16) !important;
-
-    &[muted] {
-      fill: color-mix(in srgb, var(--zia-sidebar-ink) 80%, transparent) !important;
+  /* the sound badge on a tab's icon: dark floating notes & inverted minimal
+     muted/blocked icons when Zia's tab media indicator is on, or a white disc
+     for Zen's fallback badge when off */
+  @media -moz-pref("zia.tabs.sound-bars") {
+    & #navigator-toolbox .tabbrowser-tab[soundplaying]:not([muted]) .zen-media-notes {
+      color: var(--zia-sidebar-ink) !important;
     }
 
-    &:hover {
-      background-color: rgb(255, 255, 255) !important;
+    & #navigator-toolbox .tab-icon-overlay:not([crashed]):is([muted], [activemedia-blocked]) {
+      filter: invert(1) !important;
+    }
+  }
+
+  @media (not -moz-pref("zia.tabs.sound-bars")) {
+    & .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
+      fill: var(--zia-sidebar-ink) !important;
+      background-color: rgba(255, 255, 255, 0.94) !important;
+      outline-color: rgba(0, 0, 0, 0.08) !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16) !important;
+
+      &[muted] {
+        fill: color-mix(in srgb, var(--zia-sidebar-ink) 80%, transparent) !important;
+      }
+
+      &:hover {
+        background-color: rgb(255, 255, 255) !important;
+      }
     }
   }
 
@@ -9471,6 +9656,23 @@ zen-folder .tab-reset-button {
 
     &:hover:not([active="true"]) > .zen-workspace-icon[no-icon="true"] {
       background: rgba(0, 0, 0, 0.42) !important;
+    }
+  }
+
+  @media -moz-pref("zia.spaces.pill") {
+    & #zen-workspaces-button {
+      background-color: rgba(0, 0, 0, 0.08) !important;
+
+      & toolbarbutton.subviewbutton:not(:has(> .zen-workspace-icon[no-icon="true"])) {
+        &[active="true"] {
+          background-color: rgba(0, 0, 0, 0.1) !important;
+          border-color: rgba(0, 0, 0, 0.08) !important;
+        }
+
+        &:not([active="true"]):hover {
+          background-color: rgba(0, 0, 0, 0.08) !important;
+        }
+      }
     }
   }
 

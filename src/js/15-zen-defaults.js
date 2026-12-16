@@ -132,6 +132,7 @@
     set("zia.essentials.fill-row", false);
     set("zia.essentials.split", true);
     set("zia.essentials.glow", false);
+    set("zia.spaces.pill", true);
     try {
       if (defaults.getPrefType("zia.essentials.style") !== Services.prefs.PREF_STRING || defaults.getStringPref("zia.essentials.style") !== "default") {
         defaults.setStringPref("zia.essentials.style", "default");
