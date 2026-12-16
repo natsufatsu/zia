@@ -903,6 +903,20 @@
   },
   {
     "type": "checkbox",
+    "label": "Tint each music player card by its tab's workspace colour",
+    "property": "zia.media.workspace-tint",
+    "defaultValue": true,
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.features.media-player",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
     "label": "Zia's picture-in-picture controls (off: Firefox's)",
     "property": "zia.pip.dia-style",
     "defaultValue": true

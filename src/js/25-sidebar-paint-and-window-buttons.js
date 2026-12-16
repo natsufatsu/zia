@@ -102,6 +102,9 @@
         host.style.setProperty("--zia-media-solid", next);
       }
     }
+    if (typeof tintAllMediaCards === "function") {
+      tintAllMediaCards();
+    }
   }
 
   // Light spaces (23-light-spaces.css): a space whose colour is light, which

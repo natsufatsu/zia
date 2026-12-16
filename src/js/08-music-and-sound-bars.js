@@ -273,7 +273,10 @@
   const soundBarsAlwaysMove = () => Services.prefs.getBoolPref(SOUND_BARS_ALWAYS_PREF, false);
 
   // dark in light mode: white bars went missing on the white selected tab
-  const plainBarInk = () => (root.hasAttribute("zia-light") ? "rgb(28, 28, 32)" : "rgb(255, 255, 255)");
+  const plainBarInk = (tone = null) => {
+    const light = tone ? tone === "light" : root.hasAttribute("zia-light");
+    return light ? "rgb(28, 28, 32)" : "rgb(255, 255, 255)";
+  };
   let barInkWatched = false;
   function watchBarInk() {
     if (barInkWatched) {
@@ -283,10 +286,10 @@
     new MutationObserver(redrawSoundBars).observe(root, { attributes: true, attributeFilter: ["zia-light"] });
   }
 
-  function soundBarImages(colors) {
+  function soundBarImages(colors, tone = null) {
     watchBarInk();
     const always = soundBarsAlwaysMove();
-    const ink = plainBarInk();
+    const ink = plainBarInk(tone);
     const key = `${colors ? colors.join("|") : ink}|${always}`;
     let images = soundBarCache.get(key);
     if (images) {
@@ -318,8 +321,8 @@
     return images;
   }
 
-  function freshSoundBars(colors) {
-    const images = soundBarImages(colors);
+  function freshSoundBars(colors, tone = null) {
+    const images = soundBarImages(colors, tone);
     const n = ++soundBarToken;
     return {
       wave: `url("${images.waveData}#${n}")`,
@@ -329,7 +332,8 @@
   }
 
   function applyCardSoundBars(element) {
-    const fresh = freshSoundBars(element.__ziaColors ?? null);
+    const tone = element.getAttribute("zia-ws-tone");
+    const fresh = freshSoundBars(element.__ziaColors ?? null, tone);
     element.style.setProperty("--zia-sound-wave", fresh.wave);
     element.style.setProperty("--zia-sound-still", fresh.still);
     element.style.setProperty("--zia-sound-muted", fresh.dots);
@@ -910,6 +914,7 @@
           watchTimeLeft(this);
           showTimeLeft(this);
           markLiveStream(this);
+          tintMediaCard(this.element);
           if (!known) {
             repaintSoundTabs();
           }
@@ -951,6 +956,9 @@
     if (card.element && card.element.__ziaCard !== card) {
       card.element.__ziaCard = card;
       repaintSoundTabs();
+    }
+    if (card.element) {
+      tintMediaCard(card.element);
     }
     const button = card.focusButton;
     let art = "";
@@ -1032,6 +1040,210 @@
     }
   }
 
+  // Tint each media player card using the Zen workspace color of the tab
+  // playing its media, keeping solid contrast when hovered and readable ink
+  // even across dark/light workspace boundaries.
+  const WORKSPACE_TINT_PREF = "zia.media.workspace-tint";
+
+  function workspaceTintEnabled() {
+    try {
+      return Services.prefs.getBoolPref(WORKSPACE_TINT_PREF, true);
+    } catch (err) {
+      return true;
+    }
+  }
+
+  function cardTabOf(element) {
+    let browser = element?.__ziaCard?.browser || null;
+    if (!browser) {
+      const ctrl = window.gZenMediaController;
+      const list = ctrl?._cards || ctrl?.cards || (ctrl?.frontCard ? [ctrl.frontCard] : null);
+      if (list) {
+        const iterable = typeof list.values === "function" ? list.values() : list;
+        for (const c of iterable) {
+          if (c?.element === element && c.browser) {
+            element.__ziaCard = c;
+            browser = c.browser;
+            break;
+          }
+        }
+      }
+    }
+    return browser ? gBrowser.getTabForBrowser(browser) : null;
+  }
+
+  function cardWorkspaceId(element) {
+    const tab = cardTabOf(element);
+    if (!tab) {
+      return null;
+    }
+    const wsMgr = window.gZenWorkspaces;
+    if (tab.hasAttribute("zen-essential")) {
+      if (wsMgr?.containerSpecificEssentials) {
+        const ctx = Number(tab.getAttribute("usercontextid") || 0);
+        const matches = (wsMgr.getWorkspaces?.() || []).filter((w) => Number(w.containerTabId || 0) === ctx);
+        if (matches.length === 1) {
+          return matches[0].uuid;
+        }
+      }
+      return null;
+    }
+    return tab.getAttribute("zen-workspace-id") || null;
+  }
+
+  function solidGradientColor(value, lightScheme) {
+    if (!value) {
+      return null;
+    }
+    if (!/gradient\(/.test(value)) {
+      return resolveColor(value, lightScheme);
+    }
+    // Skip pure-transparent fade stops so multi-color Zen gradients preserve
+    // their actual hue and opacity instead of being diluted by `transparent`.
+    const stops = (value.match(COLOR_TOKEN) || [])
+      .map((token) => resolveColor(token, lightScheme))
+      .filter((c) => c && c[3] > 0);
+    if (!stops.length) {
+      return null;
+    }
+    return [0, 1, 2, 3].map((i) => Math.round(stops.reduce((sum, c) => sum + c[i], 0) / stops.length));
+  }
+
+  function relativeLuminance([r, g, b]) {
+    const lin = (v) => {
+      const c = v / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+
+  function computeWorkspaceCardColors(wsId) {
+    const wsMgr = window.gZenWorkspaces;
+    const ws = wsMgr?.getWorkspaceFromId?.(wsId);
+    if (!ws) {
+      return null;
+    }
+    const picker = window.gZenThemePicker;
+    const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+    const compact = root.getAttribute("zen-compact-mode") === "true";
+    const info = picker?.getGradientForWorkspace?.(ws, { getGradient: true }) || null;
+    const hasCustomColors = !!(ws.theme?.gradientColors && ws.theme.gradientColors.length > 0);
+
+    let wsLight = systemLight;
+    if (info) {
+      wsLight = info.isExplicitMode ? !info.isDarkMode : !picker.isDarkMode;
+    }
+
+    const base = wsLight ? [235, 235, 235, 255] : [27, 27, 27, 255];
+    let paint = null;
+    if (info) {
+      const gradStr = compact ? info.toolbarGradient || info.gradient : info.gradient || info.toolbarGradient;
+      paint = solidGradientColor(gradStr, wsLight);
+    }
+    if (!paint && hasCustomColors) {
+      const first = ws.theme.gradientColors.find((e) => e.isPrimary) || ws.theme.gradientColors[0];
+      if (Array.isArray(first?.c) && first.c.length >= 3) {
+        const op = typeof ws.theme.opacity === "number" ? ws.theme.opacity : 0.5;
+        paint = [Math.round(first.c[0]), Math.round(first.c[1]), Math.round(first.c[2]), Math.round(Math.max(0.25, Math.min(1, op)) * 255)];
+      } else if (typeof first?.c === "string") {
+        paint = resolveColor(first.c, wsLight);
+      }
+    }
+
+    // Composite onto the card's base surface, then apply Zia's card shade:
+    // dark spaces deepen by 25% black (matching --zia-media-solid), while
+    // light spaces lift softly with white while preserving the space's pastel hue.
+    const surface = paint ? colorOver(paint, base) : base;
+    const shade = wsLight
+      ? hasCustomColors
+        ? [255, 255, 255, 108]
+        : [255, 255, 255, 196]
+      : [0, 0, 0, 64];
+    const solid = colorOver(shade, surface);
+    const tone = relativeLuminance(solid) > 0.34 ? "light" : "dark";
+    const isActiveWs = wsId === wsMgr?.activeWorkspace;
+
+    // When the card belongs to the currently visible workspace and has no
+    // cross-tone mismatch, keep Zia's translucent rest shade so the sidebar's
+    // texture shows through; when it belongs to another workspace, tint the
+    // resting card too so its workspace is immediately recognizable at a glance.
+    const restBg = isActiveWs
+      ? null
+      : `rgba(${solid[0]}, ${solid[1]}, ${solid[2]}, ${wsLight ? 0.9 : 0.86})`;
+    return {
+      solid: cssColor(solid),
+      restBg,
+      tone,
+      isActiveWs,
+    };
+  }
+
+  function clearMediaCardTint(element) {
+    if (element.style.getPropertyValue("--zia-media-ws-solid")) {
+      element.style.removeProperty("--zia-media-ws-solid");
+    }
+    if (element.style.getPropertyValue("--zia-media-ws-bg")) {
+      element.style.removeProperty("--zia-media-ws-bg");
+    }
+    const hadTone = element.hasAttribute("zia-ws-tone");
+    if (hadTone) {
+      element.removeAttribute("zia-ws-tone");
+      if (soundBarCards.has(element)) {
+        applyCardSoundBars(element);
+      }
+    }
+  }
+
+  function tintMediaCard(element) {
+    if (!element) {
+      return;
+    }
+    if (!workspaceTintEnabled()) {
+      clearMediaCardTint(element);
+      return;
+    }
+    const wsId = cardWorkspaceId(element);
+    if (!wsId) {
+      clearMediaCardTint(element);
+      return;
+    }
+    const colors = computeWorkspaceCardColors(wsId);
+    if (!colors) {
+      clearMediaCardTint(element);
+      return;
+    }
+    if (element.style.getPropertyValue("--zia-media-ws-solid") !== colors.solid) {
+      setStyle(element, "--zia-media-ws-solid", colors.solid);
+    }
+    const wantBg = colors.restBg || "";
+    if (element.style.getPropertyValue("--zia-media-ws-bg") !== wantBg) {
+      setStyle(element, "--zia-media-ws-bg", colors.restBg);
+    }
+    const activeLight = root.hasAttribute("zia-light");
+    const wantTone = colors.isActiveWs && (colors.tone === "light") === activeLight ? null : colors.tone;
+    const prevTone = element.getAttribute("zia-ws-tone");
+    if (prevTone !== wantTone) {
+      setAttr(element, "zia-ws-tone", wantTone);
+      if (soundBarCards.has(element)) {
+        applyCardSoundBars(element);
+      }
+    }
+  }
+
+  function tintAllMediaCards() {
+    const toolbar = document.getElementById("zen-media-controls-toolbar");
+    if (!toolbar) {
+      return;
+    }
+    for (const card of toolbar.querySelectorAll(".zen-media-card")) {
+      try {
+        tintMediaCard(card);
+      } catch (err) {
+        noteError("music and sound bars: tintMediaCard", err);
+      }
+    }
+  }
+
   function watchMediaGlow() {
     const toolbar = document.getElementById("zen-media-controls-toolbar");
     if (!toolbar) {
@@ -1050,20 +1262,40 @@
       }
       for (const card of toolbar.querySelectorAll(".zen-media-card")) {
         updateCardGlow(card);
+        tintMediaCard(card);
       }
     };
-    new MutationObserver(() => {
+    const schedule = () => {
       if (!frame) {
         frame = requestAnimationFrame(refresh);
       }
-    }).observe(toolbar, {
+    };
+    new MutationObserver(schedule).observe(toolbar, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ["src", "style", "image", "hidden", "zia-art", "zia-favicon"],
     });
+    gBrowser.tabContainer.addEventListener("TabAttrModified", (event) => {
+      if (event.detail?.changed?.includes("zen-workspace-id")) {
+        schedule();
+      }
+    });
+    window.addEventListener("ZenWorkspacesUIUpdate", schedule);
+    Services.obs.addObserver(schedule, "zen-theme-change");
+    const schemeQuery = window.matchMedia("(prefers-color-scheme: light)");
+    schemeQuery.addEventListener("change", schedule);
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(schedule, "zen-theme-change");
+        schemeQuery.removeEventListener("change", schedule);
+      },
+      { once: true }
+    );
     refresh();
     watchPrefs(HIDE_EMOJI_PREF, redropCardEmoji);
+    watchPrefs([WORKSPACE_TINT_PREF, "zen.workspaces.active"], tintAllMediaCards);
   }
 
   // Zen drops a card if asking its media's position fails, and Kick's live player

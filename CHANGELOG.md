@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.76] — 2026-12-16
+
+### Added
+- **Per-workspace tinting for music player cards** (`zia.media.workspace-tint`, default on; [`08-music-and-sound-bars.js`](src/js/08-music-and-sound-bars.js), [`09-music-player.css`](src/css/09-music-player.css), [`25-sidebar-paint-and-window-buttons.js`](src/js/25-sidebar-paint-and-window-buttons.js), [`preferences.json`](preferences.json), [`28u-settings-page.js`](src/js/28u-settings-page.js)):
+  - Tints each `.zen-media-card` based on the Zen workspace colors of the tab playing its media (both translucent at rest for non-active workspaces and solid when hovered/fanned out), leaving shared essential tabs on the active space's default tint.
+  - Computes per-card relative luminance (`zia-ws-tone="light"|"dark"`) so titles, artists, controls, progress bars, and sound bars stay legible when a light-workspace card appears inside a dark workspace or vice versa.
+  - Updates live on tab workspace moves (`TabAttrModified` on `zen-workspace-id`), workspace theme edits (`zen-theme-change` / `syncSidebarPaint`), and pref toggles.
+
 ## [2.122.75] — 2026-12-13
 
 ### Fixed

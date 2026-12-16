@@ -5154,8 +5154,8 @@ zen-workspace arrowscrollbox::part(scrollbox) {
     --zen-sidebar-notification-bg: rgb(0, 0, 0);
 
     /* see-through, a shade of whatever's under it (the space's colour, its
-       grain), as the selected tab is */
-    background-color: var(--zia-media-bg) !important;
+       grain), or tinted by the playing tab's own workspace colour */
+    background-color: var(--zia-media-ws-bg, var(--zia-media-bg)) !important;
     background-image: none !important;
     isolation: isolate;
 
@@ -5529,8 +5529,8 @@ zen-workspace arrowscrollbox::part(scrollbox) {
       }
 
       /* solid while open, as it then floats over the tabs (Zen keeps the
-         toolbar its closed height): the same shade, over the sidebar's colour */
-      background-color: var(--zia-media-solid, var(--zia-media-card-base)) !important;
+         toolbar its closed height): tinted by the playing tab's workspace */
+      background-color: var(--zia-media-ws-solid, var(--zia-media-solid, var(--zia-media-card-base))) !important;
     }
 
     .zen-media-progress-hbox {
@@ -5638,6 +5638,95 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 
   .zen-media-card[media-sharing] .media-device-buttons {
     display: flex !important;
+  }
+
+  /* Per-card ink when a playing tab's workspace tint is light (even while
+     currently viewing a dark workspace) */
+  .zen-media-card[zia-ws-tone="light"] {
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+
+    & .zen-media-title {
+      color: rgb(28, 28, 32) !important;
+    }
+
+    & :is(.zen-media-artist, .zen-media-current-time, .zen-media-duration) {
+      color: rgba(28, 28, 32, 0.62) !important;
+    }
+
+    & .toolbarbutton-1,
+    & .zen-media-playpause-button > .toolbarbutton-icon {
+      color: rgba(28, 28, 32, 0.88) !important;
+      fill: rgba(28, 28, 32, 0.88) !important;
+    }
+
+    & .toolbarbutton-1:hover > .toolbarbutton-icon {
+      background-color: rgba(0, 0, 0, 0.08) !important;
+    }
+
+    & .zen-media-progress-bar {
+      &::-moz-range-track {
+        background: rgba(0, 0, 0, 0.14) !important;
+      }
+
+      &::-moz-range-progress,
+      &::-moz-range-thumb {
+        background: rgb(28, 28, 32) !important;
+      }
+    }
+
+    & .zia-ring-track {
+      stroke: rgba(0, 0, 0, 0.14);
+    }
+
+    &:is([media-position-hidden], [zia-live]):not([media-sharing]) .zen-media-progress-hbox::before {
+      color: rgba(28, 28, 32, 0.62);
+      background:
+        linear-gradient(
+          to right,
+          rgba(0, 0, 0, 0.18) calc(50% - 34px),
+          transparent calc(50% - 18px),
+          transparent calc(50% + 18px),
+          rgba(0, 0, 0, 0.18) calc(50% + 34px)
+        ) center / 100% 4px no-repeat;
+    }
+  }
+}
+
+/* Per-card dark-space ink when viewing a light workspace */
+:root[zia-light] #zen-media-controls-toolbar .zen-media-card[zia-ws-tone="dark"] {
+  box-shadow: var(--zia-media-edge, var(--zia-glass-edge)) !important;
+
+  & .zen-media-title {
+    color: rgb(255, 255, 255) !important;
+  }
+
+  & :is(.zen-media-artist, .zen-media-current-time, .zen-media-duration) {
+    color: rgba(255, 255, 255, 0.68) !important;
+  }
+
+  & .toolbarbutton-1,
+  & .zen-media-playpause-button > .toolbarbutton-icon {
+    color: rgba(255, 255, 255, 0.92) !important;
+    fill: rgba(255, 255, 255, 0.92) !important;
+  }
+
+  & .toolbarbutton-1:hover > .toolbarbutton-icon {
+    background-color: rgba(255, 255, 255, 0.12) !important;
+  }
+
+  & .zen-media-progress-bar {
+    &::-moz-range-track {
+      background: rgba(255, 255, 255, 0.22) !important;
+    }
+
+    &::-moz-range-progress,
+    &::-moz-range-thumb {
+      background: rgb(255, 255, 255) !important;
+    }
+  }
+
+  & .zia-ring-track {
+    stroke: rgba(255, 255, 255, 0.16);
   }
 }
 
