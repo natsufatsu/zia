@@ -6403,25 +6403,11 @@ findbar {
     display: none !important;
   }
 
-  /* Dia split-pane drag: float the live pane above siblings without clipping,
-     keep its topbar visible, shrink around the top-left grip, and glide on drop. */
+  /* Dia split-pane drag: pure chrome overlay card + pointer shield so live
+     OOP <browser> surfaces are never CSS-transformed (avoids Gecko/WebRender
+     asserts when rotating/scaling remote browser layers). */
   &[zia-split-dragging="true"] {
     user-select: none !important;
-
-    & #zen-appcontent-wrapper,
-    & #zen-tabbox-wrapper,
-    & #tabbrowser-tabbox[zen-split-view="true"],
-    & #tabbrowser-tabpanels[zen-split-view="true"] {
-      overflow: visible !important;
-    }
-
-    & #tabbrowser-tabpanels[zen-split-view="true"] browser {
-      pointer-events: none !important;
-    }
-
-    & * {
-      cursor: grabbing !important;
-    }
   }
 
   & #zen-appcontent-navbar-wrapper {
@@ -6492,32 +6478,8 @@ findbar {
     & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
       box-shadow: var(--zia-card-shadow) !important;
 
-      &[zia-pane-dragging="true"] {
-        position: relative !important;
-        z-index: 999 !important;
-        border-radius: 14px !important;
-        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.58), 0 10px 24px rgba(0, 0, 0, 0.34) !important;
-        outline: 1px solid rgba(255, 255, 255, 0.14) !important;
-        outline-offset: -1px !important;
-        transition: none !important;
-        will-change: transform !important;
-      }
-
-      &[zia-pane-settling="true"] {
-        position: relative !important;
-        z-index: 999 !important;
-        transition:
-          transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-          box-shadow 260ms ease,
-          border-radius 260ms ease !important;
-        will-change: transform !important;
-      }
-
-      &[zia-pane-settling-sibling="true"] {
-        position: relative !important;
-        z-index: 2 !important;
-        transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1) !important;
-        will-change: transform !important;
+      &[zia-pane-drag-placeholder="true"] {
+        visibility: hidden !important;
       }
 
       &[zia-split-drop-target="true"] {
@@ -6525,6 +6487,50 @@ findbar {
         outline-offset: -1px !important;
       }
     }
+  }
+}
+
+.zia-drag-shield {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483646 !important;
+  cursor: grabbing !important;
+  background: transparent !important;
+}
+
+.zia-drag-card {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  border-radius: 14px !important;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.58), 0 10px 24px rgba(0, 0, 0, 0.34) !important;
+  outline: 1px solid rgba(255, 255, 255, 0.14) !important;
+  outline-offset: -1px !important;
+  will-change: transform !important;
+
+  & > .zia-pane-bar {
+    flex: none !important;
+    width: 100% !important;
+  }
+
+  & > .zia-drag-card-shot {
+    flex: 1 1 0 !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    display: block !important;
+    object-fit: cover !important;
+  }
+
+  &.zia-drag-card-settling {
+    transition:
+      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms ease,
+      border-radius 220ms ease !important;
+    box-shadow: var(--zia-card-shadow) !important;
+    border-radius: var(--zia-split-radius, 8px) !important;
   }
 }
 

@@ -6249,6 +6249,45 @@
     return button;
   }
 
+  async function paintPaneSnapshot(browser, canvas, fallbackBg) {
+    if (!browser || !canvas) {
+      return;
+    }
+    const pageW = Math.max(1, Math.round(browser.clientWidth || canvas.clientWidth || 1));
+    const pageH = Math.max(1, Math.round(browser.clientHeight || canvas.clientHeight || 1));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const scroll = (typeof scrollPositions !== "undefined" && scrollPositions?.get?.(browser)) || { x: 0, y: 0 };
+    const backing = browser.getAttribute("transparent") === "true" ? "transparent" : fallbackBg || "rgb(28, 28, 30)";
+
+    let bitmap = null;
+    try {
+      const wg = browser.browsingContext?.currentWindowGlobal;
+      if (wg?.drawSnapshot) {
+        bitmap = await wg.drawSnapshot(new DOMRect(scroll.x, scroll.y, pageW, pageH), dpr, backing);
+      } else if (browser.drawSnapshot) {
+        bitmap = await browser.drawSnapshot(scroll.x, scroll.y, pageW, pageH, dpr, backing);
+      }
+    } catch (err) {
+      // (fallback solid backdrop already painted)
+    }
+    if (!bitmap) {
+      return;
+    }
+    try {
+      if (!canvas.isConnected && !canvas.__ziaPending) {
+        return;
+      }
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(bitmap, 0, 0);
+      }
+    } finally {
+      bitmap.close();
+    }
+  }
+
   function startPaneDrag(container, grip, downEvent) {
     if (downEvent.button !== 0) {
       return;
@@ -6261,6 +6300,18 @@
     const pointerId = downEvent.pointerId;
     const startX = downEvent.clientX;
     const startY = downEvent.clientY;
+    const bar = container.querySelector(".zia-pane-bar");
+    const browser = paneBrowser(container);
+    const barBg = (bar && getComputedStyle(bar).backgroundColor) || "rgb(28, 28, 30)";
+
+    // Kick off page snapshot immediately on pointerdown so it is already ready
+    // when the pointer crosses the 4px drag threshold.
+    const shotCanvas = document.createElementNS(XHTML_NS, "canvas");
+    shotCanvas.className = "zia-drag-card-shot";
+    shotCanvas.__ziaPending = true;
+    shotCanvas.style.backgroundColor = barBg;
+    paintPaneSnapshot(browser, shotCanvas, barBg);
+
     let active = false;
     let rafId = 0;
     let lastTime = 0;
@@ -6276,6 +6327,8 @@
     let pivotY = 18;
     let otherPanes = [];
     let hoveredTarget = null;
+    let shield = null;
+    let card = null;
 
     const TARGET_SCALE = 0.66;
     const MAX_TILT = 14;
@@ -6309,9 +6362,12 @@
     };
 
     const applyTransform = () => {
+      if (!card) {
+        return;
+      }
       const dx = lastClientX - startX;
       const dy = lastClientY - startY;
-      container.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+      card.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
     };
 
     const tick = (now) => {
@@ -6346,14 +6402,35 @@
         .filter((c) => c !== container)
         .map((c) => ({ container: c, rect: c.getBoundingClientRect() }));
 
-      container.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
-      container.setAttribute("zia-pane-dragging", "true");
-      root.setAttribute("zia-split-dragging", "true");
-      try {
-        grip.setPointerCapture(pointerId);
-      } catch (err) {
-        // (window listeners still track the drag)
+      // Full-window transparent chrome shield prevents OOP <browser> frames
+      // from swallowing pointer events without using setPointerCapture or
+      // transforming any live remote <browser> surface.
+      shield = document.createElementNS(XHTML_NS, "div");
+      shield.className = "zia-drag-shield";
+
+      card = document.createElementNS(XHTML_NS, "div");
+      card.className = "zia-drag-card";
+      card.style.left = `${startRect.left.toFixed(1)}px`;
+      card.style.top = `${startRect.top.toFixed(1)}px`;
+      card.style.width = `${startRect.width.toFixed(1)}px`;
+      card.style.height = `${startRect.height.toFixed(1)}px`;
+      card.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
+      card.style.backgroundColor = barBg;
+
+      if (bar) {
+        const barClone = bar.cloneNode(true);
+        barClone.style.setProperty("--zia-pane-bg", barBg);
+        barClone.setAttribute("active", "true");
+        barClone.removeAttribute("window-buttons");
+        card.appendChild(barClone);
       }
+      card.appendChild(shotCanvas);
+
+      root.appendChild(shield);
+      root.appendChild(card);
+      container.setAttribute("zia-pane-drag-placeholder", "true");
+      root.setAttribute("zia-split-dragging", "true");
+
       lastTime = performance.now();
       applyTransform();
       rafId = requestAnimationFrame(tick);
@@ -6364,17 +6441,14 @@
       window.removeEventListener("pointerup", onUp, true);
       window.removeEventListener("pointercancel", onCancel, true);
       window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur, false);
+      shotCanvas.__ziaPending = false;
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      try {
-        if (grip.hasPointerCapture(pointerId)) {
-          grip.releasePointerCapture(pointerId);
-        }
-      } catch (err) {
-        // (already released)
-      }
+      shield?.remove();
+      shield = null;
 
       if (!active) {
         return;
@@ -6383,11 +6457,6 @@
 
       const dropTarget = cancelled ? null : hoveredTarget;
       clearHover();
-
-      const dx = lastClientX - startX;
-      const dy = lastClientY - startY;
-      let swapped = false;
-      let targetBeforeRect = null;
 
       if (dropTarget) {
         try {
@@ -6398,50 +6467,36 @@
           const targetNode = targetTab && splitter?.getSplitNodeFromTab?.(targetTab);
           const viewData = splitter?._data?.[splitter?.currentView];
           if (dragNode && targetNode && dragNode !== targetNode && viewData?.layoutTree) {
-            targetBeforeRect = dropTarget.getBoundingClientRect();
             splitter.swapNodes(dragNode, targetNode);
             splitter.applyGridLayout(viewData.layoutTree);
             if (dragTab && gBrowser.selectedTab !== dragTab) {
               gBrowser.selectedTab = dragTab;
             }
-            swapped = true;
           }
         } catch (err) {
           noteError("split panes: swap", err);
         }
       }
 
-      // Compute FLIP start transforms so both panes glide cleanly into place.
-      let settleDx = dx;
-      let settleDy = dy;
-      if (swapped) {
-        // Temporarily clear inline transform to measure the new grid slot.
-        container.style.transform = "";
-        const dragAfterRect = container.getBoundingClientRect();
-        settleDx = startRect.left + dx - dragAfterRect.left;
-        settleDy = startRect.top + dy - dragAfterRect.top;
-        container.style.transform = `translate3d(${settleDx.toFixed(2)}px, ${settleDy.toFixed(2)}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+      const destRect = container.getBoundingClientRect();
+      const sx = startRect.width > 0 ? destRect.width / startRect.width : 1;
+      const sy = startRect.height > 0 ? destRect.height / startRect.height : 1;
+      const endTx = destRect.left - startRect.left - pivotX * (1 - sx);
+      const endTy = destRect.top - startRect.top - pivotY * (1 - sy);
 
-        if (targetBeforeRect) {
-          const targetAfterRect = dropTarget.getBoundingClientRect();
-          const tDx = targetBeforeRect.left - targetAfterRect.left;
-          const tDy = targetBeforeRect.top - targetAfterRect.top;
-          dropTarget.style.transition = "none";
-          dropTarget.style.transform = `translate3d(${tDx.toFixed(2)}px, ${tDy.toFixed(2)}px, 0)`;
-          dropTarget.setAttribute("zia-pane-settling-sibling", "true");
-        }
+      const activeCard = card;
+      card = null;
+
+      if (!activeCard) {
+        container.removeAttribute("zia-pane-drag-placeholder");
+        root.removeAttribute("zia-split-dragging");
+        schedulePanes();
+        return;
       }
 
-      // Force a style flush before enabling the settle transition.
-      container.getBoundingClientRect();
-      container.removeAttribute("zia-pane-dragging");
-      container.setAttribute("zia-pane-settling", "true");
-      container.style.transform = "translate3d(0px, 0px, 0px) rotate(0deg) scale(1)";
-
-      if (swapped && targetBeforeRect) {
-        dropTarget.style.transition = "";
-        dropTarget.style.transform = "translate3d(0px, 0px, 0px)";
-      }
+      activeCard.getBoundingClientRect();
+      activeCard.classList.add("zia-drag-card-settling");
+      activeCard.style.transform = `translate3d(${endTx.toFixed(2)}px, ${endTy.toFixed(2)}px, 0) rotate(0deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
 
       let cleaned = false;
       const cleanup = () => {
@@ -6449,29 +6504,23 @@
           return;
         }
         cleaned = true;
-        container.removeAttribute("zia-pane-settling");
-        container.style.transform = "";
-        container.style.transformOrigin = "";
-        if (dropTarget) {
-          dropTarget.removeAttribute("zia-pane-settling-sibling");
-          dropTarget.style.transform = "";
-          dropTarget.style.transition = "";
-        }
+        container.removeAttribute("zia-pane-drag-placeholder");
+        activeCard.remove();
         root.removeAttribute("zia-split-dragging");
         schedulePanes();
       };
 
       const onEnd = (ev) => {
-        if (ev.target === container && ev.propertyName === "transform") {
-          container.removeEventListener("transitionend", onEnd);
+        if (ev.target === activeCard && ev.propertyName === "transform") {
+          activeCard.removeEventListener("transitionend", onEnd);
           cleanup();
         }
       };
-      container.addEventListener("transitionend", onEnd);
+      activeCard.addEventListener("transitionend", onEnd);
       setTimeout(() => {
-        container.removeEventListener("transitionend", onEnd);
+        activeCard.removeEventListener("transitionend", onEnd);
         cleanup();
-      }, 340);
+      }, 300);
     };
 
     const onMove = (ev) => {
@@ -6512,10 +6561,17 @@
       }
     };
 
+    const onBlur = (ev) => {
+      if (ev.target === window) {
+        finish(true);
+      }
+    };
+
     window.addEventListener("pointermove", onMove, true);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onCancel, true);
     window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur, false);
   }
 
   function createPaneBar(container) {
