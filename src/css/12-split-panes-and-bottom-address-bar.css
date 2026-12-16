@@ -118,6 +118,14 @@
         visibility: hidden !important;
       }
 
+      &[zia-pane-sibling-snap="true"] {
+        transition: none !important;
+      }
+
+      &[zia-pane-sibling-sliding="true"] {
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      }
+
       &[zia-split-drop-target="true"] {
         outline: 1px solid rgba(255, 255, 255, 0.24) !important;
         outline-offset: -1px !important;
@@ -132,38 +140,6 @@
   z-index: 2147483646 !important;
   cursor: grabbing !important;
   background: transparent !important;
-}
-
-.zia-drag-sibling-ghost {
-  position: fixed !important;
-  z-index: 2147483645 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  overflow: hidden !important;
-  pointer-events: none !important;
-  transform-origin: 0 0 !important;
-  border-radius: var(--zia-split-radius, 8px) !important;
-  box-shadow: var(--zia-card-shadow) !important;
-  outline: 1px solid rgba(255, 255, 255, 0.07) !important;
-  outline-offset: -1px !important;
-  will-change: transform !important;
-
-  & > .zia-pane-bar {
-    flex: none !important;
-    width: 100% !important;
-  }
-
-  & > .zia-drag-card-shot {
-    flex: 1 1 0 !important;
-    width: 100% !important;
-    min-height: 0 !important;
-    display: block !important;
-    object-fit: cover !important;
-  }
-
-  &.zia-drag-sibling-sliding {
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
-  }
 }
 
 .zia-drag-card {

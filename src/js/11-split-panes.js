@@ -84,6 +84,9 @@
     }
     const pageW = Math.max(1, Math.round(browser.clientWidth || canvas.clientWidth || 1));
     const pageH = Math.max(1, Math.round(browser.clientHeight || canvas.clientHeight || 1));
+    const zoom = Math.max(0.1, Number(browser.fullZoom) || 1);
+    const cssW = pageW / zoom;
+    const cssH = pageH / zoom;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const scroll = (typeof scrollPositions !== "undefined" && scrollPositions?.get?.(browser)) || { x: 0, y: 0 };
     const backing = browser.getAttribute("transparent") === "true" ? "transparent" : fallbackBg || "rgb(28, 28, 30)";
@@ -92,9 +95,9 @@
     try {
       const wg = browser.browsingContext?.currentWindowGlobal;
       if (wg?.drawSnapshot) {
-        bitmap = await wg.drawSnapshot(new DOMRect(scroll.x, scroll.y, pageW, pageH), dpr, backing);
+        bitmap = await wg.drawSnapshot(new DOMRect(scroll.x, scroll.y, cssW, cssH), dpr * zoom, backing);
       } else if (browser.drawSnapshot) {
-        bitmap = await browser.drawSnapshot(scroll.x, scroll.y, pageW, pageH, dpr, backing);
+        bitmap = await browser.drawSnapshot(scroll.x, scroll.y, cssW, cssH, dpr * zoom, backing);
       }
     } catch (err) {
       // (fallback solid backdrop already painted)
@@ -155,8 +158,7 @@
     let pivotX = 18;
     let pivotY = 18;
     let otherPanes = [];
-    let otherSnapshots = new Map();
-    let activeGhosts = new Map();
+    let siblingSlideTimers = new Map();
     let swapHistory = [];
     let nextSwapAllowedAt = 0;
     let shield = null;
@@ -175,91 +177,70 @@
         .map((c) => ({ container: c, rect: c.getBoundingClientRect() }));
     };
 
-    const cleanupGhost = (target) => {
-      const entry = activeGhosts.get(target);
-      if (!entry) {
-        return;
+    // Preserve each pane's sizeInParent when swapping siblings in the same
+    // row/column so neither website resizes or reflows during rearrangement.
+    const swapSplitNodes = (splitter, n1, n2) => {
+      if (n1.parent && n1.parent === n2.parent) {
+        const children = n1.parent.children;
+        const idx1 = children.indexOf(n1);
+        const idx2 = children.indexOf(n2);
+        if (idx1 !== -1 && idx2 !== -1) {
+          children[idx1] = n2;
+          children[idx2] = n1;
+          return;
+        }
       }
-      activeGhosts.delete(target);
-      clearTimeout(entry.timer);
-      entry.ghost.remove();
-      if (target !== container) {
-        target.removeAttribute("zia-pane-drag-placeholder");
-      }
+      splitter.swapNodes(n1, n2);
     };
 
-    const cleanupAllGhosts = () => {
-      for (const target of [...activeGhosts.keys()]) {
-        cleanupGhost(target);
+    const cleanupSiblingSlide = (target) => {
+      const timer = siblingSlideTimers.get(target);
+      if (timer) {
+        clearTimeout(timer);
+        siblingSlideTimers.delete(target);
+      }
+      target.removeAttribute("zia-pane-sibling-snap");
+      target.removeAttribute("zia-pane-sibling-sliding");
+      target.style.transform = "";
+    };
+
+    const cleanupAllSiblingSlides = () => {
+      for (const target of [...siblingSlideTimers.keys()]) {
+        cleanupSiblingSlide(target);
       }
     };
 
     const animateSiblingShift = (target, fromRect, toRect) => {
-      cleanupGhost(target);
-
-      const tBar = target.querySelector(".zia-pane-bar");
-      const tBg = (tBar && getComputedStyle(tBar).backgroundColor) || "rgb(28, 28, 30)";
-      const ghost = document.createElementNS(XHTML_NS, "div");
-      ghost.className = "zia-drag-sibling-ghost";
-      ghost.style.left = `${fromRect.left.toFixed(1)}px`;
-      ghost.style.top = `${fromRect.top.toFixed(1)}px`;
-      ghost.style.width = `${fromRect.width.toFixed(1)}px`;
-      ghost.style.height = `${fromRect.height.toFixed(1)}px`;
-      ghost.style.backgroundColor = tBg;
-
-      if (tBar) {
-        const barClone = tBar.cloneNode(true);
-        barClone.style.setProperty("--zia-pane-bg", tBg);
-        barClone.removeAttribute("window-buttons");
-        ghost.appendChild(barClone);
+      cleanupSiblingSlide(target);
+      const tx = fromRect.left - toRect.left;
+      const ty = fromRect.top - toRect.top;
+      if (Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) {
+        return;
       }
 
-      const cachedCanvas = otherSnapshots.get(target);
-      const shotClone = document.createElementNS(XHTML_NS, "canvas");
-      shotClone.className = "zia-drag-card-shot";
-      shotClone.style.backgroundColor = tBg;
-      if (cachedCanvas && cachedCanvas.width > 0 && cachedCanvas.height > 0) {
-        shotClone.width = cachedCanvas.width;
-        shotClone.height = cachedCanvas.height;
-        const ctx = shotClone.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(cachedCanvas, 0, 0);
-        }
-      } else {
-        shotClone.__ziaPending = true;
-        paintPaneSnapshot(paneBrowser(target), shotClone, tBg);
-      }
-      ghost.appendChild(shotClone);
+      // Pure axis-aligned 2D translate on the live sibling pane (no rotate,
+      // no scale, no snapshot swap) so its web content never stretches, jumps,
+      // or reflows while sliding into the vacated slot.
+      target.setAttribute("zia-pane-sibling-snap", "true");
+      target.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+      target.getBoundingClientRect();
 
-      target.setAttribute("zia-pane-drag-placeholder", "true");
-      if (card?.isConnected) {
-        root.insertBefore(ghost, card);
-      } else {
-        root.appendChild(ghost);
-      }
+      target.removeAttribute("zia-pane-sibling-snap");
+      target.setAttribute("zia-pane-sibling-sliding", "true");
+      target.style.transform = "translate3d(0px, 0px, 0px)";
 
-      const sx = fromRect.width > 0 ? toRect.width / fromRect.width : 1;
-      const sy = fromRect.height > 0 ? toRect.height / fromRect.height : 1;
-      const tx = toRect.left - fromRect.left;
-      const ty = toRect.top - fromRect.top;
-
-      ghost.getBoundingClientRect();
-      ghost.classList.add("zia-drag-sibling-sliding");
-      ghost.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
-
-      const finishGhost = () => cleanupGhost(target);
       const onEnd = (ev) => {
-        if (ev.target === ghost && ev.propertyName === "transform") {
-          ghost.removeEventListener("transitionend", onEnd);
-          finishGhost();
+        if (ev.target === target && ev.propertyName === "transform") {
+          target.removeEventListener("transitionend", onEnd);
+          cleanupSiblingSlide(target);
         }
       };
-      ghost.addEventListener("transitionend", onEnd);
+      target.addEventListener("transitionend", onEnd);
       const timer = setTimeout(() => {
-        ghost.removeEventListener("transitionend", onEnd);
-        finishGhost();
+        target.removeEventListener("transitionend", onEnd);
+        cleanupSiblingSlide(target);
       }, 280);
-      activeGhosts.set(target, { ghost, timer });
+      siblingSlideTimers.set(target, timer);
     };
 
     const performLiveSwap = (targetContainer) => {
@@ -277,8 +258,9 @@
         if (!dragNode || !targetNode || dragNode === targetNode || !viewData?.layoutTree) {
           return;
         }
+        cleanupSiblingSlide(targetContainer);
         const fromRect = targetContainer.getBoundingClientRect();
-        splitter.swapNodes(dragNode, targetNode);
+        swapSplitNodes(splitter, dragNode, targetNode);
         splitter.applyGridLayout(viewData.layoutTree);
         swapHistory.push([dragNode, targetNode]);
         const toRect = targetContainer.getBoundingClientRect();
@@ -341,20 +323,13 @@
       pivotY = Math.max(8, gripRect.top + gripRect.height / 2 - startRect.top);
       refreshOtherPanes();
 
-      // Pre-capture sibling snapshots so live swaps glide with zero delay.
-      for (const entry of otherPanes) {
-        const sBrowser = paneBrowser(entry.container);
-        const sBar = entry.container.querySelector(".zia-pane-bar");
-        const sBg = (sBar && getComputedStyle(sBar).backgroundColor) || "rgb(28, 28, 30)";
-        const sCanvas = document.createElementNS(XHTML_NS, "canvas");
-        sCanvas.__ziaPending = true;
-        otherSnapshots.set(entry.container, sCanvas);
-        paintPaneSnapshot(sBrowser, sCanvas, sBg);
-      }
+      // Disable Zen's 90ms inset transition during drag so swaps snap layout
+      // cleanly in one frame without intermediate browser width changes.
+      gBrowser.tabpanels?.classList.add("zen-split-view-no-transition");
 
       // Full-window transparent chrome shield prevents OOP <browser> frames
       // from swallowing pointer events without using setPointerCapture or
-      // transforming any live remote <browser> surface.
+      // rotating/scaling any live remote <browser> surface.
       shield = document.createElementNS(XHTML_NS, "div");
       shield.className = "zia-drag-shield";
 
@@ -393,9 +368,6 @@
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur, false);
       shotCanvas.__ziaPending = false;
-      for (const sCanvas of otherSnapshots.values()) {
-        sCanvas.__ziaPending = false;
-      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -409,14 +381,14 @@
       active = false;
 
       if (cancelled && swapHistory.length) {
-        cleanupAllGhosts();
+        cleanupAllSiblingSlides();
         try {
           const splitter = window.gZenViewSplitter;
           const viewData = splitter?._data?.[splitter?.currentView];
           if (splitter && viewData?.layoutTree) {
             for (let i = swapHistory.length - 1; i >= 0; i--) {
               const [n1, n2] = swapHistory[i];
-              splitter.swapNodes(n1, n2);
+              swapSplitNodes(splitter, n1, n2);
             }
             splitter.applyGridLayout(viewData.layoutTree);
           }
@@ -444,7 +416,8 @@
       card = null;
 
       if (!activeCard) {
-        cleanupAllGhosts();
+        cleanupAllSiblingSlides();
+        gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
         container.removeAttribute("zia-pane-drag-placeholder");
         root.removeAttribute("zia-split-dragging");
         schedulePanes();
@@ -461,8 +434,8 @@
           return;
         }
         cleaned = true;
-        cleanupAllGhosts();
-        otherSnapshots.clear();
+        cleanupAllSiblingSlides();
+        gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
         container.removeAttribute("zia-pane-drag-placeholder");
         activeCard.remove();
         root.removeAttribute("zia-split-dragging");
