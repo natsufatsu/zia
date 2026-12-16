@@ -78,6 +78,275 @@
     return button;
   }
 
+  function startPaneDrag(container, grip, downEvent) {
+    if (downEvent.button !== 0) {
+      return;
+    }
+    const containers = splitContainers();
+    if (containers.length < 2) {
+      return;
+    }
+
+    const pointerId = downEvent.pointerId;
+    const startX = downEvent.clientX;
+    const startY = downEvent.clientY;
+    let active = false;
+    let rafId = 0;
+    let lastTime = 0;
+    let lastClientX = startX;
+    let lastClientY = startY;
+    let frameDx = 0;
+    let smoothVx = 0;
+    let scale = 1;
+    let angle = 0;
+    let angVel = 0;
+    let startRect = null;
+    let pivotX = 18;
+    let pivotY = 18;
+    let otherPanes = [];
+    let hoveredTarget = null;
+
+    const TARGET_SCALE = 0.66;
+    const MAX_TILT = 14;
+    const TILT_GAIN = 0.0095;
+    const SPRING_K = 190;
+    const SPRING_C = 20;
+
+    const clearHover = () => {
+      if (hoveredTarget) {
+        hoveredTarget.removeAttribute("zia-split-drop-target");
+        hoveredTarget = null;
+      }
+    };
+
+    const updateHover = (clientX, clientY) => {
+      let next = null;
+      for (const entry of otherPanes) {
+        const r = entry.rect;
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          next = entry.container;
+          break;
+        }
+      }
+      if (next !== hoveredTarget) {
+        clearHover();
+        if (next) {
+          next.setAttribute("zia-split-drop-target", "true");
+          hoveredTarget = next;
+        }
+      }
+    };
+
+    const applyTransform = () => {
+      const dx = lastClientX - startX;
+      const dy = lastClientY - startY;
+      container.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+    };
+
+    const tick = (now) => {
+      rafId = 0;
+      if (!active) {
+        return;
+      }
+      const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
+      lastTime = now;
+
+      const instVx = frameDx / dt;
+      frameDx = 0;
+      smoothVx += (instVx - smoothVx) * (1 - Math.exp(-22 * dt));
+
+      const targetAngle = Math.max(-MAX_TILT, Math.min(MAX_TILT, smoothVx * TILT_GAIN));
+      const accel = (targetAngle - angle) * SPRING_K - angVel * SPRING_C;
+      angVel += accel * dt;
+      angle += angVel * dt;
+
+      scale += (TARGET_SCALE - scale) * (1 - Math.exp(-18 * dt));
+      applyTransform();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const begin = () => {
+      active = true;
+      startRect = container.getBoundingClientRect();
+      const gripRect = grip.getBoundingClientRect();
+      pivotX = Math.max(8, gripRect.left + gripRect.width / 2 - startRect.left);
+      pivotY = Math.max(8, gripRect.top + gripRect.height / 2 - startRect.top);
+      otherPanes = containers
+        .filter((c) => c !== container)
+        .map((c) => ({ container: c, rect: c.getBoundingClientRect() }));
+
+      container.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
+      container.setAttribute("zia-pane-dragging", "true");
+      root.setAttribute("zia-split-dragging", "true");
+      try {
+        grip.setPointerCapture(pointerId);
+      } catch (err) {
+        // (window listeners still track the drag)
+      }
+      lastTime = performance.now();
+      applyTransform();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const finish = (cancelled) => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      try {
+        if (grip.hasPointerCapture(pointerId)) {
+          grip.releasePointerCapture(pointerId);
+        }
+      } catch (err) {
+        // (already released)
+      }
+
+      if (!active) {
+        return;
+      }
+      active = false;
+
+      const dropTarget = cancelled ? null : hoveredTarget;
+      clearHover();
+
+      const dx = lastClientX - startX;
+      const dy = lastClientY - startY;
+      let swapped = false;
+      let targetBeforeRect = null;
+
+      if (dropTarget) {
+        try {
+          const splitter = window.gZenViewSplitter;
+          const dragTab = gBrowser.getTabForBrowser(paneBrowser(container));
+          const targetTab = gBrowser.getTabForBrowser(paneBrowser(dropTarget));
+          const dragNode = dragTab && splitter?.getSplitNodeFromTab?.(dragTab);
+          const targetNode = targetTab && splitter?.getSplitNodeFromTab?.(targetTab);
+          const viewData = splitter?._data?.[splitter?.currentView];
+          if (dragNode && targetNode && dragNode !== targetNode && viewData?.layoutTree) {
+            targetBeforeRect = dropTarget.getBoundingClientRect();
+            splitter.swapNodes(dragNode, targetNode);
+            splitter.applyGridLayout(viewData.layoutTree);
+            if (dragTab && gBrowser.selectedTab !== dragTab) {
+              gBrowser.selectedTab = dragTab;
+            }
+            swapped = true;
+          }
+        } catch (err) {
+          noteError("split panes: swap", err);
+        }
+      }
+
+      // Compute FLIP start transforms so both panes glide cleanly into place.
+      let settleDx = dx;
+      let settleDy = dy;
+      if (swapped) {
+        // Temporarily clear inline transform to measure the new grid slot.
+        container.style.transform = "";
+        const dragAfterRect = container.getBoundingClientRect();
+        settleDx = startRect.left + dx - dragAfterRect.left;
+        settleDy = startRect.top + dy - dragAfterRect.top;
+        container.style.transform = `translate3d(${settleDx.toFixed(2)}px, ${settleDy.toFixed(2)}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+
+        if (targetBeforeRect) {
+          const targetAfterRect = dropTarget.getBoundingClientRect();
+          const tDx = targetBeforeRect.left - targetAfterRect.left;
+          const tDy = targetBeforeRect.top - targetAfterRect.top;
+          dropTarget.style.transition = "none";
+          dropTarget.style.transform = `translate3d(${tDx.toFixed(2)}px, ${tDy.toFixed(2)}px, 0)`;
+          dropTarget.setAttribute("zia-pane-settling-sibling", "true");
+        }
+      }
+
+      // Force a style flush before enabling the settle transition.
+      container.getBoundingClientRect();
+      container.removeAttribute("zia-pane-dragging");
+      container.setAttribute("zia-pane-settling", "true");
+      container.style.transform = "translate3d(0px, 0px, 0px) rotate(0deg) scale(1)";
+
+      if (swapped && targetBeforeRect) {
+        dropTarget.style.transition = "";
+        dropTarget.style.transform = "translate3d(0px, 0px, 0px)";
+      }
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) {
+          return;
+        }
+        cleaned = true;
+        container.removeAttribute("zia-pane-settling");
+        container.style.transform = "";
+        container.style.transformOrigin = "";
+        if (dropTarget) {
+          dropTarget.removeAttribute("zia-pane-settling-sibling");
+          dropTarget.style.transform = "";
+          dropTarget.style.transition = "";
+        }
+        root.removeAttribute("zia-split-dragging");
+        schedulePanes();
+      };
+
+      const onEnd = (ev) => {
+        if (ev.target === container && ev.propertyName === "transform") {
+          container.removeEventListener("transitionend", onEnd);
+          cleanup();
+        }
+      };
+      container.addEventListener("transitionend", onEnd);
+      setTimeout(() => {
+        container.removeEventListener("transitionend", onEnd);
+        cleanup();
+      }, 340);
+    };
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointerId) {
+        return;
+      }
+      const stepDx = ev.clientX - lastClientX;
+      lastClientX = ev.clientX;
+      lastClientY = ev.clientY;
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) {
+          return;
+        }
+        begin();
+      }
+      frameDx += stepDx;
+      updateHover(ev.clientX, ev.clientY);
+    };
+
+    const onUp = (ev) => {
+      if (ev.pointerId !== pointerId) {
+        return;
+      }
+      finish(false);
+    };
+
+    const onCancel = (ev) => {
+      if (ev.pointerId !== pointerId) {
+        return;
+      }
+      finish(true);
+    };
+
+    const onKeyDown = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        finish(true);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+    window.addEventListener("keydown", onKeyDown, true);
+  }
+
   function createPaneBar(container) {
     const bar = document.createElementNS(XHTML_NS, "div");
     bar.className = "zia-pane-bar";
@@ -91,26 +360,14 @@
 
     bar.addEventListener("mousedown", selectPane);
 
-    // Dia's 6-dot drag grip: triggers Zen's native split-pane rearrange drag
-    // animation (works on both Zen Twilight and stable Zen).
+    // Dia's 6-dot drag grip: shrinks the live pane around the top-left grip,
+    // swings with horizontal pendulum physics, and FLIP-swaps panes on drop.
     const grip = paneButton("grip", "Drag to rearrange split pane", () => {}, gripSvg);
-    grip.classList.add("zen-split-view-actions-rearrange", "zen-tab-rearrange-button");
-    grip.setAttribute("draggable", "true");
-    grip.addEventListener("dragstart", (event) => {
+    grip.addEventListener("dragstart", (event) => event.preventDefault());
+    grip.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
-      try {
-        window.gZenViewSplitter?.onBrowserDragStart?.(event);
-      } catch (err) {
-        noteError("split panes: grip dragstart", err);
-      }
-    });
-    grip.addEventListener("dragend", (event) => {
-      event.stopPropagation();
-      try {
-        window.gZenViewSplitter?.onBrowserDragEnd?.(event);
-      } catch (err) {
-        noteError("split panes: grip dragend", err);
-      }
+      selectPane();
+      startPaneDrag(container, grip, event);
     });
     bar.appendChild(grip);
 
@@ -134,21 +391,11 @@
     host.className = "zia-pane-host";
     const rest = document.createElementNS(XHTML_NS, "span");
     rest.className = "zia-pane-rest";
-    address.append(host, rest);
-    address.addEventListener("click", () => {
-      selectPane();
-      requestAnimationFrame(() => {
-        placeOpenedAddressBar();
-        document.getElementById("Browser:OpenLocation").doCommand();
-      });
-    });
-    bar.appendChild(address);
-
-    const extensions = document.createElementNS(XHTML_NS, "div");
-    extensions.className = "zia-pane-extensions";
-    bar.appendChild(extensions);
-
-    bar.appendChild(
+    const addressActions = document.createElementNS(XHTML_NS, "div");
+    addressActions.className = "zia-pane-address-actions";
+    addressActions.addEventListener("mousedown", (event) => event.stopPropagation());
+    addressActions.addEventListener("click", (event) => event.stopPropagation());
+    addressActions.appendChild(
       paneButton(
         "copy-link",
         "Copy link",
@@ -163,13 +410,45 @@
         COPY_ICON
       )
     );
-    bar.appendChild(
-      paneButton("site-settings", "Site settings and extensions", () => {
+    addressActions.appendChild(
+      paneButton("site-settings", "Site settings and extensions", (event, button) => {
         selectPane();
+        try {
+          const panel = document.getElementById("zen-unified-site-data-panel");
+          if (panel) {
+            if (panel.state === "open") {
+              panel.hidePopup();
+              return;
+            }
+            if (window.gUnifiedExtensions?.togglePanel) {
+              window.gUnifiedExtensions.togglePanel(event, null, panel, "unified-extensions-view", button);
+              return;
+            }
+          }
+        } catch (err) {
+          noteError("split panes: site-settings", err);
+        }
         placeOpenedAddressBar();
-        requestAnimationFrame(() => document.getElementById("zen-site-data-icon-button")?.click());
+        requestAnimationFrame(() =>
+          document
+            .getElementById("zen-site-data-icon-button")
+            ?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, view: window }))
+        );
       })
     );
+    address.append(host, rest, addressActions);
+    address.addEventListener("click", () => {
+      selectPane();
+      requestAnimationFrame(() => {
+        placeOpenedAddressBar();
+        document.getElementById("Browser:OpenLocation").doCommand();
+      });
+    });
+    bar.appendChild(address);
+
+    const extensions = document.createElementNS(XHTML_NS, "div");
+    extensions.className = "zia-pane-extensions";
+    bar.appendChild(extensions);
 
     const sep = document.createElementNS(XHTML_NS, "span");
     sep.className = "zia-pane-actions-sep";

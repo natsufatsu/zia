@@ -39,8 +39,25 @@
     display: none !important;
   }
 
-  & .browserSidebarContainer[zen-split-dragging] .zia-pane-bar {
-    opacity: 0 !important;
+  /* Dia split-pane drag: float the live pane above siblings without clipping,
+     keep its topbar visible, shrink around the top-left grip, and glide on drop. */
+  &[zia-split-dragging="true"] {
+    user-select: none !important;
+
+    & #zen-appcontent-wrapper,
+    & #zen-tabbox-wrapper,
+    & #tabbrowser-tabbox[zen-split-view="true"],
+    & #tabbrowser-tabpanels[zen-split-view="true"] {
+      overflow: visible !important;
+    }
+
+    & #tabbrowser-tabpanels[zen-split-view="true"] browser {
+      pointer-events: none !important;
+    }
+
+    & * {
+      cursor: grabbing !important;
+    }
   }
 
   & #zen-appcontent-navbar-wrapper {
@@ -110,6 +127,39 @@
 
     & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
       box-shadow: var(--zia-card-shadow) !important;
+
+      &[zia-pane-dragging="true"] {
+        position: relative !important;
+        z-index: 999 !important;
+        border-radius: 14px !important;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.58), 0 10px 24px rgba(0, 0, 0, 0.34) !important;
+        outline: 1px solid rgba(255, 255, 255, 0.14) !important;
+        outline-offset: -1px !important;
+        transition: none !important;
+        will-change: transform !important;
+      }
+
+      &[zia-pane-settling="true"] {
+        position: relative !important;
+        z-index: 999 !important;
+        transition:
+          transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 260ms ease,
+          border-radius 260ms ease !important;
+        will-change: transform !important;
+      }
+
+      &[zia-pane-settling-sibling="true"] {
+        position: relative !important;
+        z-index: 2 !important;
+        transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+        will-change: transform !important;
+      }
+
+      &[zia-split-drop-target="true"] {
+        outline: 1px solid rgba(255, 255, 255, 0.24) !important;
+        outline-offset: -1px !important;
+      }
     }
   }
 }
@@ -157,8 +207,8 @@
   }
 
   /* Keep inactive panes ultra-clean (grip, nav, URL, unsplit, close) like Dia;
-     reveal copy-link & site-settings on the active pane or on bar hover. */
-  &:not([active]):not(:hover) > :is(.zia-pane-copy-link, .zia-pane-site-settings) {
+     reveal copy-link & site-settings inside the URL bar on active pane or hover. */
+  &:not([active]):not(:hover) .zia-pane-address-actions {
     opacity: 0;
     pointer-events: none;
   }
@@ -304,7 +354,7 @@
   display: flex;
   align-items: center;
   margin-inline: 5px 4px;
-  padding-inline: 7px;
+  padding-inline: 7px 3px;
   border-radius: var(--zia-urlbar-radius);
   white-space: nowrap;
   overflow: hidden;
@@ -319,8 +369,8 @@
 
   & .zia-pane-host {
     white-space: pre;
-    flex: none;
-    max-width: 100%;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     font-weight: 500;
@@ -328,10 +378,36 @@
 
   & .zia-pane-rest {
     white-space: pre;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     opacity: 0.48;
+  }
+
+  & .zia-pane-address-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    margin-inline-start: 4px;
+    transition: opacity 0.15s ease;
+
+    & .zia-pane-button {
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      cursor: default;
+
+      &:hover:not([disabled]) {
+        background: color-mix(in srgb, currentColor 7%, transparent);
+      }
+
+      & :is(img, svg) {
+        width: 14px;
+        height: 14px;
+      }
+    }
   }
 }
 
