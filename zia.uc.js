@@ -13121,6 +13121,36 @@
     }
   }
 
+  function hasZenIntegration(tab) {
+    if (!tab?.classList?.contains?.("tabbrowser-tab")) {
+      return false;
+    }
+    try {
+      const manager = window.gZenIntegrationsUI?.manager;
+      if (!manager?.isAnchorTab?.(tab)) {
+        return false;
+      }
+      const integration = manager.integrationFor?.(tab);
+      if (!integration) {
+        return true;
+      }
+      return !integration.constructor?.alwaysOn || !!manager.status?.(integration.contextKey)?.items?.length;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function tabHasIntegrationPopup(tab) {
+    if (!tab?.classList?.contains?.("tabbrowser-tab")) {
+      return false;
+    }
+    if (hasZenIntegration(tab)) {
+      return true;
+    }
+    const splitTab = splitCardSource(tab);
+    return !!splitTab && splitTab !== tab && hasZenIntegration(splitTab);
+  }
+
   function buildTabCard(onAction) {
     const card = document.createElementNS(XHTML_NS, "div");
     card.id = "zia-tab-card";
@@ -13966,6 +13996,10 @@
         showFolder(tab);
         return;
       }
+      if (tabHasIntegrationPopup(tab)) {
+        hide(true);
+        return;
+      }
       const wasUp = cardUp();
       if (!card) {
         card = buildTabCard((action) => {
@@ -14001,6 +14035,11 @@
       }
       const tab = event.target?.closest?.(".tabbrowser-tab") || hoveredFolderLabel(event.target);
       if (!tab || tab.hasAttribute("pending-drag") || gBrowser.tabContainer.hasAttribute("movingtab")) {
+        return;
+      }
+      if (tabHasIntegrationPopup(tab)) {
+        clearTimeout(showTimer);
+        hide(true);
         return;
       }
       clearTimeout(hideTimer);
@@ -14048,6 +14087,8 @@
         hide();
       });
     }
+    const integrationsPanel = document.getElementById("zen-integrations-panel");
+    integrationsPanel?.addEventListener("popupshowing", () => hide(true));
     window.addEventListener("blur", () => {
       if (Date.now() >= keepCardUntil) {
         hide(!!folderCard?.matches(":focus-within"));
