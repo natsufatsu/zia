@@ -39,6 +39,36 @@
     display: none !important;
   }
 
+  /* Center Zen's split resize handle and pill directly on the symmetric gap
+     between Zia's split panes (Zen shifts it left for its asymmetric gap). */
+  & #zen-splitview-overlay {
+    margin-top: 0 !important;
+  }
+
+  & .zen-split-view-splitter[orient="vertical"] {
+    width: max(var(--zia-card-gap), 6px) !important;
+    margin-left: 0 !important;
+    transform: translateX(-50%) !important;
+
+    &::before {
+      left: 50% !important;
+      top: 50% !important;
+      transform: translate(-50%, -50%) !important;
+    }
+  }
+
+  & .zen-split-view-splitter[orient="horizontal"] {
+    height: max(var(--zia-card-gap), 6px) !important;
+    margin-top: 0 !important;
+    transform: translateY(-50%) !important;
+
+    &::before {
+      left: 50% !important;
+      top: 50% !important;
+      transform: translate(-50%, -50%) !important;
+    }
+  }
+
   /* Dia split-pane drag: pure chrome overlay card + pointer shield so live
      OOP <browser> surfaces are never CSS-transformed (avoids Gecko/WebRender
      asserts when rotating/scaling remote browser layers). */
