@@ -14295,12 +14295,20 @@
       !!node?.closest?.("#zen-essentials, .zen-essentials-container") ||
       !!node?.querySelector?.(".tabbrowser-tab[zen-essential]"));
     let essentialDragging = false;
-    for (const name of ["setDragImage", "updateDragImage"]) {
-      const original = DataTransfer.prototype[name];
-      DataTransfer.prototype[name] = function (node, x, y) {
-        return isTabGhost(node) ? original.call(this, blankImage(), 0, 0) : original.call(this, node, x, y);
-      };
-    }
+    const origSetDragImage = DataTransfer.prototype.setDragImage;
+    DataTransfer.prototype.setDragImage = function (node, x, y) {
+      return isTabGhost(node) ? origSetDragImage.call(this, blankImage(), 0, 0) : origSetDragImage.call(this, node, x, y);
+    };
+    // Once dragstart has blanked the OS drag image, skip redundant updateDragImage
+    // calls from Zen when crossing into/out of essentials (avoids synchronous Win32
+    // OLE HBITMAP rasterization/COM RPCs on every boundary crossing).
+    const origUpdateDragImage = DataTransfer.prototype.updateDragImage;
+    DataTransfer.prototype.updateDragImage = function (node, x, y) {
+      if (isTabGhost(node)) {
+        return;
+      }
+      return origUpdateDragImage.call(this, node, x, y);
+    };
 
     const tabFromEvent = (event) => {
       const seen = [event.explicitOriginalTarget, event.originalTarget, event.target];
@@ -15771,16 +15779,33 @@
         ["width", "height", "min-width", "max-width", "min-height", "max-height"].map((name) => `${name} ${ms}ms ease-out`).join(", "),
         "important"
       );
-    // a copy floating over everything, drawn from its middle (left, top)
+    // a copy floating over everything, positioned via GPU-composited translate3d
+    // from its middle so every mousemove avoids layout reflows
+    const setCopyPos = (node, x, y) => {
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      if (node.ziaPosX === rx && node.ziaPosY === ry) {
+        return;
+      }
+      node.ziaPosX = rx;
+      node.ziaPosY = ry;
+      node.style.setProperty("transform", `translate3d(${rx}px, ${ry}px, 0)`, "important");
+    };
     const floatCopy = (node) => {
       node.style.cssText = "";
+      node.ziaPosX = NaN;
+      node.ziaPosY = NaN;
+      node.ziaW = NaN;
+      node.ziaH = NaN;
       for (const [name, value] of [
         ["position", "fixed"],
+        ["left", "0"],
+        ["top", "0"],
         ["margin", "0"],
         ["z-index", "2147483646"],
         ["pointer-events", "none"],
-        ["transform", "none"],
         ["translate", "-50% -50%"],
+        ["will-change", "transform"],
       ]) {
         node.style.setProperty(name, value, "important");
       }
@@ -15856,8 +15881,7 @@
 
     const moveProxy = (x, y) => {
       const off = proxy.ziaOffset || { x: 0, y: 0 };
-      proxy.style.setProperty("left", `${Math.round(x - off.x)}px`, "important");
-      proxy.style.setProperty("top", `${Math.round(y - off.y)}px`, "important");
+      setCopyPos(proxy, x - off.x, y - off.y);
     };
 
     // A stand-in changing between a row and a tile hides what's in it while the box morphs
@@ -15915,6 +15939,15 @@
 
         const box = proxy.getBoundingClientRect();
         proxy.ziaOffset = { x: box.left + box.width / 2 - x, y: box.top + box.height / 2 - y };
+      } else if (proxy.ziaHidden) {
+        // Reuse the already-mounted proxy instead of cloning/appending/flushing on
+        // every crossing back into essentials.
+        proxy.ziaHidden = false;
+        proxy.style.setProperty("transition", "none", "important");
+        const row = boundsOf(drag.moving);
+        sizeCopy(proxy, row.width, row.height);
+        moveProxy(x, y);
+        proxy.style.removeProperty("visibility");
       }
       proxy.ziaLeaving = false;
       easeSize(proxy, PROXY_MS);
@@ -15923,7 +15956,7 @@
       }
       drag.moving.setAttribute("zia-to-essential", "true");
       essentialDirty = true;
-      const tile = tileSize();
+      const tile = (drag.tileCache ||= tileSize());
 
       // (and back into a tile, headed back over the essentials)
       if (!proxy.hasAttribute("zen-essential")) {
@@ -15939,7 +15972,7 @@
     };
 
     const hideProxy = () => {
-      if (!proxy || proxy.ziaLeaving || !drag?.moving) {
+      if (!proxy || proxy.ziaLeaving || proxy.ziaHidden || !drag?.moving) {
         return;
       }
       proxy.ziaLeaving = true;
@@ -15949,7 +15982,6 @@
         proxy.removeAttribute("zen-essential");
         proxy.removeAttribute("pinned");
         sizeCopy(proxy, current.width, current.height);
-        proxy.getBoundingClientRect();
         fadeSplitContent(proxy, PROXY_BACK_MS);
       }
       // Eased frame by frame to wherever its row is now: Zen slides the list
@@ -15977,8 +16009,9 @@
       requestAnimationFrame(step);
       proxyLeaveTimer = setTimeout(() => {
         if (proxy === leaving && leaving.ziaLeaving) {
-          leaving.remove();
-          proxy = null;
+          leaving.ziaLeaving = false;
+          leaving.ziaHidden = true;
+          leaving.style.setProperty("visibility", "hidden", "important");
           moving.removeAttribute("zia-to-essential");
         }
       }, PROXY_BACK_MS);
@@ -15990,6 +16023,10 @@
       clearTimeout(proxyLeaveTimer);
       if (!tile) {
         return;
+      }
+      if (tile.ziaHidden) {
+        tile.ziaHidden = false;
+        tile.style.removeProperty("visibility");
       }
       landingTab = tab;
       const done = () => {
@@ -16022,9 +16059,14 @@
             const drawn = tab.querySelector(".tab-background")?.getBoundingClientRect() || own;
             const box = { left: own.left, width: own.width, top: drawn.top, height: drawn.height };
             const off = tile.ziaOffset || { x: 0, y: 0 };
-            tile.style.setProperty("transition", `all ${PROXY_MS}ms ease-out`, "important");
-            tile.style.setProperty("left", `${Math.round(box.left + box.width / 2 - off.x)}px`, "important");
-            tile.style.setProperty("top", `${Math.round(box.top + box.height / 2 - off.y)}px`, "important");
+            tile.style.setProperty(
+              "transition",
+              ["transform", "width", "height", "min-width", "max-width", "min-height", "max-height"]
+                .map((name) => `${name} ${PROXY_MS}ms ease-out`)
+                .join(", "),
+              "important"
+            );
+            setCopyPos(tile, box.left + box.width / 2 - off.x, box.top + box.height / 2 - off.y);
             sizeCopy(tile, box.width, box.height);
             setTimeout(done, PROXY_MS + 20);
           }),
@@ -16039,7 +16081,7 @@
       }
       const grid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.();
       const tiles = [...(grid || document).querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])")]
-        .map((tile) => tile.getBoundingClientRect())
+        .map((tile) => boundsOf(tile))
         .filter((box) => box.width > 8);
       if (!tiles.length) {
         return;
@@ -16049,7 +16091,7 @@
       const down = tiles.find((box) => box.top > first.top + 2);
       const stepX = across ? across.left - first.left : first.width + 7;
       const stepY = down ? down.top - first.top : first.height + (stepX - first.width);
-      const own = slot.getBoundingClientRect();
+      const own = boundsOf(slot);
       const width = stepX - 4;
       const height = stepY - 4;
       slot.style.setProperty("width", `${width}px`, "important");
@@ -16359,6 +16401,35 @@
         };
         fastReset.ziaFast = true;
         dnd._resetTabsAfterDrop = fastReset;
+      }
+      // Zen's onPinnedTabsResize iterates every workspace whenever _fakeEssentialTab
+      // or an essential tile changes size during drag, updating paddingTop and scanning
+      // arrowScrollbox.children on all inactive workspaces. Scope it to the active
+      // workspace while a tab/essential drag is active.
+      const ws = window.gZenWorkspaces;
+      if (ws?.onPinnedTabsResize && !ws.onPinnedTabsResize.ziaFastDrag) {
+        const originalPinnedResize = ws.onPinnedTabsResize;
+        const fastPinnedResize = function (entries, forAnimation = false) {
+          if (
+            (root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging")) &&
+            !forAnimation &&
+            typeof this.getWorkspaces === "function"
+          ) {
+            const active = this.getActiveWorkspaceFromCache?.() || this.getActiveWorkspace?.();
+            if (active) {
+              const origGetWorkspaces = this.getWorkspaces;
+              this.getWorkspaces = () => [active];
+              try {
+                return originalPinnedResize.call(this, entries, forAnimation);
+              } finally {
+                this.getWorkspaces = origGetWorkspaces;
+              }
+            }
+          }
+          return originalPinnedResize.call(this, entries, forAnimation);
+        };
+        fastPinnedResize.ziaFastDrag = true;
+        ws.onPinnedTabsResize = fastPinnedResize;
       }
     };
 
@@ -16851,10 +16922,12 @@
           overEssentials = point.y < drag.firstTop + 4;
         }
         drag.hasTiles = hasTiles;
-        drag.essentials = !drag.folder && !drag.split && overEssentials && canBeEssential(drag.tab);
+        drag.canBeEss ??= !drag.folder && !drag.split && canBeEssential(drag.tab);
+        drag.canBeSplitEss ??= !!drag.split && canBecomeSplitEssential(drag.tab);
+        drag.essentials = overEssentials && drag.canBeEss;
         // A two-site split over the essentials becomes a split essential
         // (24b-split-essentials.js)
-        drag.splitEssential = !!drag.split && overEssentials && canBecomeSplitEssential(drag.tab);
+        drag.splitEssential = overEssentials && drag.canBeSplitEss;
         zoneChanged = wasOver !== !!(drag.essentials || drag.splitEssential);
         if (drag.split && overEssentials && !drag.splitEssential && !drag.splitRefusalNoted) {
           drag.splitRefusalNoted = true;
@@ -17028,7 +17101,8 @@
         const expectedW = node.ziaSize ? `${Math.round(node.ziaSize.width)}px` : "";
         if (
           node.style.getPropertyValue("position") === "fixed" &&
-          (!expectedW || node.style.getPropertyValue("width") === expectedW)
+          (!expectedW || node.style.getPropertyValue("width") === expectedW) &&
+          (!Number.isFinite(node.ziaPosX) || !!node.style.getPropertyValue("transform"))
         ) {
           return;
         }
@@ -17036,6 +17110,9 @@
           if (seen[name] && !node.style.getPropertyValue(name)) {
             node.style.setProperty(name, seen[name], "important");
           }
+        }
+        if (Number.isFinite(node.ziaPosX) && Number.isFinite(node.ziaPosY) && !node.style.getPropertyValue("transform")) {
+          node.style.setProperty("transform", `translate3d(${node.ziaPosX}px, ${node.ziaPosY}px, 0)`, "important");
         }
         if (expectedW && node.style.getPropertyValue("width") !== expectedW) {
           sizeCopy(node, node.ziaSize.width, node.ziaSize.height);
@@ -17046,34 +17123,52 @@
     };
 
     const sizeCopy = (node, width, height) => {
+      const rw = Math.round(width);
+      const rh = Math.round(height);
       node.ziaSize = { width, height };
+      if (node.ziaW === rw && node.ziaH === rh && node.ziaPlacementGuard) {
+        return;
+      }
+      node.ziaW = rw;
+      node.ziaH = rh;
       for (const [name, value] of [
-        ["width", width],
-        ["height", height],
-        ["min-width", width],
-        ["max-width", width],
-        ["min-height", height],
-        ["max-height", height],
+        ["width", rw],
+        ["height", rh],
+        ["min-width", rw],
+        ["max-width", rw],
+        ["min-height", rh],
+        ["max-height", rh],
       ]) {
-        node.style.setProperty(name, `${Math.round(value)}px`, "important");
+        node.style.setProperty(name, `${value}px`, "important");
       }
       keepPlacement(node);
     };
 
-    const moveCopyTo = (copy, host) => {
+    const moveCopyTo = (copy, host, state = null) => {
       if (!host || copy.parentNode === host) {
         return;
       }
-      const box = copy.getBoundingClientRect();
+      const box = boundsOf(copy);
       const want = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
       host.appendChild(copy);
+      if (host === root) {
+        copy.ziaHostShift = { x: 0, y: 0 };
+        setCopyPos(copy, want.x, want.y);
+        return;
+      }
+      if (state?.tabHostShift) {
+        copy.ziaHostShift = state.tabHostShift;
+        setCopyPos(copy, want.x - copy.ziaHostShift.x, want.y - copy.ziaHostShift.y);
+        return;
+      }
       copy.ziaHostShift = { x: 0, y: 0 };
-      copy.style.setProperty("left", `${Math.round(want.x)}px`, "important");
-      copy.style.setProperty("top", `${Math.round(want.y)}px`, "important");
+      setCopyPos(copy, want.x, want.y);
       const now = copy.getBoundingClientRect();
       copy.ziaHostShift = { x: now.left + now.width / 2 - want.x, y: now.top + now.height / 2 - want.y };
-      copy.style.setProperty("left", `${Math.round(want.x - copy.ziaHostShift.x)}px`, "important");
-      copy.style.setProperty("top", `${Math.round(want.y - copy.ziaHostShift.y)}px`, "important");
+      if (state) {
+        state.tabHostShift = copy.ziaHostShift;
+      }
+      setCopyPos(copy, want.x - copy.ziaHostShift.x, want.y - copy.ziaHostShift.y);
     };
 
     const plainTabSize = () => {
@@ -17194,8 +17289,7 @@
       sizeCopy(copy, tile.width, drawn.height);
       fitSplitHalves(copy, 0, tab.querySelector(".zia-split-half")?.getBoundingClientRect() || null);
       const point = pointerOf(event);
-      copy.style.setProperty("left", `${Math.round(tile.left + tile.width / 2)}px`, "important");
-      copy.style.setProperty("top", `${Math.round(drawn.top + drawn.height / 2)}px`, "important");
+      setCopyPos(copy, tile.left + tile.width / 2, drawn.top + drawn.height / 2);
       root.appendChild(copy);
       try {
         window.gZenPinnedTabManager?.setEssentialTabIcon?.(copy);
@@ -17550,7 +17644,7 @@
     const slideTiles = (change) => {
       const grid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.();
       const tiles = grid ? [...grid.querySelectorAll(":scope > .tabbrowser-tab")].filter((t) => !t.hasAttribute("zia-essential-proxy")) : [];
-      const was = new Map(tiles.map((t) => [t, t.getBoundingClientRect()]));
+      const was = new Map(tiles.map((t) => [t, boundsOf(t)]));
       change();
       for (const t of tiles) {
         const from = was.get(t);
@@ -17640,9 +17734,12 @@
         // the only one keeps its cell: given up, the essentials emptied, the list jumped up under
         // the pointer and the row flashed over the first tab)
         const others = [...(essentialsGrid()?.querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])") || [])].some((tile) => tile !== state.tab);
-        slideTiles(() => state.tab.toggleAttribute("zia-essential-out", asTab && others));
+        if (others) {
+          slideTiles(() => state.tab.toggleAttribute("zia-essential-out", asTab));
+        }
+        state.curBottom = essentialsBottom();
         const current = boundsOf(copy);
-        moveCopyTo(copy, asTab ? document.getElementById("tabbrowser-tabs") || root : root);
+        moveCopyTo(copy, asTab ? document.getElementById("tabbrowser-tabs") || root : root, state);
         sizeCopy(copy, current.width, current.height);
         copy.getBoundingClientRect();
         for (const name of ["zen-essential", "pinned"]) {
@@ -17683,10 +17780,10 @@
           : (sideBox.left || 0) + 8 + state.plainSize.width / 2;
       // (as a row, never over the essentials: turned into a row just below
       // them, it's centred on the pointer, and its top half showed over them)
-      const y = asTab ? Math.max(point.y, essentialsBottom() + state.plainSize.height / 2 + 2) : point.y - state.offset.y;
+      const curBottom = state.curBottom ?? state.bottom;
+      const y = asTab ? Math.max(point.y, curBottom + state.plainSize.height / 2 + 2) : point.y - state.offset.y;
       const shift = copy.ziaHostShift || { x: 0, y: 0 };
-      copy.style.setProperty("left", `${Math.round(x - shift.x)}px`, "important");
-      copy.style.setProperty("top", `${Math.round(y - shift.y)}px`, "important");
+      setCopyPos(copy, x - shift.x, y - shift.y);
     };
 
     const dropPastLast = (tab, point) => {
@@ -17774,10 +17871,8 @@
         // from where it was last drawn under the pointer (its left and top
         // are its centre), not wherever Zen's drop may have knocked it
         const from = copy.getBoundingClientRect();
-        const left = parseFloat(copy.style.getPropertyValue("left"));
-        const top = parseFloat(copy.style.getPropertyValue("top"));
-        const start = Number.isFinite(left) && Number.isFinite(top)
-          ? { x: left + shift.x, y: top + shift.y }
+        const start = Number.isFinite(copy.ziaPosX) && Number.isFinite(copy.ziaPosY)
+          ? { x: copy.ziaPosX + shift.x, y: copy.ziaPosY + shift.y }
           : { x: from.left + from.width / 2, y: from.top + from.height / 2 };
         // the same glide as a dropped tab or folder (LAND_MS, LAND_EASE)
         const began = performance.now();
@@ -17792,8 +17887,7 @@
           const to = { x: box.left + box.width / 2, y: drawn.top + drawn.height / 2 };
           const t = Math.min(1, (performance.now() - began) / LAND_MS);
           const ease = landEase(t);
-          copy.style.setProperty("left", `${Math.round(start.x + (to.x - start.x) * ease - shift.x)}px`, "important");
-          copy.style.setProperty("top", `${Math.round(start.y + (to.y - start.y) * ease - shift.y)}px`, "important");
+          setCopyPos(copy, start.x + (to.x - start.x) * ease - shift.x, start.y + (to.y - start.y) * ease - shift.y);
           if (t < 1) {
             requestAnimationFrame(follow);
           } else {
@@ -18778,14 +18872,20 @@
         const now = performance.now();
         const samePos = event.screenX === lastX && event.screenY === lastY;
         const tooSoon = now - lastPass < minIntervalMs;
+        // Rapid back-and-forth across the essentials/tabs boundary still fires at
+        // USB mouse poll rate (500-8000Hz); capping transitions across those
+        // intra-sidebar zones to minIntervalMs prevents Zen from creating/destroying
+        // _fakeEssentialTab multiple times within a single animation frame.
+        const intraSidebar =
+          (zone === "essentials" || zone === "tabs" || zone === "sidebar") &&
+          (lastZone === "essentials" || lastZone === "tabs" || lastZone === "sidebar");
 
         if (
           lastPass > 0 &&
-          zone === lastZone &&
           mods === lastMods &&
           lastDropEffect &&
           lastDropEffect !== "none" &&
-          (samePos || tooSoon)
+          ((zone === lastZone && (samePos || tooSoon)) || (intraSidebar && tooSoon))
         ) {
           event.preventDefault();
           if (event.dataTransfer) {

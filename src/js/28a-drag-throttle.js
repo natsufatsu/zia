@@ -135,14 +135,20 @@
         const now = performance.now();
         const samePos = event.screenX === lastX && event.screenY === lastY;
         const tooSoon = now - lastPass < minIntervalMs;
+        // Rapid back-and-forth across the essentials/tabs boundary still fires at
+        // USB mouse poll rate (500-8000Hz); capping transitions across those
+        // intra-sidebar zones to minIntervalMs prevents Zen from creating/destroying
+        // _fakeEssentialTab multiple times within a single animation frame.
+        const intraSidebar =
+          (zone === "essentials" || zone === "tabs" || zone === "sidebar") &&
+          (lastZone === "essentials" || lastZone === "tabs" || lastZone === "sidebar");
 
         if (
           lastPass > 0 &&
-          zone === lastZone &&
           mods === lastMods &&
           lastDropEffect &&
           lastDropEffect !== "none" &&
-          (samePos || tooSoon)
+          ((zone === lastZone && (samePos || tooSoon)) || (intraSidebar && tooSoon))
         ) {
           event.preventDefault();
           if (event.dataTransfer) {
