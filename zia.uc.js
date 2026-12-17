@@ -15851,34 +15851,81 @@
       }
     };
 
-    const tileSize = () => {
+    const tileSize = (forIncoming = false) => {
       const usable = (el) => {
         const box = el?.isConnected ? window.windowUtils.getBoundsWithoutFlushing(el) : null;
         return box && box.width > 8 && box.height > 8 ? box : null;
       };
 
       const ownGrid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.();
-      const real = [...(ownGrid || document).querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])")].find(
+      const grid = ownGrid || document.getElementById("zen-essentials");
+      const realTiles = [...(grid || document).querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])")].filter(
         (tile) => usable(tile)
       );
+      const real = realTiles[0] || null;
       const realBox = usable(real);
+      const rootStyle = getComputedStyle(root);
+      const essH = parseFloat(rootStyle.getPropertyValue("--zia-essential-height")) || 41;
+      const minW = parseFloat(rootStyle.getPropertyValue("--zia-essential-min-width")) || 54;
+      const bg = realBox ? usable(real.querySelector(".tab-background")) || realBox : null;
+      const stack = realBox ? usable(real.querySelector(".tab-stack")) || realBox : null;
+      const half = realBox
+        ? usable(
+            (grid || document).querySelector(".tabbrowser-tab[zen-essential][zia-split-tile]:not([zia-essential-proxy]) .zia-split-half")
+          )
+        : null;
+      const bgInset = realBox && bg ? Math.max(0, realBox.width - bg.width) : 4;
+      const height = bg ? bg.height : essH;
+      const cellHeight = realBox ? realBox.height : essH + 4;
+      const stackHeight = stack ? stack.height : cellHeight;
+
+      // Compute the exact grid column width for the post-drop essential count so
+      // 0 -> 1 spans the full essentials row and 2 -> 3 matches the 3-column width
+      // even before Zen inserts/lays out _fakeEssentialTab.
+      let innerW = 0;
+      let gap = parseFloat(rootStyle.getPropertyValue("--zia-essential-gap")) || 3;
+      if (grid) {
+        const gs = getComputedStyle(grid);
+        const padL = parseFloat(gs.paddingLeft) || 0;
+        const padR = parseFloat(gs.paddingRight) || 0;
+        const rawW = grid.clientWidth || boundsOf(grid).width || boundsOf(document.getElementById("zen-essentials")).width || boundsOf(document.getElementById("navigator-toolbox")).width;
+        innerW = Math.max(0, rawW - padL - padR);
+        if (!realTiles.length && !gap) {
+          gap = parseFloat(gs.columnGap) || 3;
+        }
+      }
+
+      if (innerW > 20) {
+        const nextCount = Math.max(1, realTiles.length + (forIncoming ? 1 : 0));
+        const expanded = root.getAttribute("zen-sidebar-expanded") === "true";
+        const twoPerRow = Services.prefs.getBoolPref("zia.essentials.two-per-row", false);
+        const ziaWidth = Services.prefs.getBoolPref("zia.essentials.zia-width", true);
+        let cols = 1;
+        if (expanded) {
+          if (twoPerRow) {
+            cols = 2;
+          } else if (ziaWidth) {
+            const maxCols = Math.max(1, Math.floor((innerW + gap) / (minW + gap)));
+            cols = Math.min(nextCount, maxCols);
+          } else {
+            const zenMinW = Math.max(innerW * 0.237, height + 4);
+            const maxCols = Math.max(1, Math.floor((innerW + gap) / (zenMinW + gap)));
+            cols = Math.min(nextCount, maxCols);
+          }
+        }
+        const colWidth = (innerW - (cols - 1) * gap) / cols;
+        const width = Math.max(minW - bgInset, colWidth - bgInset);
+        return { width, height, colWidth, cellHeight, stackHeight, half };
+      }
+
       if (realBox) {
-        const bg = usable(real.querySelector(".tab-background")) || realBox;
-        const stack = usable(real.querySelector(".tab-stack")) || realBox;
-        // a split essential's half, if there's one, measured as it is
-        const half = usable(
-          (ownGrid || document).querySelector(".tabbrowser-tab[zen-essential][zia-split-tile]:not([zia-essential-proxy]) .zia-split-half")
-        );
-        return { width: realBox.width, height: bg.height, stackHeight: stack.height, half };
+        return { width: bg.width, height: bg.height, colWidth: realBox.width, cellHeight, stackHeight, half };
       }
       const box = usable(gBrowser.tabContainer.tabDragAndDrop?._fakeEssentialTab);
       if (box) {
-        return { width: box.width, height: box.height };
+        return { width: Math.max(8, box.width - bgInset), height: Math.max(8, box.height - 4), colWidth: box.width, cellHeight: box.height, stackHeight: box.height, half: null };
       }
-
-      const grid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.() || document.getElementById("zen-essentials");
-      const width = grid?.clientWidth ? (grid.clientWidth - 3 * 8) / 4 : 56;
-      return { width, height: Math.round(width * 0.75) };
+      return { width: 56, height: essH, colWidth: 60, cellHeight, stackHeight, half: null };
     };
 
     // A split tile's halves fill an essential's inner box less 8px all round; a stand-in
@@ -15977,7 +16024,7 @@
       }
       drag.moving.setAttribute("zia-to-essential", "true");
       essentialDirty = true;
-      const tile = (drag.tileCache ||= tileSize());
+      const tile = (drag.tileCache ||= tileSize(true));
 
       // (and back into a tile, headed back over the essentials)
       if (!proxy.hasAttribute("zen-essential")) {
@@ -16078,7 +16125,7 @@
             }
             const own = tab.getBoundingClientRect();
             const drawn = tab.querySelector(".tab-background")?.getBoundingClientRect() || own;
-            const box = { left: own.left, width: own.width, top: drawn.top, height: drawn.height };
+            const box = { left: drawn.left, width: drawn.width, top: drawn.top, height: drawn.height };
             const off = tile.ziaOffset || { x: 0, y: 0 };
             tile.style.setProperty(
               "transition",
@@ -16100,28 +16147,19 @@
       if (!slot?.isConnected || slot.ziaFitted) {
         return;
       }
-      const grid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.();
-      const tiles = [...(grid || document).querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])")]
-        .map((tile) => boundsOf(tile))
-        .filter((box) => box.width > 8);
-      if (!tiles.length) {
+      const tile = drag?.tileCache || tileSize(true);
+      const width = tile.colWidth || tile.width;
+      const height = tile.cellHeight || tile.height;
+      if (!(width > 8 && height > 8)) {
         return;
       }
-      const first = tiles[0];
-      const across = tiles.find((box) => Math.abs(box.top - first.top) < 2 && box.left > first.left + 2);
-      const down = tiles.find((box) => box.top > first.top + 2);
-      const stepX = across ? across.left - first.left : first.width + 7;
-      const stepY = down ? down.top - first.top : first.height + (stepX - first.width);
-      const own = boundsOf(slot);
-      const width = stepX - 4;
-      const height = stepY - 4;
       slot.style.setProperty("width", `${width}px`, "important");
-      slot.style.setProperty("min-width", `${width}px`, "important");
+      slot.style.setProperty("min-width", "0px", "important");
       slot.style.setProperty("max-width", `${width}px`, "important");
       slot.style.setProperty("height", `${height}px`, "important");
       slot.style.setProperty("min-height", `${height}px`, "important");
-      slot.style.setProperty("margin-inline-end", `${Math.min(0, (own.width || first.width) - width)}px`, "important");
-      slot.style.setProperty("margin-block-end", `${Math.min(0, first.height - height)}px`, "important");
+      slot.style.setProperty("margin-inline-end", "0px", "important");
+      slot.style.setProperty("margin-block-end", "0px", "important");
       slot.ziaFitted = true;
     };
 
@@ -17380,10 +17418,10 @@
       const tile = tab.getBoundingClientRect();
       const drawn = tab.querySelector(".tab-background")?.getBoundingClientRect() || tile;
       const copy = cloneCopy(tab);
-      sizeCopy(copy, tile.width, drawn.height);
+      sizeCopy(copy, drawn.width, drawn.height);
       fitSplitHalves(copy, 0, tab.querySelector(".zia-split-half")?.getBoundingClientRect() || null);
       const point = pointerOf(event);
-      setCopyPos(copy, tile.left + tile.width / 2, drawn.top + drawn.height / 2);
+      setCopyPos(copy, drawn.left + drawn.width / 2, drawn.top + drawn.height / 2);
       root.appendChild(copy);
       try {
         window.gZenPinnedTabManager?.setEssentialTabIcon?.(copy);
@@ -17404,8 +17442,8 @@
       essentialDrag = {
         tab,
         copy,
-        tile: { width: tile.width, height: drawn.height },
-        offset: { x: point.x - (tile.left + tile.width / 2), y: point.y - (drawn.top + drawn.height / 2) },
+        tile: { width: drawn.width, height: drawn.height },
+        offset: { x: point.x - (drawn.left + drawn.width / 2), y: point.y - (drawn.top + drawn.height / 2) },
         asTab: false,
         listOpen: false,
         plainSize: null,
