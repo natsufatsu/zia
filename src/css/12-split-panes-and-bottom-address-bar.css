@@ -146,6 +146,12 @@
 
       &[zia-pane-drag-placeholder="true"] {
         visibility: hidden !important;
+        opacity: 0 !important;
+
+        & .zia-pane-extensions,
+        & .zia-pane-extensions .unified-extensions-item {
+          visibility: hidden !important;
+        }
       }
 
       &[zia-pane-sibling-snap="true"] {
