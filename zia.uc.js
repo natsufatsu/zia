@@ -12827,7 +12827,11 @@
         return;
       }
       const room = Math.max(2, boundsOf(box).height);
-      for (const space of document.querySelectorAll("zen-workspace")) {
+      const dragging = root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging");
+      const spaces = dragging
+        ? document.querySelectorAll("zen-workspace[active]")
+        : document.querySelectorAll("zen-workspace");
+      for (const space of spaces) {
         if (space.querySelector("zen-workspace-creation") || space.getAnimations().length) {
           continue;
         }
@@ -14215,13 +14219,22 @@
       }
     };
 
+    let lastOverEvent = null;
+    let appliedDy = null;
+    let overEssentialsOn = false;
     const setOverEssentials = (on) => {
+      const next = !!on;
+      if (overEssentialsOn === next) {
+        return;
+      }
+      overEssentialsOn = next;
       for (const el of dragScope.sections) {
-        el.toggleAttribute("zia-drag-over-essentials", !!on);
+        el.toggleAttribute("zia-drag-over-essentials", next);
       }
     };
 
     const clearDragScope = () => {
+      overEssentialsOn = false;
       for (const el of dragScope.workspaces) {
         el.removeAttribute("zia-drag-workspace");
       }
@@ -14309,9 +14322,48 @@
       return null;
     };
 
+    const boundsOf = (node) => {
+      if (!node?.isConnected) {
+        return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      }
+      try {
+        if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+          return window.windowUtils.getBoundsWithoutFlushing(node);
+        }
+      } catch {}
+      return node.getBoundingClientRect();
+    };
+
     const layoutTop = (node) => {
-      const box = window.windowUtils.getBoundsWithoutFlushing(node);
+      const box = boundsOf(node);
       return { top: box.top, height: box.height };
+    };
+
+    const viewportRange = () => ({ top: -300, bottom: (window.innerHeight || 1000) + 300 });
+    const rowNearViewport = (row, vp) =>
+      row.height > 0 && row.top + row.height >= vp.top && row.top <= vp.bottom;
+    const syncRowPlacement = (row, y, vp) => {
+      if (rowNearViewport(row, vp)) {
+        if (row.placedY !== y) {
+          row.placedY = y;
+          place(row.node, y, false);
+        }
+      } else if (row.placedY !== undefined && row.placedY !== y) {
+        row.placedY = y;
+        place(row.node, y, false);
+      }
+    };
+
+    const ancestorsOf = (row) => {
+      if (row.ancestors !== undefined) {
+        return row.ancestors;
+      }
+      const list = [];
+      for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
+        list.push(f);
+      }
+      row.ancestors = list;
+      return list;
     };
 
     const measureRows = (keepOpen = null) => {
@@ -14380,8 +14432,18 @@
         });
       }
       // Numbered by place in the sidebar, not Firefox's tab count: that can lag a move,
-      // and the folders a tab sat under all moved up out of its way
-      rows.sort((a, b) => (a.node === b.node ? 0 : a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      // and the folders a tab sat under all moved up out of its way. Check linear order
+      // first so already-ordered 1000+ tab lists avoid an O(N log N) DOM-walk sort.
+      let ordered = true;
+      for (let i = 1; i < rows.length; i++) {
+        if (!(rows[i - 1].node.compareDocumentPosition(rows[i].node) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          ordered = false;
+          break;
+        }
+      }
+      if (!ordered) {
+        rows.sort((a, b) => (a.node === b.node ? 0 : a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+      }
       rows.forEach((row, i) => {
         row.index = i;
       });
@@ -14673,10 +14735,45 @@
       { rows, target, pitch, height, skip, outer, moving } =
         { rows: drag.rows, target: drag.target, pitch: drag.pitch, height: drag.height, skip: notARow, outer: drag.folder, moving: drag.moving }
     ) => {
-      const folders = new Set();
-      for (const row of rows) {
-        for (let f = rowFolder(row); f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
+      const vp = viewportRange();
+      const folders = new Set(paintedFolders);
+      if (target?.folder) {
+        for (let f = target.folder; f; f = f.parentElement?.closest?.(FOLDER_SELECTOR)) {
           folders.add(f);
+        }
+      }
+      for (const row of rows) {
+        if (!rowNearViewport(row, vp) && row.placedY === undefined) {
+          continue;
+        }
+        const anc = ancestorsOf(row);
+        for (let i = 0; i < anc.length; i++) {
+          folders.add(anc[i]);
+        }
+      }
+      if (!folders.size) {
+        return;
+      }
+      // Single linear pass to bucket rows for open visible folders instead of O(F * N)
+      // nested f.contains() DOM walks on every dragover.
+      const openBuckets = new Map();
+      for (const f of folders) {
+        if (outer && (f === outer || outer.contains(f))) {
+          continue;
+        }
+        if (!(isCollapsed(f) && !f.contains(moving))) {
+          openBuckets.set(f, []);
+        }
+      }
+      if (openBuckets.size) {
+        for (const row of rows) {
+          const anc = ancestorsOf(row);
+          for (let i = 0; i < anc.length; i++) {
+            const f = anc[i];
+            if (row.node !== f) {
+              openBuckets.get(f)?.push(row);
+            }
+          }
         }
       }
       for (const f of folders) {
@@ -14686,29 +14783,28 @@
         const into = !!target?.folder && (target.folder === f || f.contains(target.folder));
         let top = 0;
         let grow = 0;
-        if (isCollapsed(f) && !f.contains(moving)) {
+        const bucket = openBuckets.get(f);
+        if (!bucket) {
           grow = into ? pitch : 0;
           if (into && topRoom?.folder === f && topRoom.key === "up") {
             top = -pitch;
             grow = 0;
           }
         } else {
+          const hdr = headerOf(f);
           let origBottom = -Infinity;
           let shownBottom = -Infinity;
           let showsTab = false;
-          for (const row of rows) {
-            if (row.node === f || !f.contains(row.node)) {
-              continue;
-            }
+          for (const row of bucket) {
             const slot = slotAfterHeader(row);
             origBottom = Math.max(origBottom, row.top + row.height + slot);
-            if (row.node === headerOf(f)) {
+            if (row.node === hdr) {
               top = row.delta || 0;
             }
             if (!skip(row)) {
               const intoThisSlot = slot && into && target.folder === row.node.parentElement;
               shownBottom = Math.max(shownBottom, row.top + (row.delta || 0) + row.height + (intoThisSlot ? 0 : slot));
-              showsTab ||= row.node !== headerOf(f);
+              showsTab ||= row.node !== hdr;
             }
           }
           if (into && target.slotTop != null) {
@@ -14732,6 +14828,11 @@
         if (!rTop && !rGrow && !paintedFolders.has(f)) {
           continue;
         }
+        if (f.ziaBgTop === rTop && f.ziaBgGrow === rGrow && paintedFolders.has(f)) {
+          continue;
+        }
+        f.ziaBgTop = rTop;
+        f.ziaBgGrow = rGrow;
         f.style.setProperty("--zia-drag-bg-top", `${rTop}px`);
         f.style.setProperty("--zia-drag-bg-grow", `${rGrow}px`);
         if (!f.hasAttribute("zia-bg-shift")) {
@@ -14749,6 +14850,8 @@
         setTimeout(() => node.style.removeProperty("transition"), 200);
       }
       for (const f of paintedFolders) {
+        f.ziaBgTop = undefined;
+        f.ziaBgGrow = undefined;
         f.removeAttribute("zia-bg-shift");
         f.style.removeProperty("--zia-drag-bg-top");
         f.style.removeProperty("--zia-drag-bg-grow");
@@ -15022,7 +15125,10 @@
       strip?.setAttribute("zia-measuring", "true");
       for (const row of drag.rows) {
         if (row.node !== folder && !folder.contains(row.node)) {
-          place(row.node, 0, false);
+          if (row.placedY !== undefined || moved.has(row.node)) {
+            place(row.node, 0, false);
+            row.placedY = 0;
+          }
           row.delta = 0;
           row.shownY = 0;
         }
@@ -15039,7 +15145,14 @@
       strip?.removeAttribute("zia-measuring");
       const mine = rows.find((row) => row.node === folder || folder.contains(row.node));
       const sep = currentSeparator();
+      let firstTop = Infinity;
+      for (const row of rows) {
+        if (row.top < firstTop) {
+          firstTop = row.top;
+        }
+      }
       drag.rows = rows;
+      drag.firstTop = Number.isFinite(firstTop) ? firstTop : null;
       drag.origin = box.top;
       drag.height = box.height;
       drag.pitch = box.height;
@@ -15053,7 +15166,9 @@
       if (!moving?.isConnected || !drag.rows) {
         return;
       }
-      if (drag.folder && !drag.essentials && Math.abs(drag.folder.getBoundingClientRect().height - drag.height) > 3) {
+      appliedDy = dy;
+      const vp = viewportRange();
+      if (drag.folder && !drag.essentials && Math.abs(boundsOf(drag.folder).height - drag.height) > 3) {
         remeasureFolderDrag(drag.folder);
       }
       // A tab group stays on its side of the separator, stopping there (Zen folders live
@@ -15074,7 +15189,7 @@
         if (!button) {
           return;
         }
-        drag.newTabTop ??= button.getBoundingClientRect().top;
+        drag.newTabTop ??= boundsOf(button).top;
         const want = by && drag.origin < drag.newTabTop ? by : 0;
         if ((drag.newTabShift || 0) !== want) {
           drag.newTabShift = want;
@@ -15094,11 +15209,9 @@
             drag.shifted.delete(row.node);
           }
           const delta = gone ? -drag.pitch : 0;
-          if ((row.shownY ?? row.delta) !== delta) {
-            row.delta = delta;
-            row.shownY = delta;
-            place(row.node, delta, false);
-          }
+          row.delta = delta;
+          row.shownY = delta;
+          syncRowPlacement(row, delta, vp);
         }
         if (drag.sepTop != null) {
           placeSep(drag.origin > drag.sepTop ? 0 : -drag.pitch);
@@ -15108,7 +15221,7 @@
         shiftNewTab(-drag.pitch);
         drag.target = null;
         setDropSlot(null);
-        takeEmptySlot();
+        takeEmptySlot(vp);
         paintFolders();
         return;
       }
@@ -15134,13 +15247,12 @@
           drag.shifted.delete(row.node);
         }
         const delta = shift ? (row.index > drag.index ? -drag.pitch : drag.pitch) : 0;
-        if (row.delta === delta) {
-          continue;
+        if (row.delta !== delta) {
+          row.delta = delta;
+          row.shownY = delta;
+          rowsMoved = true;
         }
-        row.delta = delta;
-        row.shownY = delta;
-        place(row.node, delta, false);
-        rowsMoved = true;
+        syncRowPlacement(row, delta, vp);
       }
       if (drag.sepTop != null && !drag.group) {
         const startedBelow = drag.origin > drag.sepTop;
@@ -15164,16 +15276,20 @@
         tap();
       }
       updateTarget(visualMid);
-      takeEmptySlot();
+      takeEmptySlot(vp);
       paintFolders();
       morphWidth(drag.target?.folder || null);
     };
 
     // Dropping into an open empty folder uses its slot as the tab's room: rows after the
     // folder move up by the slot's height too, and the slot fades (chrome.css).
-    const takeEmptySlot = () => {
+    const takeEmptySlot = (vp = viewportRange()) => {
       const folder = drag.target?.folder;
       const pitch = slotPitchOf(folder);
+      if (!pitch && !drag.hadEmptySlotPitch) {
+        return;
+      }
+      drag.hadEmptySlotPitch = !!pitch;
       const headerRow = pitch ? drag.rows.find((row) => row.node === headerOf(folder)) : null;
       const after = (row) => !!headerRow && row.index > headerRow.index && !folder.contains(row.node);
       for (const row of drag.rows) {
@@ -15181,10 +15297,8 @@
           continue;
         }
         const want = (row.delta || 0) + (after(row) ? -pitch : 0);
-        if ((row.shownY ?? row.delta ?? 0) !== want) {
-          place(row.node, want, false);
-        }
         row.shownY = want;
+        syncRowPlacement(row, want, vp);
       }
       const sep = currentSeparator();
       if (sep && drag.sepTop != null) {
@@ -15610,13 +15724,20 @@
     // Once in the list the copy was in the browser's cached tabs, which a removal doesn't
     // refresh: closing the selected tab then picked the copy, failed, and wouldn't close
     const dropCopy = (node) => {
+      const inTabStrip = !!node.closest?.("#tabbrowser-tabs");
       liveCopies.delete(node);
+      if (node.ziaPlacementGuard) {
+        node.ziaPlacementGuard.disconnect();
+        node.ziaPlacementGuard = null;
+      }
       Element.prototype.remove.call(node);
-      try {
-        gBrowser.tabContainer._invalidateCachedTabs?.();
-        gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
-      } catch (err) {
-        noteError("tab dragging: forget the copy", err);
+      if (inTabStrip) {
+        try {
+          gBrowser.tabContainer._invalidateCachedTabs?.();
+          gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
+        } catch (err) {
+          noteError("tab dragging: forget the copy", err);
+        }
       }
     };
     const trackCopy = (node) => {
@@ -15746,8 +15867,15 @@
       if (!node) {
         return;
       }
+      const content = node.querySelector(".tab-content");
+      if (!content) {
+        return;
+      }
+      for (const anim of content.getAnimations?.() || []) {
+        anim.cancel();
+      }
       const blur = matchMedia("(prefers-reduced-motion: reduce)").matches ? "blur(0px)" : "blur(6px)";
-      node.querySelector(".tab-content")?.animate(
+      content.animate(
         [
           { opacity: 0, filter: blur },
           { opacity: 0, filter: blur, offset: 0.45 },
@@ -15768,7 +15896,7 @@
         proxy.setAttribute("zen-essential", "true");
         proxy.setAttribute("pinned", "true");
         proxy.id = "zia-essential-proxy";
-        const row = drag.moving.getBoundingClientRect();
+        const row = boundsOf(drag.moving);
         sizeCopy(proxy, row.width, row.height);
         host.appendChild(proxy);
         if (drag.split) {
@@ -15817,7 +15945,7 @@
       proxy.ziaLeaving = true;
       // (back to its row, not a tile stretched to a row's size, as a split does)
       if (proxy.hasAttribute("zen-essential")) {
-        const current = proxy.getBoundingClientRect();
+        const current = boundsOf(proxy);
         proxy.removeAttribute("zen-essential");
         proxy.removeAttribute("pinned");
         sizeCopy(proxy, current.width, current.height);
@@ -15829,7 +15957,7 @@
       // the tile travels (sent to where it was, it landed off and jumped)
       const leaving = proxy;
       const moving = drag.moving;
-      const from = leaving.getBoundingClientRect();
+      const from = boundsOf(leaving);
       const began = performance.now();
       leaving.style.setProperty("transition", "none", "important");
       const step = (now) => {
@@ -15838,7 +15966,7 @@
         }
         const t = Math.min(1, (now - began) / PROXY_BACK_MS);
         const k = 1 - (1 - t) * (1 - t);
-        const row = moving.getBoundingClientRect();
+        const row = boundsOf(moving);
         const at = (a, b) => a + (b - a) * k;
         sizeCopy(leaving, at(from.width, row.width), at(from.height, row.height));
         moveProxy(at(from.left + from.width / 2, row.left + row.width / 2), at(from.top + from.height / 2, row.top + row.height / 2));
@@ -16468,6 +16596,12 @@
       const startClientY = event.clientY || pending?.clientY || 0;
       const startScreenY = event.screenY || pending?.screenY || 0;
       const foldLift = foldedFrom != null ? foldedFrom - box.top : 0;
+      let firstTop = Infinity;
+      for (const row of rows) {
+        if (row.top < firstTop) {
+          firstTop = row.top;
+        }
+      }
       drag = {
         split,
         bg,
@@ -16482,6 +16616,7 @@
         group: !!folder && isTabGroup(folder),
         moving,
         rows,
+        firstTop: Number.isFinite(firstTop) ? firstTop : null,
         origin: box.top,
         height: box.height,
         index: mine?.index ?? 0,
@@ -16497,19 +16632,20 @@
         space: window.gZenWorkspaces?.activeWorkspace,
       };
       lastDy = 0;
+      appliedDy = null;
       lendOut(split || (folder ? null : target));
       // Only pre-warm transform transitions for rows near the visible viewport so a
       // large workspace (hundreds/thousands of tabs) doesn't mutate and later clear
       // every offscreen tab on dragstart and drop.
-      const viewTop = -300;
-      const viewBottom = (window.innerHeight || 1000) + 300;
+      const vp = viewportRange();
       for (const row of rows) {
         if (row.node === moving || (folder && folder.contains(row.node))) {
           continue;
         }
-        if (row.top + row.height < viewTop || row.top > viewBottom) {
+        if (!rowNearViewport(row, vp)) {
           continue;
         }
+        row.placedY = 0;
         place(row.node, 0, false);
       }
     };
@@ -16610,7 +16746,7 @@
       if (!element) {
         return false;
       }
-      const box = element.getBoundingClientRect();
+      const box = boundsOf(element);
       return box.width > 0 && point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
     };
 
@@ -16619,11 +16755,11 @@
     // the lowest of a bottom and the essentials' tiles' bottoms
     const tilesBottom = (bottom, grid = essentialsGrid()) => {
       for (const tile of grid?.querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])") || []) {
-        bottom = Math.max(bottom, tile.getBoundingClientRect().bottom);
+        bottom = Math.max(bottom, boundsOf(tile).bottom);
       }
       return bottom;
     };
-    const essentialsBottom = () => tilesBottom(document.getElementById("zen-essentials")?.getBoundingClientRect().bottom ?? -Infinity);
+    const essentialsBottom = () => tilesBottom(boundsOf(document.getElementById("zen-essentials")).bottom || -Infinity);
 
     // Over the tiles themselves or just below the last row: the essentials' own box stops
     // a little short of it, so a drag along it kept flipping into a list row.
@@ -16632,25 +16768,30 @@
       if (!grid) {
         return false;
       }
-      const box = grid.getBoundingClientRect();
+      const box = boundsOf(grid);
       return box.width > 0 && point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= tilesBottom(box.bottom, grid) + 6;
     };
 
     const onOver = (event) => {
-      if (!drag?.moving?.isConnected) {
+      if (event === lastOverEvent || !drag?.moving?.isConnected) {
         return;
       }
+      lastOverEvent = event;
       // Keep drag coordinates in sync whenever the tab list scrolls during a drag
       // (auto-scroll, wheel scroll, or post-fold scroll clamping in a scrolled list).
       if (drag.scrollEl?.isConnected) {
         const curScroll = drag.scrollEl.scrollTop;
         const scrolled = curScroll - drag.scrollTop;
         if (Math.abs(scrolled) > 0.5) {
+          appliedDy = null;
           drag.scrollTop = curScroll;
           const shift = -scrolled;
           drag.origin += shift;
           drag.clientY &&= drag.clientY + shift;
           drag.screenY &&= drag.screenY + shift;
+          if (drag.firstTop != null) {
+            drag.firstTop += shift;
+          }
           if (drag.sepTop != null) {
             drag.sepTop += shift;
           }
@@ -16673,10 +16814,12 @@
         return;
       }
       lastDy = dy;
+      let zoneChanged = false;
       try {
+        const wasOver = !!(drag.essentials || drag.splitEssential);
         const over = event.target;
         const point = pointerOf(event);
-        const sideBox = document.getElementById("navigator-toolbox")?.getBoundingClientRect();
+        const sideBox = boundsOf(document.getElementById("navigator-toolbox"));
         drag.away =
           !drag.folder && !!point.x && !over?.closest?.("#navigator-toolbox") && !!sideBox?.width &&
           (point.x < sideBox.left || point.x > sideBox.right);
@@ -16704,7 +16847,6 @@
         let overEssentials =
           !!promo || !!over?.closest?.("#zen-essentials, .zen-essentials-container") || inBox(essentials, point) || inBox(grid, point);
 
-        drag.firstTop = drag.rows?.length ? Math.min(...drag.rows.map((row) => row.top)) : null;
         if (!overEssentials && !hasTiles && drag.firstTop != null) {
           overEssentials = point.y < drag.firstTop + 4;
         }
@@ -16713,6 +16855,7 @@
         // A two-site split over the essentials becomes a split essential
         // (24b-split-essentials.js)
         drag.splitEssential = !!drag.split && overEssentials && canBecomeSplitEssential(drag.tab);
+        zoneChanged = wasOver !== !!(drag.essentials || drag.splitEssential);
         if (drag.split && overEssentials && !drag.splitEssential && !drag.splitRefusalNoted) {
           drag.splitRefusalNoted = true;
           console.warn(`[Zia] Split essentials: this split can't go in the essentials: ${splitEssentialRefusal(drag.tab)}`);
@@ -16744,20 +16887,37 @@
           drag.tileShifts = null;
           hideProxy();
         }
-        apply(dy);
+        if (zoneChanged) {
+          if (raf) {
+            cancelAnimationFrame(raf);
+            raf = 0;
+          }
+          apply(dy);
+        } else {
+          // Keep the dragged row glued to the pointer immediately, and coalesce
+          // row/folder layout updates to once per animation frame.
+          if (drag.moving?.isConnected && !(drag.essentials || drag.splitEssential)) {
+            place(drag.moving, dy, true);
+          }
+          if (!raf) {
+            raf = requestAnimationFrame(() => {
+              raf = 0;
+              if (drag && appliedDy !== lastDy) {
+                apply(lastDy);
+              }
+            });
+          }
+        }
       } catch (err) {
         console.error("[Zia] Tab drag failed:", err);
       }
-      if (!raf) {
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          if (drag) {
-            apply(lastDy);
-          }
-        });
-      }
     };
     const fixDrop = (event) => {
+      if (raf && drag) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        apply(lastDy);
+      }
       const tab = drag?.tab;
       const data = tab?._dragData;
       if (drag?.splitEssential) {
@@ -16865,12 +17025,19 @@
       };
       note();
       node.ziaPlacementGuard = new MutationObserver(() => {
+        const expectedW = node.ziaSize ? `${Math.round(node.ziaSize.width)}px` : "";
+        if (
+          node.style.getPropertyValue("position") === "fixed" &&
+          (!expectedW || node.style.getPropertyValue("width") === expectedW)
+        ) {
+          return;
+        }
         for (const name of PLACEMENT) {
           if (seen[name] && !node.style.getPropertyValue(name)) {
             node.style.setProperty(name, seen[name], "important");
           }
         }
-        if (node.style.getPropertyValue("width") !== `${Math.round(node.ziaSize.width)}px`) {
+        if (expectedW && node.style.getPropertyValue("width") !== expectedW) {
           sizeCopy(node, node.ziaSize.width, node.ziaSize.height);
         }
         note();
@@ -17037,6 +17204,7 @@
       }
       dressSplitCopy(copy, tab);
       tab.setAttribute("zia-essential-dragged", "true");
+      root.setAttribute("zia-essential-dragging", "true");
       essentialDirty = true;
       noLanding();
 
@@ -17051,6 +17219,9 @@
         tile: { width: tile.width, height: drawn.height },
         offset: { x: point.x - (tile.left + tile.width / 2), y: point.y - (drawn.top + drawn.height / 2) },
         asTab: false,
+        listOpen: false,
+        plainSize: null,
+        widthCache: new Map(),
         startedAt: Date.now(),
       };
     };
@@ -17067,8 +17238,13 @@
 
     // A tab over the essentials taps as Zen moves the tiles aside for it (by the tile under
     // the pointer, it tapped crossing tiles that didn't move and missed some that did)
+    let tileShiftTimer = 0;
     const tapOnTileShift = () => {
-      setTimeout(() => {
+      if (tileShiftTimer) {
+        return;
+      }
+      tileShiftTimer = setTimeout(() => {
+        tileShiftTimer = 0;
         if (!drag?.essentials) {
           if (drag) {
             drag.tileShifts = null;
@@ -17194,6 +17370,7 @@
       if (!listRoom.rows) {
         openListRoom();
       }
+      const vp = viewportRange();
       const y = listAt(pointerY);
       let first = null;
       let prev = null;
@@ -17206,10 +17383,8 @@
           prev = row;
         }
         const delta = down ? listRoom.pitch : 0;
-        if (row.delta !== delta) {
-          row.delta = delta;
-          place(row.node, delta, false);
-        }
+        row.delta = delta;
+        syncRowPlacement(row, delta, vp);
       }
       if (listRoom.sep) {
         const delta = aboveListSep(y) ? listRoom.pitch : 0;
@@ -17244,13 +17419,14 @@
         moving: null,
       });
     };
-    const closeListRoom = () => {
+    const closeListRoom = (keepCache = false) => {
       if (!listRoom.rows) {
         return;
       }
       for (const row of listRoom.rows) {
-        if (row.delta) {
-          row.delta = 0;
+        row.delta = 0;
+        if (row.placedY !== undefined && row.placedY !== 0) {
+          row.placedY = 0;
           place(row.node, 0, false);
         }
       }
@@ -17262,11 +17438,13 @@
         listRoom.buttonDelta = 0;
         place(listRoom.button, 0, false);
       }
-      reclip();
       markListRoomFolder(null);
       clearFolderPaint();
-      listRoom.rows = null;
       listRoom.first = undefined;
+      if (!keepCache) {
+        reclip();
+        listRoom.rows = null;
+      }
     };
 
     const dropIntoListRoom = (tab, y) => {
@@ -17435,7 +17613,8 @@
       if (!point.x && !point.y) {
         return;
       }
-      const sideBox = document.getElementById("navigator-toolbox")?.getBoundingClientRect();
+      const toolbox = document.getElementById("navigator-toolbox");
+      const sideBox = boundsOf(toolbox);
       if (sideBox?.width && !event.target?.closest?.("#navigator-toolbox") && (point.x < sideBox.left || point.x > sideBox.right)) {
         essentialThumb(state, point);
         return;
@@ -17448,8 +17627,11 @@
       // a tile; by their bottom as the drag began (afresh, the grid losing a row moved the line
       // past the pointer and back, flipping between tile and row)
       state.bottom ??= essentialsBottom();
-      const asTab = !overTiles && inBox(document.getElementById("navigator-toolbox"), point) && point.y > state.bottom + 8;
+      const asTab = !overTiles && inBox(toolbox, point) && point.y > state.bottom + 8;
       const copy = state.copy;
+      if (asTab && !state.plainSize) {
+        state.plainSize = plainTabSize();
+      }
       if (asTab !== state.asTab) {
         state.asTab = asTab;
         state.rowFor = undefined;
@@ -17459,7 +17641,7 @@
         // the pointer and the row flashed over the first tab)
         const others = [...(essentialsGrid()?.querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])") || [])].some((tile) => tile !== state.tab);
         slideTiles(() => state.tab.toggleAttribute("zia-essential-out", asTab && others));
-        const current = copy.getBoundingClientRect();
+        const current = boundsOf(copy);
         moveCopyTo(copy, asTab ? document.getElementById("tabbrowser-tabs") || root : root);
         sizeCopy(copy, current.width, current.height);
         copy.getBoundingClientRect();
@@ -17471,7 +17653,7 @@
           }
         }
         fadeSplitContent(copy, ESSENTIAL_MS);
-        const size = asTab ? plainTabSize() : state.tile;
+        const size = asTab ? state.plainSize : state.tile;
         sizeCopy(copy, size.width, size.height);
         state.offset = asTab ? { x: 0, y: 0 } : state.offset;
       }
@@ -17479,23 +17661,29 @@
       // tabs' narrower width, as a dragged tab does; it stayed full width)
       let row = null;
       if (asTab) {
+        state.listOpen = true;
         shapeListRoom(point.y);
-        row = widthFor(listRoom.folder);
-        if (row && state.rowFor !== (listRoom.folder || "plain")) {
-          state.rowFor = listRoom.folder || "plain";
-          sizeCopy(copy, row.right - row.left, plainTabSize().height);
+        const key = listRoom.folder || "plain";
+        if (!state.widthCache.has(key)) {
+          state.widthCache.set(key, widthFor(listRoom.folder));
         }
-      } else {
-        closeListRoom();
+        row = state.widthCache.get(key);
+        if (row && state.rowFor !== key) {
+          state.rowFor = key;
+          sizeCopy(copy, row.right - row.left, state.plainSize.height);
+        }
+      } else if (state.listOpen) {
+        state.listOpen = false;
+        closeListRoom(true);
       }
       const x = !asTab
         ? point.x - state.offset.x
         : row
           ? (row.left + row.right) / 2
-          : (document.getElementById("navigator-toolbox")?.getBoundingClientRect().left || 0) + 8 + plainTabSize().width / 2;
+          : (sideBox.left || 0) + 8 + state.plainSize.width / 2;
       // (as a row, never over the essentials: turned into a row just below
       // them, it's centred on the pointer, and its top half showed over them)
-      const y = asTab ? Math.max(point.y, essentialsBottom() + plainTabSize().height / 2 + 2) : point.y - state.offset.y;
+      const y = asTab ? Math.max(point.y, essentialsBottom() + state.plainSize.height / 2 + 2) : point.y - state.offset.y;
       const shift = copy.ziaHostShift || { x: 0, y: 0 };
       copy.style.setProperty("left", `${Math.round(x - shift.x)}px`, "important");
       copy.style.setProperty("top", `${Math.round(y - shift.y)}px`, "important");
@@ -17530,6 +17718,7 @@
       const state = essentialDrag;
       essentialDrag = null;
       essentialDragging = false;
+      root.removeAttribute("zia-essential-dragging");
       if (!state) {
         return;
       }
@@ -17639,6 +17828,11 @@
     window.addEventListener(
       "drop",
       (event) => {
+        if (raf && drag) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+          apply(lastDy);
+        }
         const tab = drag?.tab;
         heldFolder = null;
         heldPinned = null;
@@ -18200,6 +18394,10 @@
       if (raf) {
         cancelAnimationFrame(raf);
         raf = 0;
+      }
+      if (tileShiftTimer) {
+        clearTimeout(tileShiftTimer);
+        tileShiftTimer = 0;
       }
       if (wipeRaf) {
         cancelAnimationFrame(wipeRaf);

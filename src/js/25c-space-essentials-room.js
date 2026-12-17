@@ -35,7 +35,11 @@
         return;
       }
       const room = Math.max(2, boundsOf(box).height);
-      for (const space of document.querySelectorAll("zen-workspace")) {
+      const dragging = root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging");
+      const spaces = dragging
+        ? document.querySelectorAll("zen-workspace[active]")
+        : document.querySelectorAll("zen-workspace");
+      for (const space of spaces) {
         if (space.querySelector("zen-workspace-creation") || space.getAnimations().length) {
           continue;
         }
