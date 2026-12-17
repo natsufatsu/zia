@@ -130,6 +130,7 @@
     "zia.newtab.focus-address-bar": ["New tabs start in the address bar", "Ready to type."],
     "zia.swipe.dia-arrow": ["Swipe arrow", "Dia's round arrow when swiping back or forward. Hold it to list the pages."],
     "zia.split.drop-cards": ["Split drop cards", "When dragging a tab onto the page to split it. Off: Zen's."],
+    "zia.split.drop-style": ["Split creation style", "Dia live preview card shows a scaled, tilting split pane with a live half-pane drop slot; Classic keeps Zia's floating drop cards."],
     "zia.pdf.dia-style": ["Zia PDF viewer", "Reopen a PDF to see it."],
     "zia.status-bar": ["Link previews", "Shows where a link goes, at the foot of the page, as you hover it."],
     "zia.window-buttons.hide": ["Hide window buttons", "For keyboard users."],

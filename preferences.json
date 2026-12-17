@@ -818,6 +818,30 @@
     "defaultValue": true
   },
   {
+    "type": "dropdown",
+    "label": "Split creation style when dragging a tab onto the page",
+    "property": "zia.split.drop-style",
+    "defaultValue": "dia",
+    "options": [
+      {
+        "label": "Dia live preview card (new)",
+        "value": "dia"
+      },
+      {
+        "label": "Classic drop cards",
+        "value": "cards"
+      }
+    ],
+    "conditions": [
+      {
+        "if": {
+          "property": "zia.split.drop-cards",
+          "value": true
+        }
+      }
+    ]
+  },
+  {
     "type": "checkbox",
     "label": "PDFs in Zia's viewer look (reopen a PDF to see it)",
     "property": "zia.pdf.dia-style",

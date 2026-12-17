@@ -103,18 +103,20 @@
       // (fallback solid backdrop already painted)
     }
     if (!bitmap) {
-      return;
+      return false;
     }
     try {
       if (!canvas.isConnected && !canvas.__ziaPending) {
-        return;
+        return false;
       }
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
       const ctx = canvas.getContext("2d");
       if (ctx) {
         ctx.drawImage(bitmap, 0, 0);
+        return true;
       }
+      return false;
     } finally {
       bitmap.close();
     }
