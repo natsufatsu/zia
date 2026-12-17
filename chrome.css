@@ -6608,6 +6608,7 @@ findbar {
 
   & > .zia-pane-bar {
     flex: none !important;
+    box-sizing: border-box !important;
     width: 100% !important;
   }
 
@@ -6646,6 +6647,7 @@ findbar {
   display: flex;
   align-items: center;
   gap: 1px;
+  box-sizing: border-box;
   min-width: 0;
   height: var(--zia-toolbar-height);
   padding-inline: 7px 6px;
