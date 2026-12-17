@@ -6046,12 +6046,11 @@ zen-workspace arrowscrollbox::part(scrollbox) {
 }
 
 :root:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] {
-  --zia-split-pad: 2px;
-  /* each pane's corners sit evenly inside the frame round them (the page's
-     corner, less the gap): a set 8px only matched it on macOS, and on
-     Windows, where the page takes its corner from the window's, the
-     focused pane's outline curved tighter than the frame */
-  --zia-split-radius: max(0px, calc(var(--zia-card-radius) - var(--zia-split-pad)));
+  /* Half the outer webview margin on each side so the separator between
+     adjacent split panes (2 * --zia-split-pad) matches the top, bottom, and
+     side webview margins (--zia-card-gap) exactly. */
+  --zia-split-pad: calc(var(--zia-card-gap) / 2);
+  --zia-split-radius: var(--zia-card-radius);
   margin-right: 0 !important;
 
   & #tabbrowser-tabpanels[zen-split-view="true"] {
@@ -6426,7 +6425,7 @@ findbar {
   }
 
   & .browserSidebarContainer:is([is-zen-split="true"], [zen-split="true"]) {
-    margin: var(--zia-split-pad, 2px) !important;
+    margin: var(--zia-split-pad, calc(var(--zia-card-gap) / 2)) !important;
   }
 
   /* Hide Zen's native per-pane split toolbar (Zen Twilight), side action dots,
@@ -6525,7 +6524,7 @@ findbar {
   }
 
   & #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] {
-    margin: calc(-1 * var(--zia-split-pad, 3px)) !important;
+    margin: calc(-1 * var(--zia-split-pad, calc(var(--zia-card-gap) / 2))) !important;
 
     & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
       box-shadow: var(--zia-card-shadow) !important;

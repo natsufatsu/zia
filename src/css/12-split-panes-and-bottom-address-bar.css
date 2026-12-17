@@ -10,7 +10,7 @@
   }
 
   & .browserSidebarContainer:is([is-zen-split="true"], [zen-split="true"]) {
-    margin: var(--zia-split-pad, 2px) !important;
+    margin: var(--zia-split-pad, calc(var(--zia-card-gap) / 2)) !important;
   }
 
   /* Hide Zen's native per-pane split toolbar (Zen Twilight), side action dots,
@@ -109,7 +109,7 @@
   }
 
   & #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] {
-    margin: calc(-1 * var(--zia-split-pad, 3px)) !important;
+    margin: calc(-1 * var(--zia-split-pad, calc(var(--zia-card-gap) / 2))) !important;
 
     & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
       box-shadow: var(--zia-card-shadow) !important;
