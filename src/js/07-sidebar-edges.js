@@ -68,9 +68,15 @@
       return;
     }
     // the slide is already relaying out every tab row; a pass of ours in the
-    // middle of it (or while a workspace switch is starting) only forces an
-    // extra full-strip layout before the compositor animation can start
-    if (compactSliding() || window.gZenWorkspaces?._animatingChange || window.gZenWorkspaces?.isChangingWorkspace) {
+    // middle of it (or while a workspace switch or tab drag is active) only forces
+    // an extra full-strip layout and :root custom-property restyle across every tab
+    if (
+      compactSliding() ||
+      window.gZenWorkspaces?._animatingChange ||
+      window.gZenWorkspaces?.isChangingWorkspace ||
+      root.hasAttribute("zia-dragging-tab") ||
+      root.hasAttribute("zia-essential-dragging")
+    ) {
       retryEdgeAlignSoon();
       return;
     }
@@ -112,11 +118,16 @@
       retryEdgeAlignSoon();
       return;
     }
+    const setRootProp = (name, value) => {
+      if (root.style.getPropertyValue(name) !== value) {
+        root.style.setProperty(name, value);
+      }
+    };
     if (tab) {
       const rect = visibleRect(tab.querySelector(".tab-background"));
       const fix = rect.right + currentFix("--zia-tab-right-fix") - essentialsRight;
       if (Math.abs(fix) <= EDGE_MAX_FIX) {
-        root.style.setProperty("--zia-tab-right-fix", halfPx(fix));
+        setRootProp("--zia-tab-right-fix", halfPx(fix));
       } else {
         suspicious = true;
       }
@@ -134,8 +145,8 @@
       const rightFix = rect.right - essentialsRight;
       const leftFix = essentialsLeft - rect.left;
       if (Math.abs(rightFix) <= EDGE_MAX_FIX && Math.abs(leftFix) <= EDGE_MAX_FIX) {
-        root.style.setProperty("--zia-folder-right-fix", halfPx(rightFix));
-        root.style.setProperty("--zia-folder-left-fix", halfPx(leftFix));
+        setRootProp("--zia-folder-right-fix", halfPx(rightFix));
+        setRootProp("--zia-folder-left-fix", halfPx(leftFix));
       } else {
         suspicious = true;
       }
@@ -203,6 +214,9 @@
   }
 
   function scheduleEdgeAlign(isRetry = false) {
+    if (root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging")) {
+      return;
+    }
     if (isRetry !== true) {
       edgeRetries = 0;
     }
@@ -250,6 +264,7 @@
     }
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
     window.addEventListener("ZenWorkspacesUIUpdate", onSpaceSwitch);
+    window.addEventListener("dragend", () => setTimeout(scheduleEdgeAlign, 200));
     scheduleEdgeAlign();
     setTimeout(scheduleEdgeAlign, 600);
     setTimeout(scheduleEdgeAlign, 2000);

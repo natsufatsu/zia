@@ -148,9 +148,10 @@
   opacity: 1 !important;
 }
 
-/* out over the page, where its page's picture stands in (an inline style
-   can't hide it against the rule above: this sheet's !important wins) */
-.tabbrowser-tab[zia-essential-proxy][zia-over-page] {
+/* out over the page, where its page's picture stands in, or hidden between
+   essentials crossings (an inline style can't hide it against the rule above:
+   this sheet's !important wins) */
+.tabbrowser-tab[zia-essential-proxy]:is([zia-over-page], [zia-proxy-hidden]) {
   visibility: hidden !important;
 }
 

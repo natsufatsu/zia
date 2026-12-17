@@ -1845,7 +1845,9 @@
         const row = boundsOf(drag.moving);
         sizeCopy(proxy, row.width, row.height);
         moveProxy(x, y);
-        proxy.style.removeProperty("visibility");
+        proxy.removeAttribute("zia-proxy-hidden");
+        // Commit starting row size before easeSize() triggers the tile morph.
+        proxy.getBoundingClientRect();
       }
       proxy.ziaLeaving = false;
       easeSize(proxy, PROXY_MS);
@@ -1909,7 +1911,7 @@
         if (proxy === leaving && leaving.ziaLeaving) {
           leaving.ziaLeaving = false;
           leaving.ziaHidden = true;
-          leaving.style.setProperty("visibility", "hidden", "important");
+          leaving.setAttribute("zia-proxy-hidden", "true");
           moving.removeAttribute("zia-to-essential");
         }
       }, PROXY_BACK_MS);
@@ -1924,7 +1926,7 @@
       }
       if (tile.ziaHidden) {
         tile.ziaHidden = false;
-        tile.style.removeProperty("visibility");
+        tile.removeAttribute("zia-proxy-hidden");
       }
       landingTab = tab;
       const done = () => {
@@ -2300,11 +2302,71 @@
         fastReset.ziaFast = true;
         dnd._resetTabsAfterDrop = fastReset;
       }
-      // Zen's onPinnedTabsResize iterates every workspace whenever _fakeEssentialTab
-      // or an essential tile changes size during drag, updating paddingTop and scanning
-      // arrowScrollbox.children on all inactive workspaces. Scope it to the active
-      // workspace while a tab/essential drag is active.
+      // When Zia owns vertical tab-list dragging, Zen's _animateTabMove still ran on
+      // every non-essentials dragover, triggering synchronous .screenY layout flushes
+      // (~6-11ms/event), hidden #zen-drag-indicator updates, and #tabbrowser-tabs
+      // attribute churn. Keep Zen's handler exclusively for the essentials grid, and
+      // detach Zen's unused OS drag-image clone from #tabbrowser-tabs so
+      // #makeDragImageEssential never dirties #tabbrowser-tabs styles/layout.
+      if (dnd._animateTabMove && !dnd._animateTabMove.ziaFastDrag) {
+        const originalAnimateTabMove = dnd._animateTabMove;
+        const fastAnimateTabMove = function (event) {
+          if (
+            this._tabbrowserTabs?.verticalMode &&
+            featureOn("dia-tab-drag") &&
+            (drag || essentialDrag)
+          ) {
+            const overEss =
+              !!event.target?.closest?.("#zen-essentials") &&
+              !event.target?.closest?.("zen-essentials-promo");
+            if (!overEss) {
+              if (this._fakeEssentialTab) {
+                this._fakeEssentialTab.remove();
+                delete this._fakeEssentialTab;
+                const grid = window.gZenWorkspaces?.getCurrentEssentialsContainer?.();
+                if (grid) {
+                  for (const tile of grid.querySelectorAll(".tabbrowser-tab[zen-essential]:not([zia-essential-proxy])")) {
+                    if (tile.style.transform) {
+                      tile.style.transform = "";
+                    }
+                  }
+                }
+              }
+              if (window.gZenPinnedTabManager?._dragIndicator) {
+                window.gZenPinnedTabManager.removeTabContainersDragoverClass?.();
+              }
+              return undefined;
+            }
+            if (ziaMoves && !zenDragImage && this._tempDragImageParent?.isConnected) {
+              this._ziaDetachedDragImgParent = this._tempDragImageParent.parentNode;
+              this._tempDragImageParent.remove();
+            }
+          }
+          return originalAnimateTabMove.call(this, event);
+        };
+        fastAnimateTabMove.ziaFastDrag = true;
+        dnd._animateTabMove = fastAnimateTabMove;
+      }
+      // Zen's updateTabsContainers / onPinnedTabsResize runs makeSureEmptyTabIsFirst,
+      // toggles data-hack-type, scans arrowScrollbox.children across workspaces, and
+      // schedules rAF paddingTop writes on every _fakeEssentialTab add/remove.
+      // 25c-space-essentials-room.js already maintains active workspace paddingTop via
+      // ResizeObserver only when the essentials height actually changes.
       const ws = window.gZenWorkspaces;
+      if (ws?.updateTabsContainers && !ws.updateTabsContainers.ziaFastDrag) {
+        const originalUpdateContainers = ws.updateTabsContainers;
+        const fastUpdateContainers = function (target = undefined, forAnimation = false) {
+          if (
+            (root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging")) &&
+            !forAnimation
+          ) {
+            return undefined;
+          }
+          return originalUpdateContainers.call(this, target, forAnimation);
+        };
+        fastUpdateContainers.ziaFastDrag = true;
+        ws.updateTabsContainers = fastUpdateContainers;
+      }
       if (ws?.onPinnedTabsResize && !ws.onPinnedTabsResize.ziaFastDrag) {
         const originalPinnedResize = ws.onPinnedTabsResize;
         const fastPinnedResize = function (entries, forAnimation = false) {
@@ -2314,11 +2376,24 @@
             typeof this.getWorkspaces === "function"
           ) {
             const active = this.getActiveWorkspaceFromCache?.() || this.getActiveWorkspace?.();
+            const activeEl = this.activeWorkspaceElement;
             if (active) {
+              const filtered = Array.isArray(entries)
+                ? entries.filter((entry) => {
+                    const t = entry?.target;
+                    if (!t) return false;
+                    if (t.closest?.("#zen-essentials")) return true;
+                    const ownerWs = t.closest?.("zen-workspace");
+                    return !ownerWs || !activeEl || ownerWs === activeEl;
+                  })
+                : entries;
+              if (Array.isArray(filtered) && !filtered.length) {
+                return undefined;
+              }
               const origGetWorkspaces = this.getWorkspaces;
               this.getWorkspaces = () => [active];
               try {
-                return originalPinnedResize.call(this, entries, forAnimation);
+                return originalPinnedResize.call(this, filtered, forAnimation);
               } finally {
                 this.getWorkspaces = origGetWorkspaces;
               }
@@ -3073,18 +3148,18 @@
       // (a tab on its own in the list: half of a split, or a tab in a
       // folder, is narrower, and an essential dragged off came out that size)
       const sample = [...gBrowser.visibleTabs].find(
-        (tab) => !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab") && !tab.group && tab.getBoundingClientRect().height > 8
+        (tab) => !tab.hasAttribute("zen-essential") && !tab.hasAttribute("zen-empty-tab") && !tab.group && boundsOf(tab).height > 8
       );
       const splitBox = sample
         ? null
         : [...document.querySelectorAll("#tabbrowser-tabs tab-group[split-view-group] > .tab-group-container")].find(
-            (box) => !box.closest(FOLDER_SELECTOR) && box.getBoundingClientRect().height > 8
+            (box) => !box.closest(FOLDER_SELECTOR) && boundsOf(box).height > 8
           );
-      const bg = (sample?.querySelector(".tab-background") || splitBox)?.getBoundingClientRect();
+      const bg = boundsOf(sample?.querySelector(".tab-background") || splitBox);
       if (bg?.width) {
         return { width: bg.width, height: bg.height };
       }
-      const sidebar = document.getElementById("navigator-toolbox")?.getBoundingClientRect();
+      const sidebar = boundsOf(document.getElementById("navigator-toolbox"));
       return { width: (sidebar?.width || 240) - 16, height: 35 };
     };
 
@@ -3637,7 +3712,8 @@
         }
         state.curBottom = essentialsBottom();
         const current = boundsOf(copy);
-        moveCopyTo(copy, asTab ? document.getElementById("tabbrowser-tabs") || root : root, state);
+        // Keep copy mounted on documentElement instead of reparenting into/out of
+        // #tabbrowser-tabs (which triggered a ~20ms tab-strip reflow on every crossing).
         sizeCopy(copy, current.width, current.height);
         copy.getBoundingClientRect();
         for (const name of ["zen-essential", "pinned"]) {
@@ -3943,6 +4019,27 @@
               run(false);
             }
           }, 0);
+        } else if (tab && !drag.folder && !drag.away && !drag.essentials && !drag.splitEssential && !drag.target?.hand) {
+          // Since Zia skips Zen's _animateTabMove over the tab list, populate
+          // dragData's drop target directly from drag.target before Zen's handle_drop.
+          const data = tab._dragData;
+          if (data && drag.target) {
+            if (drag.target.next && drag.target.sameNext && drag.target.next.item) {
+              data.dropElement = drag.target.next.item;
+              data.dropBefore = true;
+              if (typeof drag.target.next.item.elementIndex === "number") {
+                data.animDropElementIndex = drag.target.next.item.elementIndex;
+              }
+            } else if (drag.target.prev?.item && !!drag.target.prev.item.pinned === !!tab.pinned) {
+              data.dropElement = drag.target.prev.item;
+              data.dropBefore = false;
+              if (typeof drag.target.prev.item.elementIndex === "number") {
+                data.animDropElementIndex = drag.target.prev.item.elementIndex;
+              }
+            } else {
+              fixDrop(event);
+            }
+          }
         }
         const dnd = gBrowser.tabContainer.tabDragAndDrop;
         if (dnd) {
@@ -4197,7 +4294,12 @@
       const tab = drag.split || drag.tab;
       zenDragImage = true;
       try {
-        const image = gBrowser.tabContainer.tabDragAndDrop?.originalDragImageArgs;
+        const dnd = gBrowser.tabContainer.tabDragAndDrop;
+        if (dnd?._tempDragImageParent && !dnd._tempDragImageParent.isConnected && dnd._ziaDetachedDragImgParent?.isConnected) {
+          dnd._ziaDetachedDragImgParent.appendChild(dnd._tempDragImageParent);
+          dnd._ziaDetachedDragImgParent = null;
+        }
+        const image = dnd?.originalDragImageArgs;
         if (image?.length) {
           event.dataTransfer?.updateDragImage(...image);
         }

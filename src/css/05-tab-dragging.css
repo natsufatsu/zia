@@ -114,6 +114,10 @@ zen-folder[collapsed] .tabbrowser-tab:not([selected], [visuallyselected], [folde
   contain: none !important;
 }
 
+.tabbrowser-tab[zia-essential-proxy] {
+  padding: 0 !important;
+}
+
 .tabbrowser-tab[zia-essential-proxy] > .tab-stack,
 .tabbrowser-tab[zia-essential-proxy] > .tab-stack > .tab-background {
   width: 100% !important;

@@ -71,6 +71,9 @@
     }
     let frame = 0;
     const schedule = () => {
+      if (root.hasAttribute("zia-dragging-tab") || root.hasAttribute("zia-essential-dragging")) {
+        return;
+      }
       if (!frame) {
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -78,6 +81,7 @@
         });
       }
     };
+    window.addEventListener("dragend", () => setTimeout(schedule, 50));
     new MutationObserver(schedule).observe(essentials, {
       childList: true,
       subtree: true,
