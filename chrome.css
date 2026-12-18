@@ -333,6 +333,14 @@
     transition: background-color var(--zia-color-fade) ease, border-color var(--zia-color-fade) ease !important;
   }
 
+  &:not([zen-single-toolbar="true"], [zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] {
+    background: rgba(0, 0, 0, 0.3) !important;
+  }
+
+  &[zia-light]:not([zen-single-toolbar="true"], [zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] {
+    background: rgba(255, 255, 255, 0.32) !important;
+  }
+
   & #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
     background-color: transparent !important;
     border-bottom-color: transparent !important;

@@ -157,7 +157,7 @@
       const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
       const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
-      const card = mixRgb([34, 38, 44], tint, 0.24);
+      const card = mixRgb([35, 35, 35], tint, 0.24);
       const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
       const borderRgb = mixRgb(tint, [235, 244, 255], 0.55);
       theme = {

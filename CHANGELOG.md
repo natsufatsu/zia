@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.116] — 2026-12-18
+
+### Changed
+- **Smoked-glass new tab card matching Dia** ([`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Added a uniform translucent scrim on `#zen-appcontent-wrapper[zia-on-newtab="true"]` (`rgba(0, 0, 0, 0.3)` dark / `rgba(255, 255, 255, 0.32)` light, outside single-toolbar and split-view modes) so the rounded page card and toolbar sit darker than the brighter sidebar with zero seam, matching Dia's contrast and improving readability on muted spaces like sage green.
+  - Shifted the opaque dark-mode composer tint base from cool blue-gray (`[34, 38, 44]`) to neutral (`[35, 35, 35]`) so warm spaces don't pick up a blue cast.
+
 ## [2.122.115] — 2026-12-18
 
 ### Changed
