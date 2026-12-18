@@ -82,6 +82,18 @@
     }
   });
 
+  document.addEventListener("ZiaNewTab:Shortcuts", (event) => {
+    try {
+      const data = JSON.parse(event.detail);
+      if (Array.isArray(data?.shortcuts)) {
+        shortcuts = data.shortcuts;
+        renderShortcuts();
+      }
+    } catch {
+      // ignore malformed shortcut payloads
+    }
+  });
+
   document.addEventListener("ZiaNewTab:Focus", () => {
     input?.focus();
   });

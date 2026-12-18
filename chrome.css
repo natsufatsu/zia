@@ -333,7 +333,8 @@
     transition: background-color var(--zia-color-fade) ease, border-color var(--zia-color-fade) ease !important;
   }
 
-  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  & #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    background-color: transparent !important;
     border-bottom-color: transparent !important;
   }
 
@@ -608,6 +609,18 @@
       background: rgba(255, 255, 255, 0.09) !important;
       background-color: rgba(255, 255, 255, 0.09) !important;
     }
+  }
+
+  /* On Zia's transparent new tab, keep the address bar hover/focus a subtle
+     translucent wash matching the space backdrop rather than an opaque strip. */
+  :root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
+    background: rgba(255, 255, 255, 0.09) !important;
+    background-color: rgba(255, 255, 255, 0.09) !important;
+  }
+
+  :root[zia-light]:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
+    background: rgba(0, 0, 0, 0.06) !important;
+    background-color: rgba(0, 0, 0, 0.06) !important;
   }
 
   /* The floating address bar's row is Zen's 62px (15px above and below the
@@ -7375,7 +7388,8 @@ findbar {
     border-top: 1px solid var(--zia-separator) !important;
   }
 
-  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  & #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    background-color: transparent !important;
     border-top-color: transparent !important;
   }
 

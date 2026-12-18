@@ -4,6 +4,17 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.115] — 2026-12-18
+
+### Changed
+- **True transparent new tab page and toolbar** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/css/02-address-bar.css`](src/css/02-address-bar.css), [`src/css/12-split-panes-and-bottom-address-bar.css`](src/css/12-split-panes-and-bottom-address-bar.css), [`newtab/newtab.css`](newtab/newtab.css)):
+  - Toggled `transparent="true"` (tracked via `zia-transparent-newtab="true"`) on the `<browser>` element only while showing `ZIA_NEWTAB_URL`, clearing it on navigation away (`onLocationChange` and window `unload`) so regular pages stay opaque.
+  - Made `#zen-appcontent-navbar-wrapper`, `html`, `body`, and `.backdrop` transparent on new tabs (hiding `.backdrop-wash`, `.backdrop-seam`, and `.backdrop-grain`) so Zen's real `#zen-browser-background` gradient, opacity, texture, and window transparency show straight through with zero seam, and kept `.composer` opaque in both dark and light modes.
+  - Passed `[0, 0, 0]` / `[247, 248, 250]` to `applyColor()` on transparent new tabs for crisp white/dark toolbar ink, kept `#urlbar` hover/focus as a subtle translucent wash, and lowered `currentNewTabTheme()`'s saturation gate (`0.14` → `0.05`) so muted spaces like sage green still tint the opaque composer.
+- **Per-space new tab favorites** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Stored new tab shortcuts per Zen space (`{ version: 2, spaces: { "<workspace-uuid>": [...] } }`) with serialized read/write queueing, automatic migration of legacy flat-array files into the first opened space, and clean empty defaults for uncustomized spaces.
+  - Scoped saves, resets, and live `ZiaNewTab:Shortcuts` broadcasts to the tab's space, and watched `zen-workspace-id` via `MutationObserver` on `gBrowser.tabContainer` so moving a tab between spaces updates its favorites live.
+
 ## [2.122.114] — 2026-12-18
 
 ### Added

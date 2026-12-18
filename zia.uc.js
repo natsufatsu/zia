@@ -2860,6 +2860,8 @@
   const ZIA_NEWTAB_SHORTCUTS_FILE = PathUtils.join(PathUtils.profileDir, "zia-newtab-shortcuts.json");
   const ZIA_NEWTAB_MAX_SHORTCUTS = 8;
   const ZIA_NEWTAB_DOCS = new Set();
+  const ZIA_NEWTAB_DOC_SPACE = new WeakMap();
+  let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
   async function refreshSearchEngineName() {
     try {
@@ -2959,7 +2961,7 @@
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
       const sat = max === 0 ? 0 : (max - min) / max;
-      colored = sat > 0.14 && max > 32;
+      colored = sat > 0.05 && max > 32;
     }
 
     let theme;
@@ -2978,10 +2980,10 @@
           bgBase: rgbHex(mixRgb([244, 245, 248], tint, 0.08)),
           spaceA: rgbHex(mixRgb([248, 249, 252], tint, 0.1)),
           spaceB: rgbHex(mixRgb([236, 239, 245], tint, 0.11)),
-          cardBg: `rgba(255, 255, 255, 0.72)`,
-          cardBgFocus: `rgba(255, 255, 255, 0.88)`,
-          cardBorder: `rgba(${accent.join(", ")}, 0.16)`,
-          cardBorderFocus: `rgba(${accent.join(", ")}, 0.28)`,
+          cardBg: rgbHex(mixRgb([252, 253, 255], tint, 0.05)),
+          cardBgFocus: "#ffffff",
+          cardBorder: `rgba(${accent.join(", ")}, 0.18)`,
+          cardBorderFocus: `rgba(${accent.join(", ")}, 0.3)`,
         };
       } else {
         theme = {
@@ -2993,21 +2995,21 @@
           bgBase: "#f3f4f6",
           spaceA: "#f7f8fa",
           spaceB: "#eaecf0",
-          cardBg: "rgba(255, 255, 255, 0.74)",
-          cardBgFocus: "rgba(255, 255, 255, 0.9)",
-          cardBorder: "rgba(20, 24, 34, 0.1)",
-          cardBorderFocus: "rgba(20, 24, 34, 0.22)",
+          cardBg: "#fcfdfe",
+          cardBgFocus: "#ffffff",
+          cardBorder: "rgba(20, 24, 34, 0.12)",
+          cardBorderFocus: "rgba(20, 24, 34, 0.24)",
         };
       }
     } else if (colored) {
-      // Calm Dia-style matte pairing: deep muted background in the space's hue,
-      // and a clean lifted surface of the same hue for the composer (not neon, not muddy grey).
+      // Opaque matte composer surface tinted lightly toward the space hue while
+      // the new tab canvas itself stays transparent over Zen's real backdrop.
       const tint = [raw[0], raw[1], raw[2]];
       const accent = mixRgb(tint, [220, 232, 246], 0.25);
       const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
       const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
-      const card = mixRgb([38, 44, 54], tint, 0.34);
+      const card = mixRgb([34, 38, 44], tint, 0.24);
       const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
       const borderRgb = mixRgb(tint, [235, 244, 255], 0.55);
       theme = {
@@ -3034,8 +3036,8 @@
         bgBase: "#201d21",
         spaceA: "#252125",
         spaceB: "#1a171b",
-        cardBg: "#302b30",
-        cardBgFocus: "#353035",
+        cardBg: "#2b282d",
+        cardBgFocus: "#322e34",
         cardBorder: "rgba(255, 255, 255, 0.13)",
         cardBorderFocus: "rgba(255, 255, 255, 0.24)",
       };
@@ -3045,10 +3047,30 @@
     return theme;
   }
 
+  function syncNewTabBrowserTransparency(browser, uriOverride = null) {
+    if (!browser) {
+      return false;
+    }
+    const targetUri = uriOverride || browser.currentURI;
+    const shouldBeTransparent = newTabDiaPageEnabled() && isZiaNewTab(targetUri);
+    if (shouldBeTransparent) {
+      if (!browser.hasAttribute("zia-transparent-newtab")) {
+        browser.setAttribute("zia-transparent-newtab", "true");
+      }
+      if (browser.getAttribute("transparent") !== "true") {
+        browser.setAttribute("transparent", "true");
+      }
+    } else if (browser.hasAttribute("zia-transparent-newtab")) {
+      browser.removeAttribute("zia-transparent-newtab");
+      browser.removeAttribute("transparent");
+    }
+    return shouldBeTransparent;
+  }
+
   function applyNewTabToolbarColor(theme = null) {
     const wrapper = document.getElementById("zen-appcontent-wrapper");
     const browser = gBrowser?.selectedBrowser;
-    const onNewTab = !!browser && isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled();
+    const onNewTab = syncNewTabBrowserTransparency(browser);
     if (wrapper) {
       if (onNewTab) {
         wrapper.setAttribute("zia-on-newtab", "true");
@@ -3060,11 +3082,10 @@
       return false;
     }
     const resolved = theme || currentNewTabTheme();
-    const edgeHex = urlbarAtBottom() ? resolved.spaceB : resolved.spaceA;
-    const rgb = hexToRgb(edgeHex);
-    if (rgb) {
-      applyColor(rgb);
-    }
+    // Toolbar stays transparent over #zen-browser-background via CSS; feed a
+    // matching dark/light tone (<= BLACKISH for dark mode) so toolbar ink stays
+    // crisp white/dark instead of dimmed gray.
+    applyColor(resolved.light ? [247, 248, 250] : [0, 0, 0]);
     return true;
   }
 
@@ -3206,26 +3227,24 @@
     );
   }
 
-  async function loadNewTabShortcuts() {
+  function newTabSpaceId(doc) {
     try {
-      if (await IOUtils.exists(ZIA_NEWTAB_SHORTCUTS_FILE)) {
-        const parsed = await IOUtils.readJSON(ZIA_NEWTAB_SHORTCUTS_FILE);
-        if (Array.isArray(parsed)) {
-          const clean = parsed
-            .map((item) => ({ title: String(item?.title || "").slice(0, 60), url: normalizeHttpUrl(item?.url) }))
-            .filter((item) => item.url)
-            .slice(0, ZIA_NEWTAB_MAX_SHORTCUTS);
-          return decorateShortcuts(clean);
-        }
+      const browser = doc?.defaultView?.browsingContext?.embedderElement;
+      const tab = browser ? gBrowser?.getTabForBrowser?.(browser) : null;
+      const tabWs = tab?.getAttribute?.("zen-workspace-id");
+      if (tabWs) {
+        return tabWs;
       }
-    } catch (err) {
-      noteError("newtab: read shortcuts", err);
-    }
-    return decorateShortcuts(await seedTopSiteShortcuts());
+    } catch {}
+    return (
+      window.gZenWorkspaces?.activeWorkspace ||
+      Services.prefs.getStringPref("zen.workspaces.active", "") ||
+      "default"
+    );
   }
 
-  async function saveNewTabShortcuts(list) {
-    const clean = (Array.isArray(list) ? list : [])
+  function cleanShortcutList(list) {
+    return (Array.isArray(list) ? list : [])
       .map((item) => ({ title: String(item?.title || "").trim().slice(0, 60), url: normalizeHttpUrl(item?.url) }))
       .filter((item) => item.url)
       .slice(0, ZIA_NEWTAB_MAX_SHORTCUTS)
@@ -3239,21 +3258,129 @@
         })(),
         url: item.url,
       }));
-    try {
-      await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, clean);
-    } catch (err) {
-      noteError("newtab: save shortcuts", err);
-    }
-    return decorateShortcuts(clean);
   }
 
-  async function resetNewTabShortcuts() {
+  async function readShortcutsStore() {
     try {
-      await IOUtils.remove(ZIA_NEWTAB_SHORTCUTS_FILE, { ignoreAbsent: true });
+      if (await IOUtils.exists(ZIA_NEWTAB_SHORTCUTS_FILE)) {
+        const parsed = await IOUtils.readJSON(ZIA_NEWTAB_SHORTCUTS_FILE);
+        if (Array.isArray(parsed)) {
+          return { version: 2, spaces: {}, legacy: cleanShortcutList(parsed), isFresh: false };
+        }
+        if (parsed && typeof parsed === "object" && parsed.spaces && typeof parsed.spaces === "object" && !Array.isArray(parsed.spaces)) {
+          const spaces = {};
+          for (const [key, val] of Object.entries(parsed.spaces)) {
+            if (Array.isArray(val)) {
+              spaces[key] = cleanShortcutList(val);
+            }
+          }
+          return { version: 2, spaces, legacy: null, isFresh: false };
+        }
+      }
     } catch (err) {
-      noteError("newtab: reset shortcuts", err);
+      noteError("newtab: read shortcuts", err);
     }
-    return decorateShortcuts(await seedTopSiteShortcuts());
+    return { version: 2, spaces: {}, legacy: null, isFresh: true };
+  }
+
+  function queueShortcutsOp(fn) {
+    const next = shortcutsWriteQueue.then(fn, fn);
+    shortcutsWriteQueue = next.catch(() => {});
+    return next;
+  }
+
+  function pushShortcutsToNewTab(doc, shortcuts) {
+    try {
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Shortcuts", { detail: JSON.stringify({ shortcuts }) }));
+    } catch {
+      ZIA_NEWTAB_DOCS.delete(doc);
+    }
+  }
+
+  function broadcastShortcutsForSpace(spaceId, shortcuts, excludeDoc = null) {
+    for (const other of [...ZIA_NEWTAB_DOCS]) {
+      if (other === excludeDoc) {
+        continue;
+      }
+      if (!other.defaultView || other.defaultView.closed) {
+        ZIA_NEWTAB_DOCS.delete(other);
+        continue;
+      }
+      if (newTabSpaceId(other) === spaceId) {
+        ZIA_NEWTAB_DOC_SPACE.set(other, spaceId);
+        pushShortcutsToNewTab(other, shortcuts);
+      }
+    }
+  }
+
+  async function loadNewTabShortcuts(spaceId = "default") {
+    return queueShortcutsOp(async () => {
+      const store = await readShortcutsStore();
+      if (Object.prototype.hasOwnProperty.call(store.spaces, spaceId)) {
+        return decorateShortcuts(store.spaces[spaceId]);
+      }
+      if (store.legacy) {
+        store.spaces[spaceId] = store.legacy;
+        try {
+          await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, { version: 2, spaces: store.spaces });
+        } catch (err) {
+          noteError("newtab: migrate shortcuts", err);
+        }
+        return decorateShortcuts(store.legacy);
+      }
+      if (store.isFresh) {
+        const seeded = cleanShortcutList(await seedTopSiteShortcuts());
+        if (seeded.length) {
+          store.spaces[spaceId] = seeded;
+          try {
+            await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, { version: 2, spaces: store.spaces });
+          } catch (err) {
+            noteError("newtab: seed shortcuts", err);
+          }
+        }
+        return decorateShortcuts(seeded);
+      }
+      // Existing store for other spaces: keep uncustomized spaces cleanly empty instead of copying another space's sites
+      return [];
+    });
+  }
+
+  async function saveNewTabShortcuts(spaceId, list, excludeDoc = null) {
+    const clean = cleanShortcutList(list);
+    const decorated = await queueShortcutsOp(async () => {
+      const store = await readShortcutsStore();
+      if (store.legacy && !Object.keys(store.spaces).length) {
+        const activeId = window.gZenWorkspaces?.activeWorkspace || spaceId;
+        if (activeId !== spaceId) {
+          store.spaces[activeId] = store.legacy;
+        }
+      }
+      store.spaces[spaceId] = clean;
+      try {
+        await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, { version: 2, spaces: store.spaces });
+      } catch (err) {
+        noteError("newtab: save shortcuts", err);
+      }
+      return decorateShortcuts(clean);
+    });
+    broadcastShortcutsForSpace(spaceId, decorated, excludeDoc);
+    return decorated;
+  }
+
+  async function resetNewTabShortcuts(spaceId, excludeDoc = null) {
+    const seeded = cleanShortcutList(await seedTopSiteShortcuts());
+    const decorated = await queueShortcutsOp(async () => {
+      const store = await readShortcutsStore();
+      store.spaces[spaceId] = seeded;
+      try {
+        await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, { version: 2, spaces: store.spaces });
+      } catch (err) {
+        noteError("newtab: reset shortcuts", err);
+      }
+      return decorateShortcuts(seeded);
+    });
+    broadcastShortcutsForSpace(spaceId, decorated, excludeDoc);
+    return decorated;
   }
 
   async function queryOpenTabs(q, limit = 10) {
@@ -3538,6 +3665,15 @@
         continue;
       }
       pushThemeToNewTab(doc, theme);
+      const spaceId = newTabSpaceId(doc);
+      if (ZIA_NEWTAB_DOC_SPACE.has(doc) && ZIA_NEWTAB_DOC_SPACE.get(doc) !== spaceId) {
+        ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+        loadNewTabShortcuts(spaceId).then((shortcuts) => {
+          if (ZIA_NEWTAB_DOCS.has(doc) && ZIA_NEWTAB_DOC_SPACE.get(doc) === spaceId) {
+            pushShortcutsToNewTab(doc, shortcuts);
+          }
+        });
+      }
     }
     applyNewTabToolbarColor(theme);
   }
@@ -3547,6 +3683,8 @@
       return;
     }
     ZIA_NEWTAB_DOCS.add(doc);
+    syncNewTabBrowserTransparency(doc.defaultView?.browsingContext?.embedderElement);
+    applyNewTabToolbarColor();
 
     const onRequest = async (event) => {
       let msg;
@@ -3560,18 +3698,24 @@
         return;
       }
       if (type === "getState") {
+        const spaceId = newTabSpaceId(doc);
+        ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
         const [shortcuts, engineName] = await Promise.all([
-          loadNewTabShortcuts(),
+          loadNewTabShortcuts(spaceId),
           cachedSearchEngineName ? cachedSearchEngineName : refreshSearchEngineName(),
         ]);
         const theme = currentNewTabTheme();
         theme.searchEngineName = engineName;
         respondToNewTab(doc, id, { theme, shortcuts });
       } else if (type === "saveShortcuts") {
-        const shortcuts = await saveNewTabShortcuts(payload.shortcuts);
+        const spaceId = newTabSpaceId(doc);
+        ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+        const shortcuts = await saveNewTabShortcuts(spaceId, payload.shortcuts, doc);
         respondToNewTab(doc, id, { shortcuts });
       } else if (type === "resetShortcuts") {
-        const shortcuts = await resetNewTabShortcuts();
+        const spaceId = newTabSpaceId(doc);
+        ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+        const shortcuts = await resetNewTabShortcuts(spaceId, doc);
         respondToNewTab(doc, id, { shortcuts });
       } else if (type === "query") {
         const q = typeof payload.q === "string" ? payload.q.trim() : "";
@@ -3683,6 +3827,31 @@
       bgObserver = new MutationObserver(scheduleTheme);
       bgObserver.observe(bgLayer, { attributes: true, attributeFilter: ["style"] });
     }
+    const wsTabObserver = new MutationObserver((mutations) => {
+      if (!ZIA_NEWTAB_DOCS.size) {
+        return;
+      }
+      for (const m of mutations) {
+        const doc = m.target?.linkedBrowser?.contentDocument;
+        if (!doc || !ZIA_NEWTAB_DOCS.has(doc)) {
+          continue;
+        }
+        const spaceId = newTabSpaceId(doc);
+        if (ZIA_NEWTAB_DOC_SPACE.get(doc) !== spaceId) {
+          ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+          loadNewTabShortcuts(spaceId).then((shortcuts) => {
+            if (ZIA_NEWTAB_DOCS.has(doc) && ZIA_NEWTAB_DOC_SPACE.get(doc) === spaceId) {
+              pushShortcutsToNewTab(doc, shortcuts);
+            }
+          });
+        }
+      }
+    });
+    wsTabObserver.observe(gBrowser.tabContainer, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["zen-workspace-id"],
+    });
     window.addEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
     watchPrefs("zen.workspaces.active", scheduleTheme);
     watchPrefs(ZIA_NEWTAB_PREF, () => {
@@ -3694,13 +3863,29 @@
     };
     Services.obs.addObserver(onSearchEngineModified, "browser-search-engine-modified");
 
+    const transparencyListener = {
+      onLocationChange(browser, _webProgress, _request, location, flags) {
+        if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
+          return;
+        }
+        syncNewTabBrowserTransparency(browser, location);
+        if (browser === gBrowser?.selectedBrowser) {
+          applyNewTabToolbarColor();
+        }
+      },
+    };
+    gBrowser.addTabsProgressListener(transparencyListener);
+
     // Attach to any Zia new tab already loaded in this window
     for (const tab of gBrowser.tabs || []) {
-      const doc = tab.linkedBrowser?.contentDocument;
+      const browser = tab.linkedBrowser;
+      syncNewTabBrowserTransparency(browser);
+      const doc = browser?.contentDocument;
       if (doc && isZiaNewTab(doc.documentURI)) {
         attachZiaNewTabDoc(doc);
       }
     }
+    applyNewTabToolbarColor();
 
     window.addEventListener(
       "unload",
@@ -3708,8 +3893,17 @@
         Services.obs.removeObserver(onDocument, "document-element-inserted");
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
+        gBrowser.removeTabsProgressListener(transparencyListener);
+        wsTabObserver.disconnect();
         rootObserver.disconnect();
         bgObserver?.disconnect();
+        for (const tab of gBrowser.tabs || []) {
+          const browser = tab.linkedBrowser;
+          if (browser?.hasAttribute("zia-transparent-newtab")) {
+            browser.removeAttribute("zia-transparent-newtab");
+            browser.removeAttribute("transparent");
+          }
+        }
         if (addedInitialPage) {
           try {
             const initial = window.gInitialPages;
