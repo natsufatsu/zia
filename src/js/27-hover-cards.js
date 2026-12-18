@@ -11,7 +11,7 @@
     return best;
   }
 
-  const NEW_TAB_PAGES = new Set(["about:newtab", "about:home", "about:blank", "about:privatebrowsing"]);
+  const NEW_TAB_PAGES = new Set(["about:newtab", "about:home", "about:blank", "about:privatebrowsing", "chrome://sine/content/zia/newtab/index.html"]);
 
   function tabCardKind(tab) {
     const uri = tab.linkedBrowser?.currentURI;

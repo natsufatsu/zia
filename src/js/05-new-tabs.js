@@ -65,6 +65,16 @@
   async function applyNewTabPage() {
     try {
       const AboutNewTabModule = aboutNewTab();
+      if (newTabDiaPageEnabled()) {
+        searchHomeUrl = null;
+        try {
+          AboutNewTabModule.newTabURL = ZIA_NEWTAB_URL;
+          ziaNewTabUrl = ZIA_NEWTAB_URL;
+        } catch (err) {
+          noteError("new tabs: applyNewTabPage (zia)", err);
+        }
+        return;
+      }
       if (!newTabSearchEnabled()) {
         searchHomeUrl = null;
         // only Zia's own page is undone (turned off, or an extension taking over, while
@@ -99,13 +109,25 @@
   }
 
   function redirectBlankNewTab(browser, location, flags) {
-    if (!searchHomeUrl || !newTabSearchEnabled()) {
-      return;
-    }
     if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
       return;
     }
-    if (location?.spec !== "about:newtab") {
+    const spec = location?.spec;
+    if (newTabDiaPageEnabled() && (spec === "about:newtab" || spec === "about:home")) {
+      try {
+        browser.loadURI(Services.io.newURI(ZIA_NEWTAB_URL), {
+          triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
+        });
+      } catch (err) {
+        console.error("[Zia] Could not open Zia's new tab page:", err);
+      }
+      return;
+    }
+    if (!searchHomeUrl || !newTabSearchEnabled()) {
+      return;
+    }
+    if (spec !== "about:newtab") {
       return;
     }
     try {
@@ -172,7 +194,7 @@
     }
     try {
       const uri = Services.io.newURI(browser?.userTypedValue);
-      return !isSearchHome(uri) && uri.spec !== currentNewTabUrl();
+      return !isSearchHome(uri) && !isZiaNewTab(uri) && uri.spec !== currentNewTabUrl();
     } catch (err) {
       return true;
     }
@@ -196,15 +218,15 @@
 
   function keepNewTabAddressEmpty(browser, location) {
     const tab = gBrowser.getTabForBrowser?.(browser);
-    if (!tab?.ziaBlankAddress || !searchHomeUrl || !location) {
+    if (!tab?.ziaBlankAddress || (!searchHomeUrl && !newTabDiaPageEnabled()) || !location) {
       return;
     }
     if (tab.ziaTypedInPage || location.spec === "about:newtab" || location.spec === "about:blank") {
       return;
     }
-    // (the search page itself: a search from it, or anywhere else, shows
-    // its address as usual from then on)
-    if (!isSearchHome(location)) {
+    // (the search page or Zia's new tab page itself: a search from it, or
+    // anywhere else, shows its address as usual from then on)
+    if (!isSearchHome(location) && !isZiaNewTab(location)) {
       tab.ziaBlankAddress = false;
       return;
     }
@@ -216,7 +238,7 @@
   // or two on a slow connection: it's cleared from the start of the load
   function blankLoadingNewTabAddress(browser, request) {
     const tab = gBrowser.getTabForBrowser?.(browser);
-    if (!tab?.ziaBlankAddress || tab.ziaTypedInPage || !searchHomeUrl) {
+    if (!tab?.ziaBlankAddress || tab.ziaTypedInPage || (!searchHomeUrl && !newTabDiaPageEnabled())) {
       return;
     }
     let uri = null;
@@ -225,7 +247,7 @@
     } catch (err) {
       return;
     }
-    if (uri && isSearchHome(uri)) {
+    if (uri && (isSearchHome(uri) || isZiaNewTab(uri))) {
       clearNewTabAddress(browser, tab, uri);
     }
   }
@@ -270,12 +292,15 @@
   // the toolbar's address field left empty.
   function closeNewTabUrlbar(tab) {
     if (focusAddressBarOnNewTab()) {
-      if (searchHomeUrl && newTabSearchEnabled()) {
+      if ((searchHomeUrl && newTabSearchEnabled()) || newTabDiaPageEnabled()) {
         keepNewTabUrlbar(tab);
       } else if (compactToolbarHidden()) {
         floatNewTabUrlbar(tab);
       }
       return;
+    }
+    if (newTabDiaPageEnabled()) {
+      tab.ziaBlankAddress = true;
     }
     let touched = false;
     const touch = () => (touched = true);
@@ -290,6 +315,9 @@
         gURLBar.view?.close();
         gURLBar.blur();
         gBrowser.selectedBrowser?.focus();
+        if (newTabDiaPageEnabled()) {
+          focusZiaNewTabInput(tab.linkedBrowser);
+        }
       } catch (err) {
         noteError("new tabs: closeNewTabUrlbar", err);
       }

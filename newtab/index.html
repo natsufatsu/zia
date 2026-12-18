@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Tab</title>
+  <link rel="stylesheet" href="newtab.css">
+  <script src="newtab.js" defer></script>
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="backdrop-wash"></div>
+    <div class="backdrop-seam"></div>
+    <div class="backdrop-grain"></div>
+  </div>
+
+  <main class="stage">
+    <div class="center">
+      <!-- Recessed / inset sculptural arch emblem (Dia-inspired proportions & lighting) -->
+      <div class="emblem-wrap" aria-hidden="true">
+        <svg class="emblem" viewBox="0 0 120 96" width="104" height="83" fill="none">
+          <defs>
+            <clipPath id="arch-clip">
+              <path d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"/>
+            </clipPath>
+
+            <!-- Cavity fill: darker than backdrop at the top, subtle bounce near bottom -->
+            <linearGradient id="arch-cavity" x1="60" y1="8" x2="60" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="var(--emblem-fill-top)"/>
+              <stop offset="52%" stop-color="var(--emblem-fill-mid)"/>
+              <stop offset="100%" stop-color="var(--emblem-fill-bot)"/>
+            </linearGradient>
+
+            <!-- Subtle overhead occlusion blurred inside the clipped cutout -->
+            <filter id="arch-inset-blur" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="7.5"/>
+            </filter>
+            <filter id="arch-lip-blur" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="3.2"/>
+            </filter>
+
+            <!-- Top inner rim shadow (carved overhang edge) -->
+            <linearGradient id="arch-top-edge" x1="60" y1="8" x2="60" y2="68" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="var(--emblem-edge-dark)"/>
+              <stop offset="68%" stop-color="var(--emblem-edge-mid)"/>
+              <stop offset="100%" stop-color="transparent"/>
+            </linearGradient>
+
+            <!-- Crisp thin bottom-edge specular catchlight -->
+            <linearGradient id="arch-bottom-rim" x1="10" y1="44" x2="110" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="transparent"/>
+              <stop offset="18%" stop-color="var(--emblem-rim-soft)"/>
+              <stop offset="50%" stop-color="var(--emblem-rim-strong)"/>
+              <stop offset="82%" stop-color="var(--emblem-rim-soft)"/>
+              <stop offset="100%" stop-color="transparent"/>
+            </linearGradient>
+            <linearGradient id="arch-outer-rim" x1="60" y1="26" x2="60" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="transparent"/>
+              <stop offset="52%" stop-color="var(--emblem-rim-soft)"/>
+              <stop offset="100%" stop-color="var(--emblem-rim-strong)"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Faint outer lip highlight below the cutout (makes it read as pressed into the surface) -->
+          <path
+            d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"
+            fill="none"
+            stroke="url(#arch-outer-rim)"
+            stroke-width="1.15"
+            transform="translate(0, 0.8)"
+          />
+
+          <!-- Clipped cavity interior -->
+          <g clip-path="url(#arch-clip)">
+            <path
+              d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"
+              fill="url(#arch-cavity)"
+            />
+
+            <!-- Broad recessed shadow cast downward from the upper arch lip -->
+            <path
+              d="M6 62 C6 29 30 5 60 5 C90 5 114 29 114 62 C114 82 104 94 93 94 L27 94 C16 94 6 82 6 62 Z"
+              fill="none"
+              stroke="var(--emblem-ao-deep)"
+              stroke-width="18"
+              transform="translate(0, 4)"
+              filter="url(#arch-inset-blur)"
+            />
+
+            <!-- Tighter bevel shadow right under the top crest -->
+            <path
+              d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62"
+              fill="none"
+              stroke="var(--emblem-ao-sharp)"
+              stroke-width="6"
+              transform="translate(0, 1.5)"
+              filter="url(#arch-lip-blur)"
+            />
+
+            <!-- Subtle ambient bounce on lower concave ridge inside -->
+            <path
+              d="M20 84 C32 88 44 79 60 79 C76 79 88 88 100 84"
+              fill="none"
+              stroke="var(--emblem-bounce)"
+              stroke-width="4.5"
+              filter="url(#arch-lip-blur)"
+            />
+          </g>
+
+          <!-- Delicate top overhang crease + crisp bottom edge catchlight -->
+          <path
+            d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62"
+            fill="none"
+            stroke="url(#arch-top-edge)"
+            stroke-width="0.9"
+          />
+          <path
+            d="M11 64 C12 78.5 18 86.5 27 86.5 C35.5 86.5 43.5 80.5 60 80.5 C76.5 80.5 84.5 86.5 93 86.5 C102 86.5 108 78.5 109 64"
+            fill="none"
+            stroke="url(#arch-bottom-rim)"
+            stroke-width="0.9"
+          />
+        </svg>
+      </div>
+
+      <!-- Dia-style flat matte translucent composer card -->
+      <section class="composer" id="composer" aria-label="Search or enter address">
+        <div class="composer-main">
+          <svg class="search-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+          <input
+            id="search-input"
+            class="search-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Search or enter address..."
+            aria-label="Search or enter address"
+            aria-autocomplete="list"
+            aria-controls="results"
+            aria-expanded="false"
+          />
+        </div>
+
+        <div class="composer-bar">
+          <div class="filters" role="group" aria-label="Search filters">
+            <button type="button" class="pill" data-scope="bookmarks" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/>
+              </svg>
+              <span>Bookmarks</span>
+            </button>
+            <button type="button" class="pill" data-scope="history" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                <path d="M3 3v5h5"/>
+                <path d="M12 7v5l3 2"/>
+              </svg>
+              <span>History</span>
+            </button>
+            <button type="button" class="pill" data-scope="tabs" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+                <path d="M3 10h18"/>
+                <path d="M9 5v5"/>
+              </svg>
+              <span>Tabs</span>
+            </button>
+          </div>
+
+          <button type="button" class="send-btn" id="send-btn" aria-label="Search" disabled>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 19V5"/>
+              <path d="m6 11 6-6 6 6"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="results-wrap" id="results-wrap" hidden>
+          <div class="results" id="results" role="listbox" aria-label="Suggestions"></div>
+        </div>
+      </section>
+
+      <!-- Borderless website icon shortcuts + dashed Add button -->
+      <nav class="shortcuts" id="shortcuts" aria-label="Shortcuts"></nav>
+    </div>
+  </main>
+
+  <!-- Context menu for shortcut tiles -->
+  <div class="ctx-menu" id="ctx-menu" role="menu" hidden>
+    <button type="button" class="ctx-item" data-action="edit" role="menuitem">Edit shortcut</button>
+    <button type="button" class="ctx-item" data-action="open-tab" role="menuitem">Open in new tab</button>
+    <button type="button" class="ctx-item" data-action="move-left" role="menuitem">Move left</button>
+    <button type="button" class="ctx-item" data-action="move-right" role="menuitem">Move right</button>
+    <div class="ctx-sep" role="separator"></div>
+    <button type="button" class="ctx-item danger" data-action="remove" role="menuitem">Remove</button>
+    <button type="button" class="ctx-item" data-action="reset" role="menuitem">Reset to top sites</button>
+  </div>
+
+  <!-- Add / edit shortcut modal -->
+  <div class="modal-scrim" id="modal-scrim" hidden>
+    <form class="modal" id="shortcut-form" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 class="modal-title" id="modal-title">Add shortcut</h2>
+      <label class="field">
+        <span>Name</span>
+        <input id="shortcut-title" type="text" maxlength="60" placeholder="e.g. GitHub" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>URL</span>
+        <input id="shortcut-url" type="text" placeholder="https://github.com" autocomplete="off" spellcheck="false" required>
+      </label>
+      <p class="modal-error" id="modal-error" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" id="modal-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="modal-save">Save</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>

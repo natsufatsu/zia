@@ -1014,6 +1014,7 @@
     safely("watchPipWindows", watchPipWindows);
     safely("watchMultiview", watchMultiview);
     safely("watchNewTabPage", watchNewTabPage);
+    safely("watchZiaNewTabPage", watchZiaNewTabPage);
     safely("createWorkspaceSlot", createWorkspaceSlot);
     safely("watchTabAnimations", watchTabAnimations);
     safely("closeSplitTabsInPlace", closeSplitTabsInPlace);

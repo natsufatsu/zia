@@ -774,13 +774,26 @@
   },
   {
     "type": "checkbox",
+    "label": "Zia new tab page (Dia-style search card, workspace glow and shortcuts)",
+    "property": "zia.newtab.dia-page",
+    "defaultValue": true
+  },
+  {
+    "type": "checkbox",
     "label": "New tabs open your search engine's page, unless an extension has its own new tab page (off: Zen's new tab page)",
     "property": "zia.newtab.search-engine",
     "defaultValue": true,
+    "operator": "AND",
     "conditions": [
       {
         "if": {
           "property": "zia.newtab.real-tab",
+          "value": true
+        }
+      },
+      {
+        "not": {
+          "property": "zia.newtab.dia-page",
           "value": true
         }
       }

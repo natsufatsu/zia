@@ -1976,7 +1976,8 @@
         uri.spec === "about:blank" ||
         uri.spec === "about:newtab" ||
         uri.spec === "about:home" ||
-        uri.spec === "chrome://browser/content/blanktab.html";
+        uri.spec === "chrome://browser/content/blanktab.html" ||
+        uri.spec === "chrome://sine/content/zia/newtab/index.html";
       if (!isMultiviewURI(uri) && !isBlankNewTab) {
         host = /^https?$/.test(uri.scheme) ? uri.displayHost.replace(/^www\./, "") : uri.spec;
       }

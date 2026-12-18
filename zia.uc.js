@@ -2565,6 +2565,16 @@
   async function applyNewTabPage() {
     try {
       const AboutNewTabModule = aboutNewTab();
+      if (newTabDiaPageEnabled()) {
+        searchHomeUrl = null;
+        try {
+          AboutNewTabModule.newTabURL = ZIA_NEWTAB_URL;
+          ziaNewTabUrl = ZIA_NEWTAB_URL;
+        } catch (err) {
+          noteError("new tabs: applyNewTabPage (zia)", err);
+        }
+        return;
+      }
       if (!newTabSearchEnabled()) {
         searchHomeUrl = null;
         // only Zia's own page is undone (turned off, or an extension taking over, while
@@ -2599,13 +2609,25 @@
   }
 
   function redirectBlankNewTab(browser, location, flags) {
-    if (!searchHomeUrl || !newTabSearchEnabled()) {
-      return;
-    }
     if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
       return;
     }
-    if (location?.spec !== "about:newtab") {
+    const spec = location?.spec;
+    if (newTabDiaPageEnabled() && (spec === "about:newtab" || spec === "about:home")) {
+      try {
+        browser.loadURI(Services.io.newURI(ZIA_NEWTAB_URL), {
+          triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          loadFlags: Ci.nsIWebNavigation.LOAD_FLAGS_REPLACE_HISTORY,
+        });
+      } catch (err) {
+        console.error("[Zia] Could not open Zia's new tab page:", err);
+      }
+      return;
+    }
+    if (!searchHomeUrl || !newTabSearchEnabled()) {
+      return;
+    }
+    if (spec !== "about:newtab") {
       return;
     }
     try {
@@ -2672,7 +2694,7 @@
     }
     try {
       const uri = Services.io.newURI(browser?.userTypedValue);
-      return !isSearchHome(uri) && uri.spec !== currentNewTabUrl();
+      return !isSearchHome(uri) && !isZiaNewTab(uri) && uri.spec !== currentNewTabUrl();
     } catch (err) {
       return true;
     }
@@ -2696,15 +2718,15 @@
 
   function keepNewTabAddressEmpty(browser, location) {
     const tab = gBrowser.getTabForBrowser?.(browser);
-    if (!tab?.ziaBlankAddress || !searchHomeUrl || !location) {
+    if (!tab?.ziaBlankAddress || (!searchHomeUrl && !newTabDiaPageEnabled()) || !location) {
       return;
     }
     if (tab.ziaTypedInPage || location.spec === "about:newtab" || location.spec === "about:blank") {
       return;
     }
-    // (the search page itself: a search from it, or anywhere else, shows
-    // its address as usual from then on)
-    if (!isSearchHome(location)) {
+    // (the search page or Zia's new tab page itself: a search from it, or
+    // anywhere else, shows its address as usual from then on)
+    if (!isSearchHome(location) && !isZiaNewTab(location)) {
       tab.ziaBlankAddress = false;
       return;
     }
@@ -2716,7 +2738,7 @@
   // or two on a slow connection: it's cleared from the start of the load
   function blankLoadingNewTabAddress(browser, request) {
     const tab = gBrowser.getTabForBrowser?.(browser);
-    if (!tab?.ziaBlankAddress || tab.ziaTypedInPage || !searchHomeUrl) {
+    if (!tab?.ziaBlankAddress || tab.ziaTypedInPage || (!searchHomeUrl && !newTabDiaPageEnabled())) {
       return;
     }
     let uri = null;
@@ -2725,7 +2747,7 @@
     } catch (err) {
       return;
     }
-    if (uri && isSearchHome(uri)) {
+    if (uri && (isSearchHome(uri) || isZiaNewTab(uri))) {
       clearNewTabAddress(browser, tab, uri);
     }
   }
@@ -2770,12 +2792,15 @@
   // the toolbar's address field left empty.
   function closeNewTabUrlbar(tab) {
     if (focusAddressBarOnNewTab()) {
-      if (searchHomeUrl && newTabSearchEnabled()) {
+      if ((searchHomeUrl && newTabSearchEnabled()) || newTabDiaPageEnabled()) {
         keepNewTabUrlbar(tab);
       } else if (compactToolbarHidden()) {
         floatNewTabUrlbar(tab);
       }
       return;
+    }
+    if (newTabDiaPageEnabled()) {
+      tab.ziaBlankAddress = true;
     }
     let touched = false;
     const touch = () => (touched = true);
@@ -2790,6 +2815,9 @@
         gURLBar.view?.close();
         gURLBar.blur();
         gBrowser.selectedBrowser?.focus();
+        if (newTabDiaPageEnabled()) {
+          focusZiaNewTabInput(tab.linkedBrowser);
+        }
       } catch (err) {
         noteError("new tabs: closeNewTabUrlbar", err);
       }
@@ -2814,6 +2842,730 @@
     window.addEventListener("unload", () => Services.obs.removeObserver(applyNewTabPage, "browser-search-engine-modified"));
   }
 
+  // ---------- Zia Dia-inspired New Tab page (newtab/index.html)
+  // Zero startup disk I/O or tab-list work: shortcuts, favicons and queries
+  // only run when a Zia new tab page is actually opened or interacted with.
+  const ZIA_NEWTAB_URL = "chrome://sine/content/zia/newtab/index.html";
+  const ZIA_NEWTAB_PREF = "zia.newtab.dia-page";
+  const ZIA_NEWTAB_SHORTCUTS_FILE = PathUtils.join(PathUtils.profileDir, "zia-newtab-shortcuts.json");
+  const ZIA_NEWTAB_MAX_SHORTCUTS = 8;
+  const ZIA_NEWTAB_DOCS = new Set();
+
+  function newTabDiaPageEnabled() {
+    return (
+      Services.prefs.getBoolPref(ZIA_NEWTAB_PREF, true) &&
+      !Services.prefs.getBoolPref(EXTENSION_NEW_TAB_PREF, false)
+    );
+  }
+
+  function isZiaNewTab(uri) {
+    const spec = typeof uri === "string" ? uri : uri?.spec;
+    return !!spec && spec.split("#")[0].split("?")[0] === ZIA_NEWTAB_URL;
+  }
+
+  function normalizeHttpUrl(raw) {
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = Services.io.newURI(trimmed);
+    } catch {
+      return null;
+    }
+    return parsed.schemeIs("http") || parsed.schemeIs("https") ? parsed.spec : null;
+  }
+
+  function mixRgb(a, b, t) {
+    return [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t));
+  }
+
+  function rgbHex(rgb) {
+    return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  function currentNewTabTheme() {
+    const light = root.hasAttribute("zia-light");
+    const rootStyle = getComputedStyle(root);
+    const scheme = rootStyle.colorScheme || "";
+    const lightScheme =
+      scheme.includes("light") && !scheme.includes("dark")
+        ? true
+        : scheme.includes("dark") && !scheme.includes("light")
+          ? false
+          : light;
+
+    let raw = null;
+    if (root.getAttribute("zen-default-theme") !== "true") {
+      const layer = document.getElementById("zen-browser-background");
+      const bgVal = layer ? getComputedStyle(layer).getPropertyValue("--zen-main-browser-background") : "";
+      const primaryVal = rootStyle.getPropertyValue("--zen-primary-color").trim();
+      raw =
+        (bgVal && typeof paintColor === "function" ? paintColor(bgVal, lightScheme) : null) ||
+        (primaryVal && typeof resolveColor === "function" ? resolveColor(primaryVal, lightScheme) : null);
+    }
+
+    let colored = false;
+    if (raw) {
+      const [r, g, b] = raw;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      colored = sat > 0.14 && max > 32;
+    }
+
+    let theme;
+    if (light) {
+      if (colored) {
+        const tint = [raw[0], raw[1], raw[2]];
+        const accent = mixRgb(tint, [32, 42, 64], 0.25);
+        theme = {
+          light: true,
+          accent: rgbHex(accent),
+          accentRgb: accent.join(", "),
+          bgBase: rgbHex(mixRgb([244, 245, 248], tint, 0.08)),
+          spaceA: rgbHex(mixRgb([248, 249, 252], tint, 0.1)),
+          spaceB: rgbHex(mixRgb([236, 239, 245], tint, 0.11)),
+          cardBg: `rgba(255, 255, 255, 0.72)`,
+          cardBgFocus: `rgba(255, 255, 255, 0.88)`,
+          cardBorder: `rgba(${accent.join(", ")}, 0.16)`,
+          cardBorderFocus: `rgba(${accent.join(", ")}, 0.28)`,
+        };
+      } else {
+        theme = {
+          light: true,
+          accent: "#6e7b8f",
+          accentRgb: "110, 123, 143",
+          bgBase: "#f3f4f6",
+          spaceA: "#f7f8fa",
+          spaceB: "#eaecf0",
+          cardBg: "rgba(255, 255, 255, 0.74)",
+          cardBgFocus: "rgba(255, 255, 255, 0.9)",
+          cardBorder: "rgba(20, 24, 34, 0.1)",
+          cardBorderFocus: "rgba(20, 24, 34, 0.22)",
+        };
+      }
+    } else if (colored) {
+      // Calm Dia-style matte pairing: deep muted background in the space's hue,
+      // and a clean lifted surface of the same hue for the composer (not neon, not muddy grey).
+      const tint = [raw[0], raw[1], raw[2]];
+      const accent = mixRgb(tint, [220, 232, 246], 0.25);
+      const bg = mixRgb([26, 28, 34], tint, 0.22);
+      const card = mixRgb([38, 44, 54], tint, 0.34);
+      const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
+      const borderRgb = mixRgb(tint, [235, 244, 255], 0.55);
+      theme = {
+        light: false,
+        accent: rgbHex(accent),
+        accentRgb: accent.join(", "),
+        bgBase: rgbHex(bg),
+        spaceA: rgbHex(mixRgb(bg, [44, 48, 56], 0.24)),
+        spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
+        cardBg: rgbHex(card),
+        cardBgFocus: rgbHex(cardFocus),
+        cardBorder: `rgba(${borderRgb.join(", ")}, 0.16)`,
+        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.28)`,
+      };
+    } else {
+      theme = {
+        light: false,
+        accent: "#9b93a0",
+        accentRgb: "155, 147, 160",
+        bgBase: "#201d21",
+        spaceA: "#252125",
+        spaceB: "#1a171b",
+        cardBg: "#302b30",
+        cardBgFocus: "#353035",
+        cardBorder: "rgba(255, 255, 255, 0.13)",
+        cardBorderFocus: "rgba(255, 255, 255, 0.24)",
+      };
+    }
+
+    try {
+      theme.searchEngineName = Services.search?.isInitialized ? Services.search.defaultEngine?.name || "" : "";
+    } catch {
+      theme.searchEngineName = "";
+    }
+    return theme;
+  }
+
+  let newTabPlacesPromise = null;
+  function getNewTabPlaces() {
+    newTabPlacesPromise ??= Promise.resolve().then(() => {
+      const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+      return PlacesUtils;
+    });
+    return newTabPlacesPromise;
+  }
+
+  const newTabFaviconCache = new Map();
+  async function newTabFaviconFor(url) {
+    const safe = normalizeHttpUrl(url);
+    if (!safe) {
+      return null;
+    }
+    if (newTabFaviconCache.has(safe)) {
+      return newTabFaviconCache.get(safe);
+    }
+    let icon = null;
+    try {
+      const PlacesUtils = await getNewTabPlaces();
+      const uri = Services.io.newURI(safe);
+      if (typeof PlacesUtils.favicons?.getFaviconForPage === "function") {
+        const res = await PlacesUtils.favicons.getFaviconForPage(uri, 64);
+        if (res?.dataURI?.spec) {
+          icon = res.dataURI.spec;
+        } else if (res?.rawData?.length && res?.mimeType) {
+          let bin = "";
+          for (let i = 0; i < res.rawData.length; i++) {
+            bin += String.fromCharCode(res.rawData[i]);
+          }
+          icon = `data:${res.mimeType};base64,${btoa(bin)}`;
+        }
+      }
+      if (!icon && typeof PlacesUtils.favicons?.getFaviconDataForPage === "function") {
+        icon = await new Promise((resolve) => {
+          PlacesUtils.favicons.getFaviconDataForPage(
+            uri,
+            (_uri, _len, data, mimeType) => {
+              if (!data?.length || !mimeType) {
+                resolve(null);
+                return;
+              }
+              let bin = "";
+              for (let i = 0; i < data.length; i++) {
+                bin += String.fromCharCode(data[i]);
+              }
+              resolve(`data:${mimeType};base64,${btoa(bin)}`);
+            },
+            64
+          );
+        });
+      }
+    } catch (err) {
+      noteError("newtab: favicon", err);
+    }
+    if (newTabFaviconCache.size > 120) {
+      newTabFaviconCache.clear();
+    }
+    newTabFaviconCache.set(safe, icon);
+    return icon;
+  }
+
+  function cleanTitleForHost(title, url) {
+    let host = "";
+    try {
+      host = new URL(url).host.replace(/^www\./, "");
+    } catch {
+      return title || url;
+    }
+    const text = (title || "").trim();
+    if (!text) {
+      return host;
+    }
+    // Strip trailing boilerplate separators if very long
+    const short = text.split(/\s+[|\u2013\u2014\u00b7-]\s+/)[0].trim();
+    return (short && short.length >= 2 && short.length <= 22 ? short : text.slice(0, 22)).trim() || host;
+  }
+
+  async function seedTopSiteShortcuts() {
+    const out = [];
+    const seenHosts = new Set();
+    try {
+      const PlacesUtils = await getNewTabPlaces();
+      const db = await PlacesUtils.promiseDBConnection();
+      const rows = await db.execute(
+        `SELECT url, title, frecency
+         FROM moz_places
+         WHERE hidden = 0
+           AND visit_count > 0
+           AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
+           AND instr(url, 'localhost') = 0
+           AND instr(url, '127.0.0.1') = 0
+         ORDER BY frecency DESC
+         LIMIT 60`
+      );
+      for (const row of rows) {
+        const url = normalizeHttpUrl(row.getResultByName("url"));
+        if (!url) {
+          continue;
+        }
+        let origin;
+        let host;
+        try {
+          const parsed = new URL(url);
+          origin = `${parsed.origin}/`;
+          host = parsed.host.replace(/^www\./, "").toLowerCase();
+        } catch {
+          continue;
+        }
+        if (seenHosts.has(host)) {
+          continue;
+        }
+        seenHosts.add(host);
+        out.push({
+          title: cleanTitleForHost(row.getResultByName("title"), url),
+          url: origin,
+        });
+        if (out.length >= 6) {
+          break;
+        }
+      }
+    } catch (err) {
+      noteError("newtab: seed top sites", err);
+    }
+    return out;
+  }
+
+  async function decorateShortcuts(list) {
+    return Promise.all(
+      list.slice(0, ZIA_NEWTAB_MAX_SHORTCUTS).map(async (entry) => ({
+        title: String(entry.title || "").slice(0, 60),
+        url: entry.url,
+        icon: await newTabFaviconFor(entry.url),
+      }))
+    );
+  }
+
+  async function loadNewTabShortcuts() {
+    try {
+      if (await IOUtils.exists(ZIA_NEWTAB_SHORTCUTS_FILE)) {
+        const parsed = await IOUtils.readJSON(ZIA_NEWTAB_SHORTCUTS_FILE);
+        if (Array.isArray(parsed)) {
+          const clean = parsed
+            .map((item) => ({ title: String(item?.title || "").slice(0, 60), url: normalizeHttpUrl(item?.url) }))
+            .filter((item) => item.url)
+            .slice(0, ZIA_NEWTAB_MAX_SHORTCUTS);
+          return decorateShortcuts(clean);
+        }
+      }
+    } catch (err) {
+      noteError("newtab: read shortcuts", err);
+    }
+    return decorateShortcuts(await seedTopSiteShortcuts());
+  }
+
+  async function saveNewTabShortcuts(list) {
+    const clean = (Array.isArray(list) ? list : [])
+      .map((item) => ({ title: String(item?.title || "").trim().slice(0, 60), url: normalizeHttpUrl(item?.url) }))
+      .filter((item) => item.url)
+      .slice(0, ZIA_NEWTAB_MAX_SHORTCUTS)
+      .map((item) => ({
+        title: item.title || (() => {
+          try {
+            return new URL(item.url).host.replace(/^www\./, "");
+          } catch {
+            return item.url;
+          }
+        })(),
+        url: item.url,
+      }));
+    try {
+      await IOUtils.writeJSON(ZIA_NEWTAB_SHORTCUTS_FILE, clean);
+    } catch (err) {
+      noteError("newtab: save shortcuts", err);
+    }
+    return decorateShortcuts(clean);
+  }
+
+  async function resetNewTabShortcuts() {
+    try {
+      await IOUtils.remove(ZIA_NEWTAB_SHORTCUTS_FILE, { ignoreAbsent: true });
+    } catch (err) {
+      noteError("newtab: reset shortcuts", err);
+    }
+    return decorateShortcuts(await seedTopSiteShortcuts());
+  }
+
+  async function queryOpenTabs(q, limit = 10) {
+    const needle = q.toLowerCase();
+    const out = [];
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      for (const tab of win.gBrowser?.tabs || []) {
+        if (tab.closing || tab.hasAttribute("zen-empty-tab")) {
+          continue;
+        }
+        const browser = tab.linkedBrowser;
+        const spec = browser?.currentURI?.spec || "";
+        if (!spec || spec === "about:blank" || spec === "about:newtab" || isZiaNewTab(spec)) {
+          continue;
+        }
+        const title = (tab.label || browser?.contentTitle || "").trim();
+        if (needle && !title.toLowerCase().includes(needle) && !spec.toLowerCase().includes(needle)) {
+          continue;
+        }
+        out.push({
+          kind: "tab",
+          title: title || spec,
+          subtitle: spec.replace(/^https?:\/\/(www\.)?/i, ""),
+          url: spec,
+          browserId: browser?.browserId ?? null,
+          icon: tab.getAttribute("image") || null,
+        });
+        if (out.length >= limit) {
+          return out;
+        }
+      }
+    }
+    return out;
+  }
+
+  async function queryBookmarks(q, limit = 10) {
+    const out = [];
+    try {
+      const PlacesUtils = await getNewTabPlaces();
+      const db = await PlacesUtils.promiseDBConnection();
+      const needle = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+      const rows = await db.execute(
+        q
+          ? `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
+             FROM moz_bookmarks b
+             JOIN moz_places h ON h.id = b.fk
+             WHERE b.type = 1
+               AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
+               AND (LOWER(COALESCE(b.title, '')) LIKE :q ESCAPE '\\' OR LOWER(COALESCE(h.title, '')) LIKE :q ESCAPE '\\' OR LOWER(h.url) LIKE :q ESCAPE '\\')
+             ORDER BY h.frecency DESC
+             LIMIT :lim`
+          : `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
+             FROM moz_bookmarks b
+             JOIN moz_places h ON h.id = b.fk
+             WHERE b.type = 1
+               AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
+             ORDER BY b.lastModified DESC, h.frecency DESC
+             LIMIT :lim`,
+        q ? { q: needle, lim: limit } : { lim: limit }
+      );
+      for (const row of rows) {
+        const url = normalizeHttpUrl(row.getResultByName("url"));
+        if (!url) {
+          continue;
+        }
+        out.push({
+          kind: "bookmark",
+          title: row.getResultByName("title") || url,
+          subtitle: url.replace(/^https?:\/\/(www\.)?/i, ""),
+          url,
+          icon: null,
+        });
+      }
+      await Promise.all(
+        out.map(async (item) => {
+          item.icon = await newTabFaviconFor(item.url);
+        })
+      );
+    } catch (err) {
+      noteError("newtab: query bookmarks", err);
+    }
+    return out;
+  }
+
+  async function queryHistory(q, limit = 10) {
+    const out = [];
+    try {
+      const PlacesUtils = await getNewTabPlaces();
+      const db = await PlacesUtils.promiseDBConnection();
+      const needle = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+      const rows = await db.execute(
+        q
+          ? `SELECT url, title
+             FROM moz_places
+             WHERE hidden = 0
+               AND visit_count > 0
+               AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
+               AND (LOWER(COALESCE(title, '')) LIKE :q ESCAPE '\\' OR LOWER(url) LIKE :q ESCAPE '\\')
+             ORDER BY frecency DESC, last_visit_date DESC
+             LIMIT :lim`
+          : `SELECT url, title
+             FROM moz_places
+             WHERE hidden = 0
+               AND visit_count > 0
+               AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
+             ORDER BY last_visit_date DESC
+             LIMIT :lim`,
+        q ? { q: needle, lim: limit } : { lim: limit }
+      );
+      for (const row of rows) {
+        const url = normalizeHttpUrl(row.getResultByName("url"));
+        if (!url) {
+          continue;
+        }
+        out.push({
+          kind: "history",
+          title: row.getResultByName("title") || url,
+          subtitle: url.replace(/^https?:\/\/(www\.)?/i, ""),
+          url,
+          icon: null,
+        });
+      }
+      await Promise.all(
+        out.map(async (item) => {
+          item.icon = await newTabFaviconFor(item.url);
+        })
+      );
+    } catch (err) {
+      noteError("newtab: query history", err);
+    }
+    return out;
+  }
+
+  function navigateFromNewTab(doc, url, newTab = false) {
+    const safe = normalizeHttpUrl(url);
+    if (!safe) {
+      return;
+    }
+    const triggeringPrincipal = Services.scriptSecurityManager.createNullPrincipal({});
+    if (newTab) {
+      gBrowser.selectedTab = gBrowser.addTrustedTab(safe, {
+        triggeringPrincipal,
+        relatedToCurrent: true,
+      });
+      return;
+    }
+    const browser = doc.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
+    browser?.loadURI(Services.io.newURI(safe), { triggeringPrincipal });
+  }
+
+  async function searchFromNewTab(doc, query, newTab = false) {
+    const text = typeof query === "string" ? query.trim() : "";
+    if (!text) {
+      return;
+    }
+    try {
+      const search =
+        Services.search ||
+        ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
+      await search.init();
+      const engine = await search.getDefault();
+      const url = engine?.getSubmission(text)?.uri?.spec;
+      if (url) {
+        navigateFromNewTab(doc, url, newTab);
+      }
+    } catch (err) {
+      noteError("newtab: search", err);
+    }
+  }
+
+  function switchToTabFromNewTab(browserId) {
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      for (const tab of win.gBrowser?.tabs || []) {
+        if (tab.linkedBrowser?.browserId === browserId) {
+          win.gBrowser.selectedTab = tab;
+          win.focus();
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function respondToNewTab(doc, id, data) {
+    try {
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Response", { detail: JSON.stringify({ id, data }) }));
+    } catch (err) {
+      noteError("newtab: respond", err);
+    }
+  }
+
+  function pushThemeToNewTab(doc, theme = currentNewTabTheme()) {
+    try {
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Theme", { detail: JSON.stringify(theme) }));
+    } catch {
+      ZIA_NEWTAB_DOCS.delete(doc);
+    }
+  }
+
+  function broadcastNewTabTheme() {
+    if (!ZIA_NEWTAB_DOCS.size) {
+      return;
+    }
+    const theme = currentNewTabTheme();
+    for (const doc of [...ZIA_NEWTAB_DOCS]) {
+      if (!doc.defaultView || doc.defaultView.closed) {
+        ZIA_NEWTAB_DOCS.delete(doc);
+        continue;
+      }
+      pushThemeToNewTab(doc, theme);
+    }
+    if (isZiaNewTab(gBrowser.selectedBrowser?.currentURI) && typeof scheduleColor === "function") {
+      scheduleColor(80);
+    }
+  }
+
+  function attachZiaNewTabDoc(doc) {
+    if (!doc || ZIA_NEWTAB_DOCS.has(doc)) {
+      return;
+    }
+    ZIA_NEWTAB_DOCS.add(doc);
+
+    const onRequest = async (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.detail);
+      } catch {
+        return;
+      }
+      const { id, type, payload = {} } = msg || {};
+      if (!id || !type) {
+        return;
+      }
+      if (type === "getState") {
+        const shortcuts = await loadNewTabShortcuts();
+        respondToNewTab(doc, id, { theme: currentNewTabTheme(), shortcuts });
+      } else if (type === "saveShortcuts") {
+        const shortcuts = await saveNewTabShortcuts(payload.shortcuts);
+        respondToNewTab(doc, id, { shortcuts });
+      } else if (type === "resetShortcuts") {
+        const shortcuts = await resetNewTabShortcuts();
+        respondToNewTab(doc, id, { shortcuts });
+      } else if (type === "query") {
+        const q = typeof payload.q === "string" ? payload.q.trim() : "";
+        const scope = payload.scope || "all";
+        let items = [];
+        if (scope === "tabs") {
+          items = await queryOpenTabs(q, 12);
+        } else if (scope === "bookmarks") {
+          items = await queryBookmarks(q, 12);
+        } else if (scope === "history") {
+          items = await queryHistory(q, 12);
+        } else if (q) {
+          const [tabs, bookmarks, history] = await Promise.all([
+            queryOpenTabs(q, 3),
+            queryBookmarks(q, 3),
+            queryHistory(q, 4),
+          ]);
+          const seen = new Set();
+          for (const entry of [...tabs, ...bookmarks, ...history]) {
+            const key = entry.url || entry.title;
+            if (!seen.has(key)) {
+              seen.add(key);
+              items.push(entry);
+            }
+          }
+          items = items.slice(0, 8);
+        }
+        respondToNewTab(doc, id, { items });
+      } else if (type === "navigate") {
+        navigateFromNewTab(doc, payload.url, !!payload.newTab);
+        respondToNewTab(doc, id, { ok: true });
+      } else if (type === "search") {
+        await searchFromNewTab(doc, payload.query, !!payload.newTab);
+        respondToNewTab(doc, id, { ok: true });
+      } else if (type === "switchToTab") {
+        respondToNewTab(doc, id, { ok: switchToTabFromNewTab(payload.browserId) });
+      }
+    };
+
+    const detach = () => {
+      ZIA_NEWTAB_DOCS.delete(doc);
+      doc.removeEventListener("ZiaNewTab:Request", onRequest);
+    };
+    doc.addEventListener("ZiaNewTab:Request", onRequest);
+    doc.defaultView?.addEventListener("pagehide", detach, { once: true });
+    pushThemeToNewTab(doc);
+  }
+
+  function focusZiaNewTabInput(browser) {
+    const doc = browser?.contentDocument;
+    if (doc && isZiaNewTab(doc.documentURI)) {
+      try {
+        doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Focus"));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  function watchZiaNewTabPage() {
+    // Register with Firefox's initial pages so the address bar natively stays
+    // blank on Zia's new tab page (including switching back to it).
+    let addedInitialPage = false;
+    try {
+      const initial = window.gInitialPages;
+      if (initial instanceof Set && !initial.has(ZIA_NEWTAB_URL)) {
+        initial.add(ZIA_NEWTAB_URL);
+        addedInitialPage = true;
+      } else if (Array.isArray(initial) && !initial.includes(ZIA_NEWTAB_URL)) {
+        initial.push(ZIA_NEWTAB_URL);
+        addedInitialPage = true;
+      }
+    } catch (err) {
+      noteError("newtab: gInitialPages", err);
+    }
+
+    const onDocument = (doc) => {
+      if (
+        !doc ||
+        !isZiaNewTab(doc.documentURI) ||
+        doc.defaultView?.browsingContext?.topChromeWindow !== window
+      ) {
+        return;
+      }
+      attachZiaNewTabDoc(doc);
+    };
+    Services.obs.addObserver(onDocument, "document-element-inserted");
+
+    let themeFrame = 0;
+    const scheduleTheme = () => {
+      if (!ZIA_NEWTAB_DOCS.size || themeFrame) {
+        return;
+      }
+      themeFrame = requestAnimationFrame(() => {
+        themeFrame = 0;
+        broadcastNewTabTheme();
+      });
+    };
+    const rootObserver = new MutationObserver(scheduleTheme);
+    rootObserver.observe(root, {
+      attributes: true,
+      attributeFilter: ["zia-light", "zen-default-theme", "zen-should-be-dark-mode", "style"],
+    });
+    window.addEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
+    watchPrefs("zen.workspaces.active", scheduleTheme);
+    watchPrefs(ZIA_NEWTAB_PREF, () => {
+      scheduleTheme();
+      applyNewTabPage();
+    });
+    Services.obs.addObserver(scheduleTheme, "browser-search-engine-modified");
+
+    // Attach to any Zia new tab already loaded in this window
+    for (const tab of gBrowser.tabs || []) {
+      const doc = tab.linkedBrowser?.contentDocument;
+      if (doc && isZiaNewTab(doc.documentURI)) {
+        attachZiaNewTabDoc(doc);
+      }
+    }
+
+    window.addEventListener(
+      "unload",
+      () => {
+        Services.obs.removeObserver(onDocument, "document-element-inserted");
+        Services.obs.removeObserver(scheduleTheme, "browser-search-engine-modified");
+        window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
+        rootObserver.disconnect();
+        if (addedInitialPage) {
+          try {
+            const initial = window.gInitialPages;
+            if (initial instanceof Set) {
+              initial.delete(ZIA_NEWTAB_URL);
+            } else if (Array.isArray(initial)) {
+              const idx = initial.indexOf(ZIA_NEWTAB_URL);
+              if (idx >= 0) {
+                initial.splice(idx, 1);
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+        ZIA_NEWTAB_DOCS.clear();
+      },
+      { once: true }
+    );
+  }
   // Closing one of a split's two tabs: Zen unsplits first, so the closing one shrank
   // as a row and the other slid up from under it, a jump. It goes at once instead.
   function closeSplitTabsInPlace() {
@@ -9370,7 +10122,8 @@
         uri.spec === "about:blank" ||
         uri.spec === "about:newtab" ||
         uri.spec === "about:home" ||
-        uri.spec === "chrome://browser/content/blanktab.html";
+        uri.spec === "chrome://browser/content/blanktab.html" ||
+        uri.spec === "chrome://sine/content/zia/newtab/index.html";
       if (!isMultiviewURI(uri) && !isBlankNewTab) {
         host = /^https?$/.test(uri.scheme) ? uri.displayHost.replace(/^www\./, "") : uri.spec;
       }
@@ -10349,6 +11102,7 @@
     set("zen.urlbar.replace-newtab", !Services.prefs.getBoolPref("zia.newtab.real-tab", true));
     // (Zia's "Real new tabs" decides, over a value of Zen's own saved for it, #618)
     clearIfSet("zen.urlbar.replace-newtab");
+    set("zia.newtab.dia-page", true);
     set("zen.splitView.enable-tab-drop", !Services.prefs.getBoolPref("zia.split.drop-cards", true));
     // (not with "Full address" on, which shows the address as it is, #519; a choice of your own
     // in about:config stays)
@@ -15620,7 +16374,7 @@
     return best;
   }
 
-  const NEW_TAB_PAGES = new Set(["about:newtab", "about:home", "about:blank", "about:privatebrowsing"]);
+  const NEW_TAB_PAGES = new Set(["about:newtab", "about:home", "about:blank", "about:privatebrowsing", "chrome://sine/content/zia/newtab/index.html"]);
 
   function tabCardKind(tab) {
     const uri = tab.linkedBrowser?.currentURI;
@@ -30226,6 +30980,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.urlbar.position": ["Address bar position", ""],
     "zia.features.find-bar": ["Zia find bar", "For finding in the page."],
     "zia.newtab.real-tab": ["Real new tabs", "Cmd/Ctrl+T and + New Tab open a tab. Off: Zen's floating address bar."],
+    "zia.newtab.dia-page": ["Zia new tab page", "Dia-style search card, workspace glow and shortcuts. Off: your search engine's or Zen's new tab page."],
     "zia.newtab.search-engine": ["Search page in new tabs", "Your search engine's page, unless an extension has its own. Off: Zen's new tab page."],
     "zia.newtab.focus-address-bar": ["New tabs start in the address bar", "Ready to type."],
     "zia.swipe.dia-arrow": ["Swipe arrow", "Dia's round arrow when swiping back or forward. Hold it to list the pages."],
@@ -31954,6 +32709,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("watchPipWindows", watchPipWindows);
     safely("watchMultiview", watchMultiview);
     safely("watchNewTabPage", watchNewTabPage);
+    safely("watchZiaNewTabPage", watchZiaNewTabPage);
     safely("createWorkspaceSlot", createWorkspaceSlot);
     safely("watchTabAnimations", watchTabAnimations);
     safely("closeSplitTabsInPlace", closeSplitTabsInPlace);

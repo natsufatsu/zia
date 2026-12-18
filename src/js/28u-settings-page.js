@@ -126,6 +126,7 @@
     "zia.urlbar.position": ["Address bar position", ""],
     "zia.features.find-bar": ["Zia find bar", "For finding in the page."],
     "zia.newtab.real-tab": ["Real new tabs", "Cmd/Ctrl+T and + New Tab open a tab. Off: Zen's floating address bar."],
+    "zia.newtab.dia-page": ["Zia new tab page", "Dia-style search card, workspace glow and shortcuts. Off: your search engine's or Zen's new tab page."],
     "zia.newtab.search-engine": ["Search page in new tabs", "Your search engine's page, unless an extension has its own. Off: Zen's new tab page."],
     "zia.newtab.focus-address-bar": ["New tabs start in the address bar", "Ready to type."],
     "zia.swipe.dia-arrow": ["Swipe arrow", "Dia's round arrow when swiping back or forward. Hold it to list the pages."],

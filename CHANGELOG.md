@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.112] — 2026-12-18
+
+### Added
+- **Dia-inspired new tab page** (`zia.newtab.dia-page`, default on; [`newtab/`](newtab/), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/05-new-tabs.js`](src/js/05-new-tabs.js), [`src/js/15-zen-defaults.js`](src/js/15-zen-defaults.js), [`src/js/27-hover-cards.js`](src/js/27-hover-cards.js), [`src/js/11-split-panes.js`](src/js/11-split-panes.js), [`src/js/28u-settings-page.js`](src/js/28u-settings-page.js), [`src/js/29-start.js`](src/js/29-start.js), [`preferences.json`](preferences.json)):
+  - Local `chrome://sine/content/zia/newtab/index.html` replacement wired through `AboutNewTab.newTabURL` (also works when `zia.newtab.real-tab` is off, while leaving extension new-tab overrides intact) with zero startup I/O.
+  - Recessed/inset sculptural arch emblem, wide flat matte workspace-tinted composer card with outlined **Bookmarks**, **History**, and **Tabs** filter pills and inline search dropdown (default search engine, direct URLs, bookmarks, history, and open tab switching), and live dark/light + Zen space theme syncing.
+  - Borderless website-icon shortcuts with labels underneath (auto-seeded from top frecent sites and persisted to `zia-newtab-shortcuts.json`), dashed **+ Add** button, add/edit modal, right-click menu, and drag-to-reorder.
+  - Registered in `gInitialPages` so the address bar stays blank, and recognized as a blank new tab in hover cards and split-pane bars.
+
 ## [2.122.76] — 2026-12-16
 
 ### Added
