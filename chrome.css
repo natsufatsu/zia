@@ -6180,12 +6180,6 @@ zen-workspace arrowscrollbox::part(scrollbox) {
   }
 }
 
-#tabbrowser-tabpanels[zen-split-view="true"][zia-split-push="true"] {
-  & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
-    transition: inset 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
-  }
-}
-
 #zen-splitview-overlay[zia-split-push="true"] {
   opacity: 0 !important;
   pointer-events: none !important;
@@ -6310,6 +6304,14 @@ zen-workspace arrowscrollbox::part(scrollbox) {
       outline: 1px solid rgba(255, 255, 255, 0.07) !important;
       outline-offset: -1px !important;
       transition: outline-color 0.16s ease !important;
+
+      &[zia-split-push-snap="true"] {
+        transition: none !important;
+      }
+
+      &[zia-split-push-sliding="true"] {
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      }
 
       & :is(.browserStack, browser) {
         clip-path: none !important;

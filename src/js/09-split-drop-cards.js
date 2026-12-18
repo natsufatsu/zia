@@ -158,6 +158,74 @@
     return { left, top: box.top, width, height: Math.max(120, box.height) };
   }
 
+  const joinSlideCleanup = new WeakMap();
+
+  function cleanupJoinSlide(container) {
+    const clean = joinSlideCleanup.get(container);
+    if (clean) {
+      clean();
+      joinSlideCleanup.delete(container);
+    }
+    container.removeAttribute("zia-split-push-snap");
+    container.removeAttribute("zia-split-push-sliding");
+    container.style.transform = "";
+  }
+
+  function flipJoinPanes(js, applyLayout) {
+    const live = js.panes.filter((p) => p.container.isConnected);
+    if (!live.length) {
+      return;
+    }
+
+    // 1. Capture exact live on-screen rects (including any mid-flight slide)
+    const fromRects = live.map((p) => p.container.getBoundingClientRect());
+    for (const p of live) {
+      cleanupJoinSlide(p.container);
+    }
+
+    // 2. Disable Zen's inset transition so toRect reflects final layout immediately
+    js.panels.classList.add("zen-split-view-no-transition");
+    applyLayout();
+
+    // 3. Invert via axis-aligned 2D translate3d (pure GPU, safe for OOP <browser>)
+    const moved = [];
+    for (let i = 0; i < live.length; i++) {
+      const el = live[i].container;
+      const toRect = el.getBoundingClientRect();
+      const tx = fromRects[i].left - toRect.left;
+      const ty = fromRects[i].top - toRect.top;
+      if (Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) {
+        continue;
+      }
+      el.setAttribute("zia-split-push-snap", "true");
+      el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+      moved.push(el);
+    }
+    if (!moved.length) {
+      return;
+    }
+
+    // 4. Single batch style flush, then transition transform smoothly to 0
+    js.panels.getBoundingClientRect();
+    for (const el of moved) {
+      el.removeAttribute("zia-split-push-snap");
+      el.setAttribute("zia-split-push-sliding", "true");
+      el.style.transform = "translate3d(0px, 0px, 0px)";
+
+      const onEnd = (ev) => {
+        if (ev.target === el && ev.propertyName === "transform") {
+          cleanupJoinSlide(el);
+        }
+      };
+      el.addEventListener("transitionend", onEnd);
+      const timer = setTimeout(() => cleanupJoinSlide(el), 290);
+      joinSlideCleanup.set(el, () => {
+        clearTimeout(timer);
+        el.removeEventListener("transitionend", onEnd);
+      });
+    }
+  }
+
   function applyJoinSplitPush(insertIdx) {
     const js = splitDrop.joinState;
     if (!js) {
@@ -180,15 +248,17 @@
     const slotPct = 100 / total;
     const reduce = n / total;
 
-    for (let i = 0; i < n; i++) {
-      const p = js.panes[i];
-      const l = p.left;
-      const r = 100 - p.right;
-      const shiftRight = js.isRowLayout ? i >= insertIdx : insertIdx === 0;
-      const newL = (shiftRight ? slotPct : 0) + l * reduce;
-      const newR = (shiftRight ? slotPct : 0) + r * reduce;
-      p.container.style.inset = `${p.top}% ${(100 - newR).toFixed(4)}% ${p.bottom}% ${newL.toFixed(4)}%`;
-    }
+    flipJoinPanes(js, () => {
+      for (let i = 0; i < n; i++) {
+        const p = js.panes[i];
+        const l = p.left;
+        const r = 100 - p.right;
+        const shiftRight = js.isRowLayout ? i >= insertIdx : insertIdx === 0;
+        const newL = (shiftRight ? slotPct : 0) + l * reduce;
+        const newR = (shiftRight ? slotPct : 0) + r * reduce;
+        p.container.style.inset = `${p.top}% ${(100 - newR).toFixed(4)}% ${p.bottom}% ${newL.toFixed(4)}%`;
+      }
+    });
   }
 
   function restoreJoinSplitPush(immediate = false, keepState = false) {
@@ -202,7 +272,13 @@
     }
     const overlayEl = document.getElementById("zen-splitview-overlay");
     if (immediate) {
+      for (const p of js.panes) {
+        if (p.container.isConnected) {
+          cleanupJoinSlide(p.container);
+        }
+      }
       js.panels.removeAttribute("zia-split-push");
+      js.panels.classList.remove("zen-split-view-no-transition");
       overlayEl?.removeAttribute("zia-split-push");
       if (!keepState) {
         splitDrop.joinState = null;
@@ -213,11 +289,13 @@
       }
       return;
     }
-    for (const p of js.panes) {
-      if (p.container.isConnected) {
-        p.container.style.inset = p.origInset;
+    flipJoinPanes(js, () => {
+      for (const p of js.panes) {
+        if (p.container.isConnected) {
+          p.container.style.inset = p.origInset;
+        }
       }
-    }
+    });
     js.pushed = false;
     splitDrop.joinIndex = null;
     if (!keepState) {
@@ -227,9 +305,10 @@
       splitDrop.joinRestoreTimer = 0;
       if (!splitDrop.joinState?.pushed) {
         js.panels.removeAttribute("zia-split-push");
+        js.panels.classList.remove("zen-split-view-no-transition");
         overlayEl?.removeAttribute("zia-split-push");
       }
-    }, 260);
+    }, 280);
   }
 
   function joinSlotAt(event, box, js) {
