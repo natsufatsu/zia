@@ -6163,6 +6163,32 @@ zen-workspace arrowscrollbox::part(scrollbox) {
       color: rgba(255, 255, 255, 0.9);
     }
   }
+
+  /* When dragging a new tab into an existing split view, the live panes
+     smoothly push aside to open a real column slot instead of showing the
+     half-screen frosted glass overlay. */
+  &[joining-split] .zia-split-zone {
+    display: none !important;
+    opacity: 0 !important;
+  }
+}
+
+@media -moz-pref("zia.split.drop-cards") {
+  #zen-split-view-drag-image {
+    display: none !important;
+    opacity: 0 !important;
+  }
+}
+
+#tabbrowser-tabpanels[zen-split-view="true"][zia-split-push="true"] {
+  & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
+    transition: inset 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+}
+
+#zen-splitview-overlay[zia-split-push="true"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 :root[zia-light] #zia-split-drop[style-mode="dia"] {

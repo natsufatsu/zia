@@ -188,10 +188,12 @@
     const isTabGhost = (node) =>
       !libraryDragging &&
       !zenDragImage &&
-      ((ziaMoves && !!(node?.querySelector?.("[drag-image]") || node?.hasAttribute?.("drag-image"))) ||
-      !!essentialDragging ||
-      !!node?.closest?.("#zen-essentials, .zen-essentials-container") ||
-      !!node?.querySelector?.(".tabbrowser-tab[zen-essential]"));
+      (node?.id === "zen-split-view-drag-image" ||
+        !!window.__ziaDiaSplitActive ||
+        (ziaMoves && !!(node?.querySelector?.("[drag-image]") || node?.hasAttribute?.("drag-image"))) ||
+        !!essentialDragging ||
+        !!node?.closest?.("#zen-essentials, .zen-essentials-container") ||
+        !!node?.querySelector?.(".tabbrowser-tab[zen-essential]"));
     let essentialDragging = false;
     const origSetDragImage = DataTransfer.prototype.setDragImage;
     DataTransfer.prototype.setDragImage = function (node, x, y) {

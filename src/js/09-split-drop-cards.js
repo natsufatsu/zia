@@ -26,6 +26,9 @@
     diaCache: null,
     diaGap: null,
     diaFallbackBg: null,
+    joinState: null,
+    joinIndex: null,
+    joinRestoreTimer: 0,
   };
 
   function splitDropStyle() {
@@ -61,6 +64,184 @@
     const h = Math.max(120, box.height);
     const left = side === "right" ? box.left + w + gap : box.left;
     return { left, top: box.top, width: w, height: h };
+  }
+
+  function parseSplitInsetPct(el, panelsBox) {
+    const raw = (el.style.inset || "").trim();
+    if (raw) {
+      const parts = raw.split(/\s+/).map((p) => parseFloat(p));
+      if (parts.length && parts.every((n) => Number.isFinite(n))) {
+        const top = parts[0];
+        const right = parts.length >= 2 ? parts[1] : top;
+        const bottom = parts.length >= 3 ? parts[2] : top;
+        const left = parts.length >= 4 ? parts[3] : right;
+        return { top, right, bottom, left };
+      }
+    }
+    const r =
+      typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+    const pw = Math.max(1, panelsBox.width);
+    const ph = Math.max(1, panelsBox.height);
+    return {
+      top: Math.max(0, ((r.top - panelsBox.top) / ph) * 100),
+      right: Math.max(0, ((panelsBox.right - r.right) / pw) * 100),
+      bottom: Math.max(0, ((panelsBox.bottom - r.bottom) / ph) * 100),
+      left: Math.max(0, ((r.left - panelsBox.left) / pw) * 100),
+    };
+  }
+
+  function initJoinSplitState(target) {
+    if (splitDrop.joinRestoreTimer) {
+      clearTimeout(splitDrop.joinRestoreTimer);
+      splitDrop.joinRestoreTimer = 0;
+    }
+    if (splitDrop.joinState) {
+      return splitDrop.joinState;
+    }
+    const panels = gBrowser.tabpanels;
+    if (!target || panels?.getAttribute("zen-split-view") !== "true") {
+      return null;
+    }
+    const splitter = window.gZenViewSplitter;
+    const group = splitter?._data?.find?.((g) => g.tabs.includes(target));
+    if (!group || group.tabs.length < 2 || group.tabs.length >= (splitter.MAX_TABS || 4)) {
+      return null;
+    }
+    const containers = [...panels.querySelectorAll(":scope > .browserSidebarContainer[zen-split='true']")].filter(
+      (c) => !c.classList.contains("zen-glance-overlay")
+    );
+    if (containers.length < 2) {
+      return null;
+    }
+    const panelsBox =
+      typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+        ? window.windowUtils.getBoundsWithoutFlushing(panels)
+        : panels.getBoundingClientRect();
+    const panes = containers.map((container) => {
+      const pct = parseSplitInsetPct(container, panelsBox);
+      return {
+        container,
+        origInset: container.style.inset,
+        top: pct.top,
+        right: pct.right,
+        bottom: pct.bottom,
+        left: pct.left,
+      };
+    });
+    panes.sort((a, b) => a.left - b.left || a.top - b.top);
+    const isRowLayout = group.layoutTree?.direction === "row";
+    const state = { panels, group, panes, isRowLayout, pushed: false };
+    splitDrop.joinState = state;
+    return state;
+  }
+
+  function joinSlotRect(box, insertIdx, joinState) {
+    const gap = splitCardGap();
+    const n = joinState?.panes?.length || 2;
+    const total = n + 1;
+    const slotPct = 100 / total;
+    const reduce = n / total;
+    let slotLeftPct;
+    if (insertIdx <= 0) {
+      slotLeftPct = 0;
+    } else if (insertIdx >= n || !joinState?.isRowLayout) {
+      slotLeftPct = 100 - slotPct;
+    } else {
+      const prevPane = joinState.panes[insertIdx - 1];
+      const prevR = 100 - prevPane.right;
+      slotLeftPct = prevR * reduce;
+    }
+    const left = box.left + (slotLeftPct / 100) * (box.width + gap);
+    const width = Math.max(120, (slotPct / 100) * (box.width + gap) - gap);
+    return { left, top: box.top, width, height: Math.max(120, box.height) };
+  }
+
+  function applyJoinSplitPush(insertIdx) {
+    const js = splitDrop.joinState;
+    if (!js) {
+      return;
+    }
+    if (splitDrop.joinRestoreTimer) {
+      clearTimeout(splitDrop.joinRestoreTimer);
+      splitDrop.joinRestoreTimer = 0;
+    }
+    if (splitDrop.joinIndex === insertIdx && js.pushed) {
+      return;
+    }
+    splitDrop.joinIndex = insertIdx;
+    js.pushed = true;
+    js.panels.setAttribute("zia-split-push", "true");
+    document.getElementById("zen-splitview-overlay")?.setAttribute("zia-split-push", "true");
+
+    const n = js.panes.length;
+    const total = n + 1;
+    const slotPct = 100 / total;
+    const reduce = n / total;
+
+    for (let i = 0; i < n; i++) {
+      const p = js.panes[i];
+      const l = p.left;
+      const r = 100 - p.right;
+      const shiftRight = js.isRowLayout ? i >= insertIdx : insertIdx === 0;
+      const newL = (shiftRight ? slotPct : 0) + l * reduce;
+      const newR = (shiftRight ? slotPct : 0) + r * reduce;
+      p.container.style.inset = `${p.top}% ${(100 - newR).toFixed(4)}% ${p.bottom}% ${newL.toFixed(4)}%`;
+    }
+  }
+
+  function restoreJoinSplitPush(immediate = false, keepState = false) {
+    const js = splitDrop.joinState;
+    if (!js) {
+      return;
+    }
+    if (splitDrop.joinRestoreTimer) {
+      clearTimeout(splitDrop.joinRestoreTimer);
+      splitDrop.joinRestoreTimer = 0;
+    }
+    const overlayEl = document.getElementById("zen-splitview-overlay");
+    if (immediate) {
+      js.panels.removeAttribute("zia-split-push");
+      overlayEl?.removeAttribute("zia-split-push");
+      if (!keepState) {
+        splitDrop.joinState = null;
+        splitDrop.joinIndex = null;
+      } else {
+        js.pushed = false;
+        splitDrop.joinIndex = null;
+      }
+      return;
+    }
+    for (const p of js.panes) {
+      if (p.container.isConnected) {
+        p.container.style.inset = p.origInset;
+      }
+    }
+    js.pushed = false;
+    splitDrop.joinIndex = null;
+    if (!keepState) {
+      splitDrop.joinState = null;
+    }
+    splitDrop.joinRestoreTimer = setTimeout(() => {
+      splitDrop.joinRestoreTimer = 0;
+      if (!splitDrop.joinState?.pushed) {
+        js.panels.removeAttribute("zia-split-push");
+        overlayEl?.removeAttribute("zia-split-push");
+      }
+    }, 260);
+  }
+
+  function joinSlotAt(event, box, js) {
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
+      return null;
+    }
+    const n = js.panes.length;
+    const ratio = (event.clientX - box.left) / Math.max(1, box.width);
+    if (js.isRowLayout) {
+      return Math.min(n, Math.max(0, Math.floor(ratio * (n + 1))));
+    }
+    return ratio < 0.5 ? 0 : n;
   }
 
   function makeDiaPreviewBar(tab) {
@@ -134,14 +315,14 @@
     return bar;
   }
 
-  function startDiaSplitCard(tab, box, cursorX, cursorY) {
+  function startDiaSplitCard(tab, box, cursorX, cursorY, colCount = 2) {
     const initX = cursorX || box.left + box.width / 2;
     const initY = cursorY || box.top + box.height / 2;
 
     // Fast path: reuse the already-built, already-snapshotted card if the user
     // dragged back into the sidebar and back out onto the page in the same drag.
     const cached = splitDrop.diaCache;
-    if (cached && cached.tab === tab && cached.card?.isConnected) {
+    if (cached && cached.tab === tab && cached.colCount === colCount && cached.card?.isConnected) {
       splitDrop.dia = cached;
       cached.box = box;
       cached.targetX = initX;
@@ -167,7 +348,8 @@
 
     destroyDiaSplitCache();
     const gap = splitCardGap();
-    const paneW = Math.max(200, (box.width - gap) / 2);
+    const cols = Math.max(2, colCount || 2);
+    const paneW = Math.max(180, (box.width - gap * (cols - 1)) / cols);
     const paneH = Math.max(180, box.height);
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
@@ -215,6 +397,7 @@
 
     const state = {
       tab,
+      colCount: cols,
       card,
       bar,
       body,
@@ -274,7 +457,7 @@
       state.angVel += accel * dt;
       state.angle += state.angVel * dt;
 
-      const wantScale = splitDrop.side ? 0.58 : 0.5;
+      const wantScale = splitDrop.joinState ? 0.62 : splitDrop.side ? 0.58 : 0.5;
       state.scale += (wantScale - state.scale) * (1 - Math.exp(-18 * dt));
 
       state.applyTransform();
@@ -377,7 +560,7 @@
     setTimeout(() => card.remove(), 170);
   }
 
-  function settleDiaSplitCard(side) {
+  function settleDiaSplitCard(side, destRectOverride = null) {
     const state = splitDrop.dia || splitDrop.diaCache;
     splitDrop.dia = null;
     splitDrop.diaCache = null;
@@ -395,7 +578,7 @@
       return;
     }
     card.removeAttribute("zia-dia-hidden");
-    const dest = splitHalfRect(state.box, side);
+    const dest = destRectOverride || splitHalfRect(state.box, side);
     const sx = state.paneW > 0 ? dest.width / state.paneW : 1;
     const sy = state.paneH > 0 ? dest.height / state.paneH : 1;
     const endTx = dest.left - state.pivotX * (1 - sx);
@@ -669,9 +852,22 @@
       window.__ziaDiaSplitActive = true;
       window.__ziaHideDragThumb?.();
       document.getElementById("zia-drag-thumb")?.remove();
+      document.getElementById("zen-split-view-drag-image")?.remove();
       hideSystemDragImage(event.dataTransfer);
-      const reusing = !!(splitDrop.diaCache && splitDrop.diaCache.tab === tab && splitDrop.diaCache.card?.isConnected);
-      const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y);
+      const joinState = initJoinSplitState(target);
+      const colCount = joinState ? joinState.panes.length + 1 : 2;
+      if (joinState) {
+        overlay.setAttribute("joining-split", "true");
+      } else {
+        overlay.removeAttribute("joining-split");
+      }
+      const reusing = !!(
+        splitDrop.diaCache &&
+        splitDrop.diaCache.tab === tab &&
+        splitDrop.diaCache.colCount === colCount &&
+        splitDrop.diaCache.card?.isConnected
+      );
+      const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y, colCount);
       overlay.setAttribute("open", "true");
       if (target && gBrowser.selectedTab !== target) {
         if (reusing) {
@@ -688,6 +884,8 @@
       });
       return;
     }
+
+    overlay.removeAttribute("joining-split");
 
     window.__ziaDiaSplitActive = false;
     const picture = makeDragPicture(tab);
@@ -712,22 +910,38 @@
     });
   }
 
-  function hideSplitDrop(event, settleSide = null, keepCache = false) {
+  function hideSplitDrop(event, settleSide = null, keepCache = false, settleRect = null) {
     const overlay = splitDrop.overlay;
     window.__ziaDiaSplitActive = false;
     if (!overlay?.hasAttribute("open")) {
-      if (!keepCache && (splitDrop.dia || splitDrop.diaCache)) {
-        destroyDiaSplitCache(true);
+      if (!keepCache) {
+        if (splitDrop.dia || splitDrop.diaCache) {
+          destroyDiaSplitCache(true);
+        }
+        if (splitDrop.joinState) {
+          restoreJoinSplitPush(false, false);
+        }
       }
       return;
     }
     overlay.removeAttribute("shown");
     overlay.removeAttribute("open");
+    overlay.removeAttribute("joining-split");
     splitDrop.thumb?.removeAttribute("following");
     setDropSide(null);
+    if (splitDrop.joinState) {
+      if (settleSide) {
+        // Dropping into the existing split: clear transition flag without
+        // snapping panes back, since splitTabToSide immediately applies the
+        // exact same layout geometry.
+        restoreJoinSplitPush(true, false);
+      } else {
+        restoreJoinSplitPush(false, keepCache);
+      }
+    }
     if (splitDrop.dia || splitDrop.diaCache) {
       if (settleSide) {
-        settleDiaSplitCard(settleSide);
+        settleDiaSplitCard(settleSide, settleRect);
       } else if (keepCache) {
         pauseDiaSplitCard();
       } else {
@@ -808,6 +1022,20 @@
       lastCursor.y = event.clientY;
       updateDiaSplitCard(event.clientX, event.clientY);
       hideSystemDragImage(event.dataTransfer, false);
+      if (splitDrop.joinState) {
+        const box = splitDrop.pageBox || splitHostBox();
+        const slotIdx = joinSlotAt(event, box, splitDrop.joinState);
+        if (slotIdx != null) {
+          if (slotIdx !== splitDrop.joinIndex) {
+            Services.zen?.playHapticFeedback?.();
+          }
+          applyJoinSplitPush(slotIdx);
+          splitDrop.side = slotIdx === 0 ? "left" : "right";
+        } else {
+          splitDrop.side = null;
+        }
+        return;
+      }
     } else {
       movePicture(event.clientX, event.clientY);
       if (splitDrop.thumb?.hasAttribute("following")) {
@@ -835,22 +1063,26 @@
     const target = splitDrop.target;
     const side = splitDrop.side;
     const isDia = splitDrop.mode === "dia";
+    const js = splitDrop.joinState;
+    const joinIndex = js && splitDrop.joinIndex != null ? splitDrop.joinIndex : null;
+    const box = splitDrop.pageBox || splitHostBox();
+    const settleRect = isDia && js && joinIndex != null ? joinSlotRect(box, joinIndex, js) : null;
     event.preventDefault();
     event.stopPropagation();
-    hideSplitDrop(event, isDia && tab && side ? side : null);
+    hideSplitDrop(event, isDia && tab && side ? side : null, false, settleRect);
     if (!tab || !side) {
       return;
     }
     setTimeout(() => {
       try {
-        splitTabToSide(tab, side, target);
+        splitTabToSide(tab, side, target, joinIndex);
       } catch (err) {
         console.error("[Zia] Split on drop failed:", err);
       }
     }, 0);
   }
 
-  function splitTabToSide(tab, side, onTab = gBrowser.selectedTab) {
+  function splitTabToSide(tab, side, onTab = gBrowser.selectedTab, joinIndex = null) {
     const splitter = window.gZenViewSplitter;
     const glance = window.gZenGlanceManager;
     const base = onTab && !onTab.closing ? onTab : gBrowser.selectedTab;
@@ -876,6 +1108,28 @@
 
     const left = side === "left";
     splitter.splitTabs(left ? [dragged, target] : [target, dragged], "vsep", left ? 0 : 1);
+
+    // If joining an existing split view at a specific column slot (left, middle,
+    // or right), place the new pane at that exact column index in layoutTree.
+    if (joinIndex != null) {
+      try {
+        const group = splitter._data?.find?.((g) => g.tabs.includes(dragged));
+        const newNode = splitter.getSplitNodeFromTab?.(dragged);
+        const children = group?.layoutTree?.children;
+        if (children && newNode && newNode.parent === group.layoutTree) {
+          const curIdx = children.indexOf(newNode);
+          const wantIdx = Math.max(0, Math.min(children.length - 1, joinIndex));
+          if (curIdx !== -1 && curIdx !== wantIdx) {
+            children.splice(curIdx, 1);
+            children.splice(wantIdx, 0, newNode);
+            splitter.applyGridLayout(group.layoutTree);
+          }
+        }
+      } catch (err) {
+        noteError("split drop cards: place joined split pane", err);
+      }
+    }
+
     gBrowser.selectedTab = dragged;
   }
 
@@ -1044,6 +1298,7 @@
           if (overPage) {
             gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
             event.preventDefault();
+            event.stopPropagation();
             if (event.dataTransfer) {
               event.dataTransfer.dropEffect = "move";
             }
