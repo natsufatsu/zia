@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.118] — 2026-12-18
+
+### Changed
+- **Restored non-transparent matte new tab look** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.css`](newtab/newtab.css), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/css/02-address-bar.css`](src/css/02-address-bar.css), [`src/css/12-split-panes-and-bottom-address-bar.css`](src/css/12-split-panes-and-bottom-address-bar.css)):
+  - Reverted the transparent `<browser>` / toolbar, smoked-glass card scrim, and composer drop shadow back to the **v2.122.114** opaque matte styling and synced `spaceA`/`spaceB` toolbar colors.
+  - Kept **per-space new tab favorites** and the relaxed saturation threshold (`0.14` → `0.05`) so muted spaces like sage green stay tinted.
+
 ## [2.122.117] — 2026-12-18
 
 ### Fixed
