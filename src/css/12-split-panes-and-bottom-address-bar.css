@@ -629,8 +629,7 @@
     border-top: 1px solid var(--zia-separator) !important;
   }
 
-  & #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
-    background-color: transparent !important;
+  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
     border-top-color: transparent !important;
   }
 

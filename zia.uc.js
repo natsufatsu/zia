@@ -2980,10 +2980,10 @@
           bgBase: rgbHex(mixRgb([244, 245, 248], tint, 0.08)),
           spaceA: rgbHex(mixRgb([248, 249, 252], tint, 0.1)),
           spaceB: rgbHex(mixRgb([236, 239, 245], tint, 0.11)),
-          cardBg: rgbHex(mixRgb([252, 253, 255], tint, 0.05)),
-          cardBgFocus: "#ffffff",
-          cardBorder: `rgba(${accent.join(", ")}, 0.18)`,
-          cardBorderFocus: `rgba(${accent.join(", ")}, 0.3)`,
+          cardBg: `rgba(255, 255, 255, 0.72)`,
+          cardBgFocus: `rgba(255, 255, 255, 0.88)`,
+          cardBorder: `rgba(${accent.join(", ")}, 0.16)`,
+          cardBorderFocus: `rgba(${accent.join(", ")}, 0.28)`,
         };
       } else {
         theme = {
@@ -2995,38 +2995,23 @@
           bgBase: "#f3f4f6",
           spaceA: "#f7f8fa",
           spaceB: "#eaecf0",
-          cardBg: "#fcfdfe",
-          cardBgFocus: "#ffffff",
-          cardBorder: "rgba(20, 24, 34, 0.12)",
-          cardBorderFocus: "rgba(20, 24, 34, 0.24)",
+          cardBg: "rgba(255, 255, 255, 0.74)",
+          cardBgFocus: "rgba(255, 255, 255, 0.9)",
+          cardBorder: "rgba(20, 24, 34, 0.1)",
+          cardBorderFocus: "rgba(20, 24, 34, 0.22)",
         };
       }
     } else if (colored) {
-      // Solid opaque composer with strong figure-ground separation over the
-      // scrimmed backdrop: lift above dark spaces (Dia-style), or drop cleanly
-      // below brighter spaces like Sol/School so it never reads like tinted glass.
+      // Calm Dia-style matte pairing: deep muted background in the space's hue,
+      // and a clean lifted surface of the same hue for the composer (not neon, not muddy grey).
       const tint = [raw[0], raw[1], raw[2]];
       const accent = mixRgb(tint, [220, 232, 246], 0.25);
       const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
       const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
-      const toLinear = (v) => {
-        const s = v / 255;
-        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-      };
-      const scrimmed = tint.map((c) => Math.round(c * 0.62));
-      const scrimmedLum = 0.2126 * toLinear(scrimmed[0]) + 0.7152 * toLinear(scrimmed[1]) + 0.0722 * toLinear(scrimmed[2]);
-      let card;
-      if (scrimmedLum < 0.045) {
-        const mx = Math.max(tint[0], tint[1], tint[2], 1);
-        const scale = 84 / mx;
-        const scaled = tint.map((c) => Math.min(255, Math.round(c * scale)));
-        card = mixRgb([44, 44, 46], scaled, 0.56);
-      } else {
-        card = mixRgb([24, 25, 27], tint, 0.1);
-      }
-      const cardFocus = mixRgb(card, [255, 255, 255], 0.04);
-      const borderRgb = mixRgb(tint, [235, 244, 255], 0.45);
+      const card = mixRgb([38, 44, 54], tint, 0.34);
+      const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
+      const borderRgb = mixRgb(tint, [235, 244, 255], 0.55);
       theme = {
         light: false,
         accent: rgbHex(accent),
@@ -3038,8 +3023,8 @@
         spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
         cardBg: rgbHex(card),
         cardBgFocus: rgbHex(cardFocus),
-        cardBorder: `rgba(${borderRgb.join(", ")}, 0.11)`,
-        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.22)`,
+        cardBorder: `rgba(${borderRgb.join(", ")}, 0.16)`,
+        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.28)`,
       };
     } else {
       theme = {
@@ -3051,10 +3036,10 @@
         bgBase: "#201d21",
         spaceA: "#252125",
         spaceB: "#1a171b",
-        cardBg: "#38363a",
-        cardBgFocus: "#3f3d42",
-        cardBorder: "rgba(255, 255, 255, 0.11)",
-        cardBorderFocus: "rgba(255, 255, 255, 0.22)",
+        cardBg: "#302b30",
+        cardBgFocus: "#353035",
+        cardBorder: "rgba(255, 255, 255, 0.13)",
+        cardBorderFocus: "rgba(255, 255, 255, 0.24)",
       };
     }
 
@@ -3062,30 +3047,10 @@
     return theme;
   }
 
-  function syncNewTabBrowserTransparency(browser, uriOverride = null) {
-    if (!browser) {
-      return false;
-    }
-    const targetUri = uriOverride || browser.currentURI;
-    const shouldBeTransparent = newTabDiaPageEnabled() && isZiaNewTab(targetUri);
-    if (shouldBeTransparent) {
-      if (!browser.hasAttribute("zia-transparent-newtab")) {
-        browser.setAttribute("zia-transparent-newtab", "true");
-      }
-      if (browser.getAttribute("transparent") !== "true") {
-        browser.setAttribute("transparent", "true");
-      }
-    } else if (browser.hasAttribute("zia-transparent-newtab")) {
-      browser.removeAttribute("zia-transparent-newtab");
-      browser.removeAttribute("transparent");
-    }
-    return shouldBeTransparent;
-  }
-
   function applyNewTabToolbarColor(theme = null) {
     const wrapper = document.getElementById("zen-appcontent-wrapper");
     const browser = gBrowser?.selectedBrowser;
-    const onNewTab = syncNewTabBrowserTransparency(browser);
+    const onNewTab = !!browser && isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled();
     if (wrapper) {
       if (onNewTab) {
         wrapper.setAttribute("zia-on-newtab", "true");
@@ -3097,10 +3062,11 @@
       return false;
     }
     const resolved = theme || currentNewTabTheme();
-    // Toolbar stays transparent over #zen-browser-background via CSS; feed a
-    // matching dark/light tone (<= BLACKISH for dark mode) so toolbar ink stays
-    // crisp white/dark instead of dimmed gray.
-    applyColor(resolved.light ? [247, 248, 250] : [0, 0, 0]);
+    const edgeHex = urlbarAtBottom() ? resolved.spaceB : resolved.spaceA;
+    const rgb = hexToRgb(edgeHex);
+    if (rgb) {
+      applyColor(rgb);
+    }
     return true;
   }
 
@@ -3698,8 +3664,6 @@
       return;
     }
     ZIA_NEWTAB_DOCS.add(doc);
-    syncNewTabBrowserTransparency(doc.defaultView?.browsingContext?.embedderElement);
-    applyNewTabToolbarColor();
 
     const onRequest = async (event) => {
       let msg;
@@ -3878,29 +3842,13 @@
     };
     Services.obs.addObserver(onSearchEngineModified, "browser-search-engine-modified");
 
-    const transparencyListener = {
-      onLocationChange(browser, _webProgress, _request, location, flags) {
-        if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
-          return;
-        }
-        syncNewTabBrowserTransparency(browser, location);
-        if (browser === gBrowser?.selectedBrowser) {
-          applyNewTabToolbarColor();
-        }
-      },
-    };
-    gBrowser.addTabsProgressListener(transparencyListener);
-
     // Attach to any Zia new tab already loaded in this window
     for (const tab of gBrowser.tabs || []) {
-      const browser = tab.linkedBrowser;
-      syncNewTabBrowserTransparency(browser);
-      const doc = browser?.contentDocument;
+      const doc = tab.linkedBrowser?.contentDocument;
       if (doc && isZiaNewTab(doc.documentURI)) {
         attachZiaNewTabDoc(doc);
       }
     }
-    applyNewTabToolbarColor();
 
     window.addEventListener(
       "unload",
@@ -3908,17 +3856,9 @@
         Services.obs.removeObserver(onDocument, "document-element-inserted");
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
-        gBrowser.removeTabsProgressListener(transparencyListener);
         wsTabObserver.disconnect();
         rootObserver.disconnect();
         bgObserver?.disconnect();
-        for (const tab of gBrowser.tabs || []) {
-          const browser = tab.linkedBrowser;
-          if (browser?.hasAttribute("zia-transparent-newtab")) {
-            browser.removeAttribute("zia-transparent-newtab");
-            browser.removeAttribute("transparent");
-          }
-        }
         if (addedInitialPage) {
           try {
             const initial = window.gInitialPages;

@@ -51,18 +51,6 @@
     }
   }
 
-  /* On Zia's transparent new tab, keep the address bar hover/focus a subtle
-     translucent wash matching the space backdrop rather than an opaque strip. */
-  :root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
-    background: rgba(255, 255, 255, 0.09) !important;
-    background-color: rgba(255, 255, 255, 0.09) !important;
-  }
-
-  :root[zia-light]:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #urlbar:is(:hover, [focused]):not([breakout-extend]) > .urlbar-background {
-    background: rgba(0, 0, 0, 0.06) !important;
-    background-color: rgba(0, 0, 0, 0.06) !important;
-  }
-
   /* The floating address bar's row is Zen's 62px (15px above and below the
      text), but with nothing listed under it the bar itself stayed 52px, so
      its background was 10px short at the bottom and the address and icon sat
