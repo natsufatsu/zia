@@ -2166,10 +2166,21 @@
 
     const showThumb = (x, y) => {
       clearTimeout(thumbTimer);
+      if (window.__ziaDiaSplitActive) {
+        if (thumb) {
+          thumb.remove();
+          thumb = null;
+        }
+        if (!drag.moving.hasAttribute("zia-drag-away")) {
+          tap();
+          drag.moving.setAttribute("zia-drag-away", "true");
+        }
+        return;
+      }
       if (!thumb) {
         thumb = document.createElementNS(XHTML_NS, "div");
         thumb.id = "zia-drag-thumb";
-        fitThumb(thumb, (bgOf(drag.tab) || drag.moving).getBoundingClientRect());
+        fitThumb(thumb, boundsOf(bgOf(drag.tab) || drag.moving));
         root.appendChild(thumb);
         thumb.getBoundingClientRect();
       }
@@ -2186,7 +2197,13 @@
     };
 
     const hideThumb = (instant = false) => {
-      if (!thumb || thumb.hasAttribute("zia-leaving")) {
+      if (!thumb) {
+        if (drag?.moving?.hasAttribute("zia-drag-away")) {
+          drag.moving.removeAttribute("zia-drag-away");
+        }
+        return;
+      }
+      if (thumb.hasAttribute("zia-leaving")) {
         return;
       }
       const leaving = thumb;
@@ -2203,7 +2220,7 @@
         return;
       }
       leaving.setAttribute("zia-leaving", "true");
-      fitThumb(leaving, (bgOf(drag.tab) || moving).getBoundingClientRect());
+      fitThumb(leaving, boundsOf(bgOf(drag.tab) || moving));
       thumbTimer = setTimeout(done, THUMB_MS);
     };
 
@@ -3675,12 +3692,24 @@
     // its page's picture, as a tab does, and back into its tile coming back
     // (it stayed a tile out there)
     const essentialThumb = (state, point) => {
+      if (window.__ziaDiaSplitActive) {
+        if (state.thumb) {
+          clearTimeout(state.thumbTimer);
+          state.thumb.remove();
+          state.thumb = null;
+        }
+        if (!state.copy.hasAttribute("zia-over-page")) {
+          state.copy.setAttribute("zia-over-page", "true");
+          tap();
+        }
+        return;
+      }
       if (!state.thumb || state.thumb.hasAttribute("zia-leaving")) {
         clearTimeout(state.thumbTimer);
         state.thumb?.remove();
         const node = document.createElementNS(XHTML_NS, "div");
         node.id = "zia-drag-thumb";
-        fitThumb(node, state.copy.getBoundingClientRect());
+        fitThumb(node, boundsOf(state.copy));
         root.appendChild(node);
         node.getBoundingClientRect();
         state.thumb = node;
@@ -3695,11 +3724,15 @@
     };
     const essentialThumbBack = (state) => {
       const node = state.thumb;
-      if (!node || node.hasAttribute("zia-leaving")) {
+      if (!node) {
+        state.copy?.removeAttribute("zia-over-page");
+        return;
+      }
+      if (node.hasAttribute("zia-leaving")) {
         return;
       }
       node.setAttribute("zia-leaving", "true");
-      fitThumb(node, state.copy.getBoundingClientRect());
+      fitThumb(node, boundsOf(state.copy));
       state.thumbTimer = setTimeout(() => {
         node.remove();
         if (state.thumb === node) {

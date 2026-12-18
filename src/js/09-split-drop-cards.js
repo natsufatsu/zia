@@ -22,6 +22,9 @@
     pageBox: null, // the page's box, measured once a drag
     mode: "cards",
     dia: null,
+    diaCache: null,
+    diaGap: null,
+    diaFallbackBg: null,
   };
 
   function splitDropStyle() {
@@ -33,12 +36,21 @@
   }
 
   function splitCardGap() {
+    if (splitDrop.diaGap != null) {
+      return splitDrop.diaGap;
+    }
     const raw = parseFloat(getComputedStyle(root).getPropertyValue("--zia-card-gap"));
-    return Number.isFinite(raw) ? raw : 6;
+    splitDrop.diaGap = Number.isFinite(raw) ? raw : 6;
+    return splitDrop.diaGap;
   }
 
   function splitHostBox() {
     const host = document.getElementById("zen-appcontent-wrapper") || gBrowser.tabbox;
+    try {
+      if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+        return window.windowUtils.getBoundsWithoutFlushing(host);
+      }
+    } catch {}
     return host.getBoundingClientRect();
   }
 
@@ -122,14 +134,44 @@
   }
 
   function startDiaSplitCard(tab, box, cursorX, cursorY) {
-    cancelDiaSplitCard(true);
+    const initX = cursorX || box.left + box.width / 2;
+    const initY = cursorY || box.top + box.height / 2;
+
+    // Fast path: reuse the already-built, already-snapshotted card if the user
+    // dragged back into the sidebar and back out onto the page in the same drag.
+    const cached = splitDrop.diaCache;
+    if (cached && cached.tab === tab && cached.card?.isConnected) {
+      splitDrop.dia = cached;
+      cached.box = box;
+      cached.targetX = initX;
+      cached.targetY = initY;
+      cached.smoothX = initX;
+      cached.smoothY = initY;
+      cached.lastX = initX;
+      cached.frameDx = 0;
+      cached.smoothVx = 0;
+      cached.angle = 0;
+      cached.angVel = 0;
+      cached.scale = 0.36;
+      cached.active = true;
+      cached.lastTime = performance.now();
+      cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
+      cached.card.removeAttribute("zia-dia-hidden");
+      cached.applyTransform();
+      if (!cached.rafId) {
+        cached.rafId = requestAnimationFrame(cached.tick);
+      }
+      return cached.shotPromise || Promise.resolve(true);
+    }
+
+    destroyDiaSplitCache();
     const gap = splitCardGap();
     const paneW = Math.max(200, (box.width - gap) / 2);
     const paneH = Math.max(180, box.height);
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
 
-    const fallbackBg = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)";
+    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
     const card = document.createElementNS(XHTML_NS, "div");
     card.className = "zia-drag-card zia-split-create-card";
     card.style.left = "0px";
@@ -170,9 +212,8 @@
     card.appendChild(body);
     root.appendChild(card);
 
-    const initX = cursorX || box.left + box.width / 2;
-    const initY = cursorY || box.top + box.height / 2;
     const state = {
+      tab,
       card,
       bar,
       body,
@@ -195,21 +236,23 @@
       rafId: 0,
       lastTime: performance.now(),
       active: true,
+      shotPromise: null,
+      applyTransform: null,
+      tick: null,
     };
-    splitDrop.dia = state;
 
     const MAX_TILT = 14;
     const TILT_GAIN = 0.0095;
     const SPRING_K = 190;
     const SPRING_C = 20;
 
-    const applyTransform = () => {
+    state.applyTransform = () => {
       const tx = state.smoothX - state.pivotX;
       const ty = state.smoothY - state.pivotY;
       card.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotate(${state.angle.toFixed(2)}deg) scale(${state.scale.toFixed(4)})`;
     };
 
-    const tick = (now) => {
+    state.tick = (now) => {
       state.rafId = 0;
       if (!state.active) {
         return;
@@ -233,19 +276,21 @@
       const wantScale = splitDrop.side ? 0.58 : 0.5;
       state.scale += (wantScale - state.scale) * (1 - Math.exp(-18 * dt));
 
-      applyTransform();
-      state.rafId = requestAnimationFrame(tick);
+      state.applyTransform();
+      state.rafId = requestAnimationFrame(state.tick);
     };
 
-    applyTransform();
-    state.rafId = requestAnimationFrame(tick);
+    splitDrop.dia = state;
+    splitDrop.diaCache = state;
+    state.applyTransform();
+    state.rafId = requestAnimationFrame(state.tick);
 
-    // Async site-color sampling + live high-res page snapshot (same pipeline as startPaneDrag)
+    // Async site-color sampling + live high-res page snapshot (once per drag!)
     const browser = tab?.linkedBrowser;
     const colorPromise = browser
       ? sampleTopColor(browser)
           .then((reading) => {
-            if (!reading?.rgb || splitDrop.dia !== state) {
+            if (!reading?.rgb || splitDrop.diaCache !== state) {
               return fallbackBg;
             }
             const bg = cssColor(reading.rgb);
@@ -273,6 +318,7 @@
         )
       : Promise.resolve(false);
 
+    state.shotPromise = shotPromise;
     return shotPromise;
   }
 
@@ -290,12 +336,27 @@
     state.targetY = y;
   }
 
-  function cancelDiaSplitCard(immediate = false) {
+  function pauseDiaSplitCard() {
     const state = splitDrop.dia;
     if (!state) {
       return;
     }
     splitDrop.dia = null;
+    state.active = false;
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+    state.card?.setAttribute("zia-dia-hidden", "true");
+  }
+
+  function destroyDiaSplitCache(immediate = true) {
+    const state = splitDrop.dia || splitDrop.diaCache;
+    splitDrop.dia = null;
+    splitDrop.diaCache = null;
+    if (!state) {
+      return;
+    }
     state.active = false;
     state.shotCanvas.__ziaPending = false;
     if (state.rafId) {
@@ -306,7 +367,7 @@
     if (!card?.isConnected) {
       return;
     }
-    if (immediate) {
+    if (immediate || card.hasAttribute("zia-dia-hidden")) {
       card.remove();
       return;
     }
@@ -315,11 +376,12 @@
   }
 
   function settleDiaSplitCard(side) {
-    const state = splitDrop.dia;
+    const state = splitDrop.dia || splitDrop.diaCache;
+    splitDrop.dia = null;
+    splitDrop.diaCache = null;
     if (!state) {
       return;
     }
-    splitDrop.dia = null;
     state.active = false;
     state.shotCanvas.__ziaPending = false;
     if (state.rafId) {
@@ -330,6 +392,7 @@
     if (!card?.isConnected) {
       return;
     }
+    card.removeAttribute("zia-dia-hidden");
     const dest = splitHalfRect(state.box, side);
     const sx = state.paneW > 0 ? dest.width / state.paneW : 1;
     const sy = state.paneH > 0 ? dest.height / state.paneH : 1;
@@ -464,6 +527,12 @@
   let lastBlankAt = 0;
 
   function hideSystemDragImage(dt, force = true) {
+    // When Dia tab dragging is enabled, 28-tab-dragging.js already blanked the
+    // OS drag image on dragstart; skipping updateDragImage avoids synchronous
+    // Win32 OLE bitmap rasterization RPCs on every sidebar <-> page crossing.
+    if (featureOn("dia-tab-drag")) {
+      return;
+    }
     if (!dt || (!force && Date.now() - lastBlankAt < 250)) {
       return;
     }
@@ -562,9 +631,11 @@
     const overlay = ensureSplitOverlay();
     const mode = splitDropStyle();
     splitDrop.mode = mode;
-    overlay.setAttribute("style-mode", mode);
+    if (overlay.getAttribute("style-mode") !== mode) {
+      overlay.setAttribute("style-mode", mode);
+    }
 
-    const box = mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || (mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect());
     overlay.style.setProperty("--zia-drop-left", `${box.left}px`);
     overlay.style.setProperty("--zia-drop-top", `${box.top}px`);
     overlay.style.setProperty("--zia-drop-width", `${box.width}px`);
@@ -586,11 +657,14 @@
     };
 
     if (mode === "dia") {
-      root.setAttribute("zia-split-dia-dragging", "true");
+      window.__ziaDiaSplitActive = true;
       hideSystemDragImage(event.dataTransfer);
+      const reusing = !!(splitDrop.diaCache && splitDrop.diaCache.tab === tab && splitDrop.diaCache.card?.isConnected);
       const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y);
-      shot.finally(showTarget);
-      setTimeout(showTarget, 450);
+      if (!reusing) {
+        shot.finally(showTarget);
+        setTimeout(showTarget, 450);
+      }
       overlay.setAttribute("open", "true");
       requestAnimationFrame(() => {
         if (overlay.hasAttribute("open")) {
@@ -600,7 +674,7 @@
       return;
     }
 
-    root.removeAttribute("zia-split-dia-dragging");
+    window.__ziaDiaSplitActive = false;
     const picture = makeDragPicture(tab);
     picture.finally(showTarget);
     setTimeout(showTarget, 450);
@@ -623,28 +697,29 @@
     });
   }
 
-  function hideSplitDrop(event, settleSide = null) {
+  function hideSplitDrop(event, settleSide = null, keepCache = false) {
     const overlay = splitDrop.overlay;
+    window.__ziaDiaSplitActive = false;
     if (!overlay?.hasAttribute("open")) {
-      root.removeAttribute("zia-split-dia-dragging");
-      if (splitDrop.dia) {
-        cancelDiaSplitCard(true);
+      if (!keepCache && (splitDrop.dia || splitDrop.diaCache)) {
+        destroyDiaSplitCache(true);
       }
       return;
     }
     overlay.removeAttribute("shown");
     overlay.removeAttribute("open");
-    root.removeAttribute("zia-split-dia-dragging");
     splitDrop.thumb?.removeAttribute("following");
     setDropSide(null);
-    if (splitDrop.dia) {
+    if (splitDrop.dia || splitDrop.diaCache) {
       if (settleSide) {
         settleDiaSplitCard(settleSide);
+      } else if (keepCache) {
+        pauseDiaSplitCard();
       } else {
-        cancelDiaSplitCard(false);
+        destroyDiaSplitCache(false);
       }
     }
-    if (splitDrop.dragImageSet && event?.dataTransfer) {
+    if (splitDrop.dragImageSet && !featureOn("dia-tab-drag") && event?.dataTransfer) {
       try {
         const original = gBrowser.tabContainer.tabDragAndDrop?.originalDragImageArgs;
         if (original) {
@@ -655,7 +730,9 @@
       }
     }
     splitDrop.tab = null;
-    splitDrop.target = null;
+    if (!keepCache) {
+      splitDrop.target = null;
+    }
     splitDrop.dragImageSet = false;
   }
 
@@ -695,7 +772,7 @@
   }
 
   function sideAt(event) {
-    const box = splitDrop.mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || (splitDrop.mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect());
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
       return null;
     }
@@ -806,7 +883,7 @@
           if (overPage) {
             gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
           } else if (splitDrop.mode === "dia") {
-            hideSplitDrop(event);
+            hideSplitDrop(event, null, true);
             return;
           }
           followDrag(event);
@@ -816,7 +893,7 @@
           return;
         }
         const tab = draggedTabOf(event);
-        const target = tab && splitTargetFor(tab);
+        const target = splitDrop.target || (tab && splitTargetFor(tab));
         if (tab && canSplitWith(tab, target)) {
           splitDrop.target = target;
           gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
@@ -828,9 +905,20 @@
       },
       true
     );
-    window.addEventListener("dragend", hideSplitDrop, true);
-    window.addEventListener("dragend", () => (splitDrop.pageBox = null), true);
-    window.addEventListener("drop", () => (splitDrop.pageBox = null), true);
+    const clearDragState = () => {
+      splitDrop.pageBox = null;
+      splitDrop.diaGap = null;
+      splitDrop.diaFallbackBg = null;
+      destroyDiaSplitCache(true);
+    };
+    window.addEventListener("dragend", (event) => {
+      hideSplitDrop(event);
+      clearDragState();
+    }, true);
+    window.addEventListener("drop", () => {
+      splitDrop.pageBox = null;
+      splitDrop.diaGap = null;
+    }, true);
 
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
       splitDrop.lastSelect = { tab: event.target, previous: event.detail?.previousTab || null, time: Date.now() };
@@ -839,7 +927,7 @@
       "dragstart",
       () => {
         splitDrop.dragStartedAt = Date.now();
-        splitDrop.pageBox = null;
+        clearDragState();
       },
       true
     );

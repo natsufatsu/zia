@@ -371,6 +371,12 @@
     }
   }
 
+  &[zia-dia-hidden="true"] {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    transition: none !important;
+  }
+
   &.zia-split-create-dismissing {
     transition: opacity 150ms ease, scale 150ms ease !important;
     opacity: 0 !important;

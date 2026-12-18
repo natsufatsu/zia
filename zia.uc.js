@@ -5635,6 +5635,9 @@
     pageBox: null, // the page's box, measured once a drag
     mode: "cards",
     dia: null,
+    diaCache: null,
+    diaGap: null,
+    diaFallbackBg: null,
   };
 
   function splitDropStyle() {
@@ -5646,12 +5649,21 @@
   }
 
   function splitCardGap() {
+    if (splitDrop.diaGap != null) {
+      return splitDrop.diaGap;
+    }
     const raw = parseFloat(getComputedStyle(root).getPropertyValue("--zia-card-gap"));
-    return Number.isFinite(raw) ? raw : 6;
+    splitDrop.diaGap = Number.isFinite(raw) ? raw : 6;
+    return splitDrop.diaGap;
   }
 
   function splitHostBox() {
     const host = document.getElementById("zen-appcontent-wrapper") || gBrowser.tabbox;
+    try {
+      if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+        return window.windowUtils.getBoundsWithoutFlushing(host);
+      }
+    } catch {}
     return host.getBoundingClientRect();
   }
 
@@ -5735,14 +5747,44 @@
   }
 
   function startDiaSplitCard(tab, box, cursorX, cursorY) {
-    cancelDiaSplitCard(true);
+    const initX = cursorX || box.left + box.width / 2;
+    const initY = cursorY || box.top + box.height / 2;
+
+    // Fast path: reuse the already-built, already-snapshotted card if the user
+    // dragged back into the sidebar and back out onto the page in the same drag.
+    const cached = splitDrop.diaCache;
+    if (cached && cached.tab === tab && cached.card?.isConnected) {
+      splitDrop.dia = cached;
+      cached.box = box;
+      cached.targetX = initX;
+      cached.targetY = initY;
+      cached.smoothX = initX;
+      cached.smoothY = initY;
+      cached.lastX = initX;
+      cached.frameDx = 0;
+      cached.smoothVx = 0;
+      cached.angle = 0;
+      cached.angVel = 0;
+      cached.scale = 0.36;
+      cached.active = true;
+      cached.lastTime = performance.now();
+      cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
+      cached.card.removeAttribute("zia-dia-hidden");
+      cached.applyTransform();
+      if (!cached.rafId) {
+        cached.rafId = requestAnimationFrame(cached.tick);
+      }
+      return cached.shotPromise || Promise.resolve(true);
+    }
+
+    destroyDiaSplitCache();
     const gap = splitCardGap();
     const paneW = Math.max(200, (box.width - gap) / 2);
     const paneH = Math.max(180, box.height);
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
 
-    const fallbackBg = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)";
+    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
     const card = document.createElementNS(XHTML_NS, "div");
     card.className = "zia-drag-card zia-split-create-card";
     card.style.left = "0px";
@@ -5783,9 +5825,8 @@
     card.appendChild(body);
     root.appendChild(card);
 
-    const initX = cursorX || box.left + box.width / 2;
-    const initY = cursorY || box.top + box.height / 2;
     const state = {
+      tab,
       card,
       bar,
       body,
@@ -5808,21 +5849,23 @@
       rafId: 0,
       lastTime: performance.now(),
       active: true,
+      shotPromise: null,
+      applyTransform: null,
+      tick: null,
     };
-    splitDrop.dia = state;
 
     const MAX_TILT = 14;
     const TILT_GAIN = 0.0095;
     const SPRING_K = 190;
     const SPRING_C = 20;
 
-    const applyTransform = () => {
+    state.applyTransform = () => {
       const tx = state.smoothX - state.pivotX;
       const ty = state.smoothY - state.pivotY;
       card.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotate(${state.angle.toFixed(2)}deg) scale(${state.scale.toFixed(4)})`;
     };
 
-    const tick = (now) => {
+    state.tick = (now) => {
       state.rafId = 0;
       if (!state.active) {
         return;
@@ -5846,19 +5889,21 @@
       const wantScale = splitDrop.side ? 0.58 : 0.5;
       state.scale += (wantScale - state.scale) * (1 - Math.exp(-18 * dt));
 
-      applyTransform();
-      state.rafId = requestAnimationFrame(tick);
+      state.applyTransform();
+      state.rafId = requestAnimationFrame(state.tick);
     };
 
-    applyTransform();
-    state.rafId = requestAnimationFrame(tick);
+    splitDrop.dia = state;
+    splitDrop.diaCache = state;
+    state.applyTransform();
+    state.rafId = requestAnimationFrame(state.tick);
 
-    // Async site-color sampling + live high-res page snapshot (same pipeline as startPaneDrag)
+    // Async site-color sampling + live high-res page snapshot (once per drag!)
     const browser = tab?.linkedBrowser;
     const colorPromise = browser
       ? sampleTopColor(browser)
           .then((reading) => {
-            if (!reading?.rgb || splitDrop.dia !== state) {
+            if (!reading?.rgb || splitDrop.diaCache !== state) {
               return fallbackBg;
             }
             const bg = cssColor(reading.rgb);
@@ -5886,6 +5931,7 @@
         )
       : Promise.resolve(false);
 
+    state.shotPromise = shotPromise;
     return shotPromise;
   }
 
@@ -5903,12 +5949,27 @@
     state.targetY = y;
   }
 
-  function cancelDiaSplitCard(immediate = false) {
+  function pauseDiaSplitCard() {
     const state = splitDrop.dia;
     if (!state) {
       return;
     }
     splitDrop.dia = null;
+    state.active = false;
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
+    }
+    state.card?.setAttribute("zia-dia-hidden", "true");
+  }
+
+  function destroyDiaSplitCache(immediate = true) {
+    const state = splitDrop.dia || splitDrop.diaCache;
+    splitDrop.dia = null;
+    splitDrop.diaCache = null;
+    if (!state) {
+      return;
+    }
     state.active = false;
     state.shotCanvas.__ziaPending = false;
     if (state.rafId) {
@@ -5919,7 +5980,7 @@
     if (!card?.isConnected) {
       return;
     }
-    if (immediate) {
+    if (immediate || card.hasAttribute("zia-dia-hidden")) {
       card.remove();
       return;
     }
@@ -5928,11 +5989,12 @@
   }
 
   function settleDiaSplitCard(side) {
-    const state = splitDrop.dia;
+    const state = splitDrop.dia || splitDrop.diaCache;
+    splitDrop.dia = null;
+    splitDrop.diaCache = null;
     if (!state) {
       return;
     }
-    splitDrop.dia = null;
     state.active = false;
     state.shotCanvas.__ziaPending = false;
     if (state.rafId) {
@@ -5943,6 +6005,7 @@
     if (!card?.isConnected) {
       return;
     }
+    card.removeAttribute("zia-dia-hidden");
     const dest = splitHalfRect(state.box, side);
     const sx = state.paneW > 0 ? dest.width / state.paneW : 1;
     const sy = state.paneH > 0 ? dest.height / state.paneH : 1;
@@ -6077,6 +6140,12 @@
   let lastBlankAt = 0;
 
   function hideSystemDragImage(dt, force = true) {
+    // When Dia tab dragging is enabled, 28-tab-dragging.js already blanked the
+    // OS drag image on dragstart; skipping updateDragImage avoids synchronous
+    // Win32 OLE bitmap rasterization RPCs on every sidebar <-> page crossing.
+    if (featureOn("dia-tab-drag")) {
+      return;
+    }
     if (!dt || (!force && Date.now() - lastBlankAt < 250)) {
       return;
     }
@@ -6175,9 +6244,11 @@
     const overlay = ensureSplitOverlay();
     const mode = splitDropStyle();
     splitDrop.mode = mode;
-    overlay.setAttribute("style-mode", mode);
+    if (overlay.getAttribute("style-mode") !== mode) {
+      overlay.setAttribute("style-mode", mode);
+    }
 
-    const box = mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || (mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect());
     overlay.style.setProperty("--zia-drop-left", `${box.left}px`);
     overlay.style.setProperty("--zia-drop-top", `${box.top}px`);
     overlay.style.setProperty("--zia-drop-width", `${box.width}px`);
@@ -6199,11 +6270,14 @@
     };
 
     if (mode === "dia") {
-      root.setAttribute("zia-split-dia-dragging", "true");
+      window.__ziaDiaSplitActive = true;
       hideSystemDragImage(event.dataTransfer);
+      const reusing = !!(splitDrop.diaCache && splitDrop.diaCache.tab === tab && splitDrop.diaCache.card?.isConnected);
       const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y);
-      shot.finally(showTarget);
-      setTimeout(showTarget, 450);
+      if (!reusing) {
+        shot.finally(showTarget);
+        setTimeout(showTarget, 450);
+      }
       overlay.setAttribute("open", "true");
       requestAnimationFrame(() => {
         if (overlay.hasAttribute("open")) {
@@ -6213,7 +6287,7 @@
       return;
     }
 
-    root.removeAttribute("zia-split-dia-dragging");
+    window.__ziaDiaSplitActive = false;
     const picture = makeDragPicture(tab);
     picture.finally(showTarget);
     setTimeout(showTarget, 450);
@@ -6236,28 +6310,29 @@
     });
   }
 
-  function hideSplitDrop(event, settleSide = null) {
+  function hideSplitDrop(event, settleSide = null, keepCache = false) {
     const overlay = splitDrop.overlay;
+    window.__ziaDiaSplitActive = false;
     if (!overlay?.hasAttribute("open")) {
-      root.removeAttribute("zia-split-dia-dragging");
-      if (splitDrop.dia) {
-        cancelDiaSplitCard(true);
+      if (!keepCache && (splitDrop.dia || splitDrop.diaCache)) {
+        destroyDiaSplitCache(true);
       }
       return;
     }
     overlay.removeAttribute("shown");
     overlay.removeAttribute("open");
-    root.removeAttribute("zia-split-dia-dragging");
     splitDrop.thumb?.removeAttribute("following");
     setDropSide(null);
-    if (splitDrop.dia) {
+    if (splitDrop.dia || splitDrop.diaCache) {
       if (settleSide) {
         settleDiaSplitCard(settleSide);
+      } else if (keepCache) {
+        pauseDiaSplitCard();
       } else {
-        cancelDiaSplitCard(false);
+        destroyDiaSplitCache(false);
       }
     }
-    if (splitDrop.dragImageSet && event?.dataTransfer) {
+    if (splitDrop.dragImageSet && !featureOn("dia-tab-drag") && event?.dataTransfer) {
       try {
         const original = gBrowser.tabContainer.tabDragAndDrop?.originalDragImageArgs;
         if (original) {
@@ -6268,7 +6343,9 @@
       }
     }
     splitDrop.tab = null;
-    splitDrop.target = null;
+    if (!keepCache) {
+      splitDrop.target = null;
+    }
     splitDrop.dragImageSet = false;
   }
 
@@ -6308,7 +6385,7 @@
   }
 
   function sideAt(event) {
-    const box = splitDrop.mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect();
+    const box = splitDrop.pageBox || (splitDrop.mode === "dia" ? splitHostBox() : gBrowser.tabbox.getBoundingClientRect());
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) {
       return null;
     }
@@ -6419,7 +6496,7 @@
           if (overPage) {
             gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
           } else if (splitDrop.mode === "dia") {
-            hideSplitDrop(event);
+            hideSplitDrop(event, null, true);
             return;
           }
           followDrag(event);
@@ -6429,7 +6506,7 @@
           return;
         }
         const tab = draggedTabOf(event);
-        const target = tab && splitTargetFor(tab);
+        const target = splitDrop.target || (tab && splitTargetFor(tab));
         if (tab && canSplitWith(tab, target)) {
           splitDrop.target = target;
           gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
@@ -6441,9 +6518,20 @@
       },
       true
     );
-    window.addEventListener("dragend", hideSplitDrop, true);
-    window.addEventListener("dragend", () => (splitDrop.pageBox = null), true);
-    window.addEventListener("drop", () => (splitDrop.pageBox = null), true);
+    const clearDragState = () => {
+      splitDrop.pageBox = null;
+      splitDrop.diaGap = null;
+      splitDrop.diaFallbackBg = null;
+      destroyDiaSplitCache(true);
+    };
+    window.addEventListener("dragend", (event) => {
+      hideSplitDrop(event);
+      clearDragState();
+    }, true);
+    window.addEventListener("drop", () => {
+      splitDrop.pageBox = null;
+      splitDrop.diaGap = null;
+    }, true);
 
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
       splitDrop.lastSelect = { tab: event.target, previous: event.detail?.previousTab || null, time: Date.now() };
@@ -6452,7 +6540,7 @@
       "dragstart",
       () => {
         splitDrop.dragStartedAt = Date.now();
-        splitDrop.pageBox = null;
+        clearDragState();
       },
       true
     );
@@ -6740,12 +6828,729 @@
     let shield = null;
     let card = null;
 
+    // Two-way Split View -> Sidebar dragging state
+    const FOLDER_SEL = "zen-folder, tab-group:not([split-view-group])";
+    const toolbox = document.getElementById("navigator-toolbox");
+    const dragTab = gBrowser.getTabForBrowser(browser);
+    let toolboxBox = null;
+    let overSidebar = false;
+    let compactRevealed = false;
+    let sidebarState = null;
+    let sidebarPill = null;
+    let sidebarLeaveTimer = 0;
+    const shiftedNodes = new Set();
+
     const TARGET_SCALE = 0.66;
     const MAX_TILT = 14;
     const TILT_GAIN = 0.0095;
     const SPRING_K = 190;
     const SPRING_C = 20;
     const SWAP_INSET = 12;
+
+    const boundsNoFlush = (node) => {
+      if (!node?.isConnected) {
+        return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      }
+      try {
+        if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+          return window.windowUtils.getBoundsWithoutFlushing(node);
+        }
+      } catch {}
+      return node.getBoundingClientRect();
+    };
+
+    const isFolderEl = (el) =>
+      !!el && (el.localName === "zen-folder" || el.isZenFolder || (el.localName === "tab-group" && !el.hasAttribute("split-view-group")));
+    const isCollapsed = (el) => !!el && (el.collapsed === true || el.hasAttribute("collapsed"));
+    const headerOf = (folder) => folder?.querySelector?.(":scope > .tab-group-label-container") || null;
+    const isRightSidebar = () => root.getAttribute("zen-right-side") === "true";
+    const inCompactMode = () => root.getAttribute("zen-compact-mode") === "true";
+
+    const sidebarHaptic = () => {
+      try {
+        if (Services.prefs.getBoolPref("zen.haptic-feedback.enabled", true)) {
+          Services.zen?.playHapticFeedback?.();
+        }
+      } catch {}
+    };
+
+    const activeWorkspaceEl = () =>
+      window.gZenWorkspaces?.activeWorkspaceElement ||
+      document.querySelector("zen-workspace[active]") ||
+      document.getElementById("tabbrowser-tabs");
+
+    const setShifted = (node, y) => {
+      if (!node?.isConnected) {
+        return;
+      }
+      const py = Math.round(y);
+      if (node.__ziaPaneShiftY === py) {
+        return;
+      }
+      node.__ziaPaneShiftY = py;
+      node.style.setProperty("transform", `translateY(${py}px)`, "important");
+      node.style.setProperty("position", "relative", "important");
+      node.style.setProperty("z-index", "1", "important");
+      node.setAttribute("zia-shift", "true");
+      shiftedNodes.add(node);
+    };
+
+    const clearSidebarShifts = (immediate) => {
+      if (sidebarLeaveTimer) {
+        clearTimeout(sidebarLeaveTimer);
+        sidebarLeaveTimer = 0;
+      }
+      if (!shiftedNodes.size) {
+        return;
+      }
+      const nodes = [...shiftedNodes];
+      if (immediate) {
+        shiftedNodes.clear();
+        for (const node of nodes) {
+          node.__ziaPaneShiftY = undefined;
+          node.removeAttribute("zia-shift");
+          node.style.removeProperty("transform");
+          node.style.removeProperty("position");
+          node.style.removeProperty("z-index");
+        }
+        return;
+      }
+      for (const node of nodes) {
+        if (node.isConnected) {
+          node.__ziaPaneShiftY = 0;
+          node.style.setProperty("transform", "translateY(0px)", "important");
+        }
+      }
+      sidebarLeaveTimer = setTimeout(() => {
+        sidebarLeaveTimer = 0;
+        if (overSidebar) {
+          return;
+        }
+        for (const node of nodes) {
+          if (node.__ziaPaneShiftY === 0) {
+            node.__ziaPaneShiftY = undefined;
+            node.removeAttribute("zia-shift");
+            node.style.removeProperty("transform");
+            node.style.removeProperty("position");
+            node.style.removeProperty("z-index");
+            shiftedNodes.delete(node);
+          }
+        }
+      }, 140);
+    };
+
+    const clearSidebarHighlights = () => {
+      if (!sidebarState) {
+        return;
+      }
+      if (sidebarState.hoveredFolder) {
+        sidebarState.hoveredFolder.removeAttribute("zia-drop-slot");
+        sidebarState.hoveredFolder = null;
+      }
+      if (sidebarState.essentialsEl) {
+        sidebarState.essentialsEl.removeAttribute("zia-pane-ess-drop");
+      }
+    };
+
+    const ensureSidebarPill = () => {
+      if (sidebarPill) {
+        return sidebarPill;
+      }
+      const pill = document.createElementNS(XHTML_NS, "div");
+      pill.className = "zia-pane-sidebar-pill";
+      pill.setAttribute("zia-pill-hidden", "true");
+      const iconSrc =
+        dragTab?.getAttribute?.("image") ||
+        dragTab?.iconImage?.getAttribute?.("src") ||
+        "";
+      const icon = document.createElementNS(XHTML_NS, "img");
+      icon.className = "zia-pane-sidebar-pill-icon";
+      icon.setAttribute("alt", "");
+      if (iconSrc) {
+        icon.setAttribute("src", iconSrc);
+      } else {
+        icon.setAttribute("data-empty", "true");
+      }
+      const label = document.createElementNS(XHTML_NS, "span");
+      label.className = "zia-pane-sidebar-pill-label";
+      label.textContent = dragTab?.label || dragTab?.getAttribute?.("label") || "Tab";
+      pill.appendChild(icon);
+      pill.appendChild(label);
+      root.appendChild(pill);
+      sidebarPill = pill;
+      return pill;
+    };
+
+    const measureSidebar = () => {
+      const ws = activeWorkspaceEl();
+      const tBox = toolbox ? boundsNoFlush(toolbox) : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+      toolboxBox = tBox;
+      const essentialsEl =
+        window.gZenWorkspaces?.getCurrentEssentialsContainer?.() ||
+        document.querySelector(".zen-essentials-container");
+      const essentialsWrap = document.getElementById("zen-essentials");
+      let essentialsBox = essentialsEl ? boundsNoFlush(essentialsEl) : null;
+      if (!essentialsBox || essentialsBox.height < 4) {
+        const wrapBox = essentialsWrap ? boundsNoFlush(essentialsWrap) : null;
+        if (wrapBox && wrapBox.height >= 4) {
+          essentialsBox = wrapBox;
+        }
+      }
+      let canEssential = false;
+      try {
+        canEssential =
+          !!dragTab &&
+          !!(essentialsEl || essentialsWrap) &&
+          (typeof window.gZenPinnedTabManager?.canEssentialBeAdded === "function"
+            ? !!window.gZenPinnedTabManager.canEssentialBeAdded(dragTab)
+            : true);
+      } catch {
+        canEssential = false;
+      }
+
+      const essTiles = [];
+      let essW = 56;
+      let essH = 44;
+      if (essentialsEl) {
+        for (const tile of essentialsEl.querySelectorAll(":scope > .tabbrowser-tab[zen-essential]")) {
+          const b = boundsNoFlush(tile);
+          if (b.width > 8 && b.height > 8) {
+            essTiles.push({ node: tile, box: b });
+            essW = b.width;
+            essH = b.height;
+          }
+        }
+      }
+
+      const sep =
+        ws?.querySelector?.(".pinned-tabs-container-separator") ||
+        document.querySelector(".pinned-tabs-container-separator");
+      const sepBox = sep ? boundsNoFlush(sep) : null;
+      const sepTop = sepBox && sepBox.height > 1 ? sepBox.top + sepBox.height / 2 : null;
+      const newTabBtn = Services.prefs.getBoolPref("zen.view.show-newtab-button-top", false)
+        ? ws?.newTabButton || document.querySelector("#tabs-newtab-button, #vertical-tabs-newtab-button")
+        : null;
+
+      const rows = [];
+      const seen = new Set();
+      let listLeft = tBox.left + 8;
+      let listWidth = Math.max(120, tBox.width - 16);
+      let samplePitch = 0;
+
+      const items = gBrowser.tabContainer?.ariaFocusableItems || [];
+      for (const item of items) {
+        if (!item?.isConnected || item.hasAttribute?.("zen-essential") || item.hasAttribute?.("zen-empty-tab")) {
+          continue;
+        }
+        if (item.hasAttribute?.("zia-split-of") || item.hasAttribute?.("zia-drag-companion")) {
+          continue;
+        }
+        if (ws && ws.localName === "zen-workspace" && !ws.contains(item)) {
+          continue;
+        }
+        let node = item.group?.hasAttribute?.("split-view-group") ? item.group : item;
+        if (node.localName === "label" && node.closest?.(".tab-group-label-container")) {
+          node = node.closest(".tab-group-label-container");
+        }
+        let closedHost = null;
+        for (let h = node?.closest?.(FOLDER_SEL); h; h = h.parentElement?.closest?.(FOLDER_SEL)) {
+          if (h !== node && isCollapsed(h)) {
+            closedHost = h;
+          }
+        }
+        if (closedHost) {
+          node = closedHost;
+        } else if (node.classList?.contains("tab-group-label-container") && isFolderEl(node.parentElement) && isCollapsed(node.parentElement)) {
+          node = node.parentElement;
+        }
+        if (!node || seen.has(node)) {
+          continue;
+        }
+        seen.add(node);
+        const box = boundsNoFlush(node);
+        if (box.height < 4 || box.width < 12) {
+          continue;
+        }
+        if (!samplePitch && node.classList?.contains("tabbrowser-tab") && !node.group) {
+          const bg = node.querySelector(":scope > .tab-stack > .tab-background");
+          const bgBox = bg ? boundsNoFlush(bg) : box;
+          if (bgBox.width > 40 && bgBox.height > 12) {
+            listLeft = bgBox.left;
+            listWidth = bgBox.width;
+            samplePitch = box.height;
+          }
+        }
+        let folder = null;
+        let isHeader = false;
+        if (isFolderEl(node)) {
+          folder = node;
+          isHeader = true;
+        } else if (node.classList?.contains("tab-group-label-container") && isFolderEl(node.parentElement)) {
+          folder = node.parentElement;
+          isHeader = true;
+        } else {
+          folder = node.parentElement?.closest?.(FOLDER_SEL) || null;
+        }
+        rows.push({
+          item,
+          node,
+          folder,
+          isHeader,
+          top: box.top,
+          mid: box.top + box.height / 2,
+          height: box.height,
+          placedY: 0,
+        });
+      }
+
+      if (rows.length > 1) {
+        let ordered = true;
+        for (let i = 1; i < rows.length; i++) {
+          if (rows[i].top < rows[i - 1].top - 1) {
+            ordered = false;
+            break;
+          }
+        }
+        if (!ordered) {
+          rows.sort((a, b) => a.top - b.top);
+        }
+      }
+
+      const pitch = samplePitch || (rows.length ? Math.min(44, Math.max(28, rows[0].height)) : 36);
+      sidebarState = {
+        ws,
+        rows,
+        pitch,
+        listLeft,
+        listWidth,
+        sep,
+        sepTop,
+        sepDelta: 0,
+        newTabBtn,
+        essentialsEl,
+        essentialsBox,
+        canEssential,
+        essTiles,
+        essW,
+        essH,
+        hoveredFolder: null,
+        overEssentials: false,
+        target: null,
+        lastKey: "",
+      };
+      return sidebarState;
+    };
+
+    const setHoveredFolder = (folder) => {
+      if (!sidebarState || sidebarState.hoveredFolder === folder) {
+        return;
+      }
+      sidebarState.hoveredFolder?.removeAttribute("zia-drop-slot");
+      sidebarState.hoveredFolder = folder || null;
+      folder?.setAttribute("zia-drop-slot", "true");
+    };
+
+    const isPointInSidebar = (clientX, clientY) => {
+      if (!toolbox) {
+        return false;
+      }
+      if (inCompactMode()) {
+        const right = isRightSidebar();
+        if (!compactRevealed) {
+          const hitEdge = right ? clientX >= window.innerWidth - 14 : clientX <= 14;
+          if (!hitEdge) {
+            return false;
+          }
+          toolbox.setAttribute("zen-has-hover", "true");
+          compactRevealed = true;
+          toolboxBox = boundsNoFlush(toolbox);
+          return true;
+        }
+        const box = boundsNoFlush(toolbox);
+        if (box.width > 30) {
+          toolboxBox = box;
+        }
+        const width = Math.max(toolboxBox?.width || 0, 220);
+        const inside = right
+          ? clientX >= window.innerWidth - width - 10
+          : clientX <= width + 10;
+        if (!inside) {
+          toolbox.removeAttribute("zen-has-hover");
+          compactRevealed = false;
+          return false;
+        }
+        return true;
+      }
+      if (!toolboxBox || toolboxBox.width < 16) {
+        toolboxBox = boundsNoFlush(toolbox);
+      }
+      if (!toolboxBox || toolboxBox.width < 16) {
+        return false;
+      }
+      return (
+        clientX >= toolboxBox.left - 4 &&
+        clientX <= toolboxBox.right + 4 &&
+        clientY >= toolboxBox.top &&
+        clientY <= toolboxBox.bottom
+      );
+    };
+
+    const enterSidebar = (clientX, clientY) => {
+      if (sidebarLeaveTimer) {
+        clearTimeout(sidebarLeaveTimer);
+        sidebarLeaveTimer = 0;
+      }
+      overSidebar = true;
+      sidebarHaptic();
+      measureSidebar();
+      card?.classList.add("zia-drag-card-in-sidebar");
+      ensureSidebarPill();
+      updateSidebar(clientX, clientY);
+    };
+
+    const leaveSidebar = () => {
+      if (!overSidebar) {
+        return;
+      }
+      overSidebar = false;
+      clearSidebarHighlights();
+      clearSidebarShifts(false);
+      if (sidebarPill) {
+        sidebarPill.setAttribute("zia-pill-hidden", "true");
+        sidebarPill.removeAttribute("as-essential");
+      }
+      card?.classList.remove("zia-drag-card-in-sidebar");
+      if (sidebarState) {
+        sidebarState.target = null;
+        sidebarState.lastKey = "";
+      }
+    };
+
+    const updateSidebar = (clientX, clientY) => {
+      if (!sidebarState || (compactRevealed && sidebarState.rows.length === 0)) {
+        measureSidebar();
+      }
+      const st = sidebarState;
+      const pill = ensureSidebarPill();
+
+      // 1. Check Essentials drop zone (including empty essentials strip above first row)
+      const eb = st.essentialsBox;
+      const firstRowTop = st.rows.length ? st.rows[0].top : null;
+      const inEssBox =
+        eb &&
+        eb.width > 12 &&
+        eb.height > 12 &&
+        clientX >= eb.left - 8 &&
+        clientX <= eb.right + 8 &&
+        clientY >= eb.top - 6 &&
+        clientY <= eb.bottom + 6;
+      const inEmptyEss =
+        !inEssBox &&
+        st.essTiles.length === 0 &&
+        eb &&
+        eb.width > 12 &&
+        clientX >= eb.left - 8 &&
+        clientX <= eb.right + 8 &&
+        clientY >= eb.top - 10 &&
+        clientY < (firstRowTop != null ? firstRowTop - 4 : eb.top + 48);
+      const inEss = st.canEssential && (inEssBox || inEmptyEss);
+
+      if (inEss) {
+        st.overEssentials = true;
+        setHoveredFolder(null);
+        clearSidebarShifts(false);
+        st.essentialsEl?.setAttribute("zia-pane-ess-drop", "true");
+
+        let beforeTile = null;
+        for (const t of st.essTiles) {
+          const b = t.box;
+          const sameRow = clientY >= b.top - 8 && clientY <= b.bottom + 8;
+          if (sameRow && clientX < b.left + b.width / 2) {
+            beforeTile = t.node;
+            break;
+          }
+          if (clientY < b.top - 8) {
+            beforeTile = t.node;
+            break;
+          }
+        }
+        st.target = { kind: "essentials", beforeTile };
+        const key = `ess:${beforeTile ? st.essTiles.findIndex((t) => t.node === beforeTile) : "end"}`;
+        if (st.lastKey !== key) {
+          st.lastKey = key;
+          sidebarHaptic();
+        }
+        pill.setAttribute("as-essential", "true");
+        pill.removeAttribute("zia-pill-hidden");
+        pill.style.width = `${st.essW.toFixed(1)}px`;
+        pill.style.height = `${st.essH.toFixed(1)}px`;
+        const px = clientX - st.essW / 2;
+        const py = clientY - st.essH / 2;
+        pill.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+        return;
+      }
+
+      if (st.overEssentials) {
+        st.overEssentials = false;
+        st.essentialsEl?.removeAttribute("zia-pane-ess-drop");
+      }
+      pill.removeAttribute("as-essential");
+
+      // 2. Check direct hover over a collapsed folder row
+      const vpTop = -300;
+      const vpBottom = (window.innerHeight || 1000) + 300;
+      let collapsedTarget = null;
+      for (const row of st.rows) {
+        if (row.folder && row.isHeader && isCollapsed(row.folder)) {
+          if (clientY >= row.top + 5 && clientY <= row.top + row.height - 5) {
+            collapsedTarget = row.folder;
+            break;
+          }
+        }
+      }
+
+      if (collapsedTarget) {
+        setHoveredFolder(collapsedTarget);
+        for (const row of st.rows) {
+          if (row.placedY !== 0) {
+            row.placedY = 0;
+            setShifted(row.node, 0);
+          }
+        }
+        if (st.sep && st.sepDelta !== 0) {
+          st.sepDelta = 0;
+          setShifted(st.sep, 0);
+          if (st.newTabBtn) {
+            setShifted(st.newTabBtn, 0);
+          }
+        }
+        const below = st.sepTop != null ? clientY >= st.sepTop : false;
+        st.target = { kind: "folder", folder: collapsedTarget, below };
+        const key = `cf:${collapsedTarget.id || st.rows.findIndex((r) => r.folder === collapsedTarget)}`;
+        if (st.lastKey !== key) {
+          st.lastKey = key;
+          sidebarHaptic();
+        }
+      } else {
+        // 3. Regular list slot parting (viewport-culled)
+        let insertIdx = st.rows.length;
+        for (let i = 0; i < st.rows.length; i++) {
+          if (clientY < st.rows[i].mid) {
+            insertIdx = i;
+            break;
+          }
+        }
+
+        for (let i = 0; i < st.rows.length; i++) {
+          const row = st.rows[i];
+          const want = i >= insertIdx ? st.pitch : 0;
+          const near = row.top + row.height >= vpTop && row.top <= vpBottom;
+          if (near || row.placedY !== 0) {
+            if (row.placedY !== want) {
+              row.placedY = want;
+              setShifted(row.node, want);
+            }
+          }
+        }
+
+        const below = st.sepTop != null ? clientY >= st.sepTop : true;
+        if (st.sep && st.sepTop != null) {
+          const sepWant = !below ? st.pitch : 0;
+          if (st.sepDelta !== sepWant) {
+            st.sepDelta = sepWant;
+            setShifted(st.sep, sepWant);
+            if (st.newTabBtn) {
+              setShifted(st.newTabBtn, sepWant);
+            }
+          }
+        }
+
+        const prevRow = insertIdx > 0 ? st.rows[insertIdx - 1] : null;
+        const nextRow = insertIdx < st.rows.length ? st.rows[insertIdx] : null;
+        let targetFolder = null;
+        let beforeNode = null;
+        const topNodeOf = (r) => (r.node.classList?.contains("tab-group-label-container") ? r.node.parentElement : r.node);
+
+        if (nextRow && nextRow.folder && !nextRow.isHeader && !isCollapsed(nextRow.folder)) {
+          targetFolder = nextRow.folder;
+          beforeNode = nextRow.node;
+        } else if (prevRow && prevRow.folder && !isCollapsed(prevRow.folder) && (!below || prevRow.folder.pinned === false)) {
+          if (prevRow.isHeader || (prevRow.folder === nextRow?.folder && !nextRow?.isHeader)) {
+            targetFolder = prevRow.folder;
+            beforeNode = nextRow && nextRow.folder === targetFolder && !nextRow.isHeader ? nextRow.node : null;
+          }
+        } else if (nextRow) {
+          const nextBelow = st.sepTop != null ? nextRow.top >= st.sepTop : true;
+          if (nextBelow === below) {
+            beforeNode = topNodeOf(nextRow);
+          }
+        }
+
+        setHoveredFolder(targetFolder);
+        st.target = {
+          kind: "list",
+          below,
+          folder: targetFolder,
+          beforeNode,
+        };
+        const key = `list:${insertIdx}:${below ? "n" : "p"}:${targetFolder ? "f" : ""}`;
+        if (st.lastKey !== key) {
+          st.lastKey = key;
+          sidebarHaptic();
+        }
+      }
+
+      const pillH = Math.max(30, Math.min(40, st.pitch));
+      const pillW = Math.max(120, st.listWidth);
+      const centerX = st.listLeft + pillW / 2;
+      const driftX = Math.max(-10, Math.min(10, (clientX - centerX) * 0.15));
+      const px = st.listLeft + driftX;
+      const py = clientY - pillH / 2;
+      pill.style.width = `${pillW.toFixed(1)}px`;
+      pill.style.height = `${pillH.toFixed(1)}px`;
+      pill.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+      pill.removeAttribute("zia-pill-hidden");
+    };
+
+    const finishSidebarDrop = () => {
+      const st = sidebarState;
+      const target = st?.target;
+      const activePill = sidebarPill;
+      sidebarPill = null;
+      const activeCard = card;
+      card = null;
+      overSidebar = false;
+
+      clearSidebarHighlights();
+      clearSidebarShifts(true);
+      cleanupAllSiblingSlides();
+      activeCard?.remove();
+      gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
+      container.removeAttribute("zia-pane-drag-placeholder");
+      root.removeAttribute("zia-split-dragging");
+
+      if (!dragTab?.isConnected || !target) {
+        activePill?.remove();
+        if (compactRevealed) {
+          toolbox?.removeAttribute("zen-has-hover");
+          compactRevealed = false;
+        }
+        schedulePanes();
+        return;
+      }
+
+      const splitGroup = dragTab.group?.hasAttribute?.("split-view-group") ? dragTab.group : null;
+      const remainingSibling = splitGroup
+        ? [...splitGroup.tabs].find((t) => t !== dragTab && t.isConnected)
+        : null;
+      const beforeWasOwnSplit = !!(splitGroup && target.beforeNode === splitGroup);
+
+      // 1. Separate the dragged pane from the split view via Zen's splitter API
+      try {
+        const splitter = window.gZenViewSplitter;
+        if (typeof splitter?.removeTabFromGroup === "function") {
+          splitter.removeTabFromGroup(dragTab, undefined, { forUnsplit: true });
+        } else if (typeof splitter?.unsplitCurrentView === "function") {
+          splitter.unsplitCurrentView();
+        }
+      } catch (err) {
+        noteError("split panes: unsplit into sidebar", err);
+      }
+
+      // 2. Place the now-standalone tab into the exact sidebar destination
+      let landedEl = dragTab;
+      try {
+        if (target.kind === "essentials") {
+          if (dragTab.group) {
+            gBrowser.ungroupTab?.(dragTab);
+          }
+          window.gZenPinnedTabManager?.addToEssentials?.(dragTab);
+          if (target.beforeTile?.isConnected && target.beforeTile !== dragTab) {
+            gBrowser.moveTabBefore?.(dragTab, target.beforeTile);
+          }
+        } else if (target.kind === "folder" && target.folder?.isConnected) {
+          const folder = target.folder;
+          const wasShut = isCollapsed(folder);
+          if (!dragTab.pinned && (folder.pinned || !target.below)) {
+            gBrowser.pinTab(dragTab);
+          }
+          if (typeof folder.addTabs === "function") {
+            folder.addTabs([dragTab]);
+          } else {
+            folder.querySelector(":scope > .tab-group-container")?.appendChild(dragTab);
+          }
+          if (wasShut) {
+            folder.collapsed = true;
+            try {
+              window.gZenFolders?.on_TabGroupCollapse?.({ target: folder });
+            } catch {}
+            landedEl = headerOf(folder) || folder;
+          }
+        } else {
+          const wantPinned = !target.below;
+          if (wantPinned && !dragTab.pinned) {
+            gBrowser.pinTab(dragTab);
+          } else if (!wantPinned && dragTab.pinned) {
+            gBrowser.unpinTab(dragTab);
+          }
+
+          if (target.folder?.isConnected) {
+            const folder = target.folder;
+            if (typeof folder.addTabs === "function") {
+              folder.addTabs([dragTab]);
+            } else {
+              folder.querySelector(":scope > .tab-group-container")?.appendChild(dragTab);
+            }
+            if (target.beforeNode?.isConnected && target.beforeNode !== dragTab && folder.contains(target.beforeNode)) {
+              gBrowser.moveTabBefore?.(dragTab, target.beforeNode);
+            }
+          } else {
+            if (dragTab.group) {
+              gBrowser.ungroupTab?.(dragTab);
+            }
+            const before = beforeWasOwnSplit
+              ? remainingSibling?.isConnected && remainingSibling !== dragTab
+                ? remainingSibling
+                : null
+              : target.beforeNode?.isConnected && target.beforeNode !== dragTab
+                ? target.beforeNode
+                : null;
+            if (before) {
+              gBrowser.moveTabBefore?.(dragTab, before);
+            } else if (!wantPinned) {
+              gBrowser.moveTabToEnd?.(dragTab);
+            }
+          }
+        }
+        gBrowser.tabContainer?._invalidateCachedTabs?.();
+      } catch (err) {
+        noteError("split panes: place dropped sidebar tab", err);
+      }
+
+      // 3. Glide the sidebar pill smoothly into the landed tab's final rect
+      if (activePill) {
+        const destRect = landedEl?.isConnected ? landedEl.getBoundingClientRect() : null;
+        if (destRect && destRect.width > 8 && destRect.height > 8) {
+          activePill.getBoundingClientRect();
+          activePill.setAttribute("zia-pill-settling", "true");
+          activePill.style.width = `${destRect.width.toFixed(1)}px`;
+          activePill.style.height = `${destRect.height.toFixed(1)}px`;
+          activePill.style.transform = `translate3d(${destRect.left.toFixed(1)}px, ${destRect.top.toFixed(1)}px, 0)`;
+          setTimeout(() => activePill.remove(), 200);
+        } else {
+          activePill.remove();
+        }
+      }
+
+      if (compactRevealed) {
+        setTimeout(() => {
+          toolbox?.removeAttribute("zen-has-hover");
+          compactRevealed = false;
+        }, 320);
+      }
+
+      schedulePanes();
+    };
 
     const refreshOtherPanes = () => {
       otherPanes = containers
@@ -6897,6 +7702,7 @@
       const gripRect = grip.getBoundingClientRect();
       pivotX = Math.max(8, gripRect.left + gripRect.width / 2 - startRect.left);
       pivotY = Math.max(8, gripRect.top + gripRect.height / 2 - startRect.top);
+      toolboxBox = toolbox ? boundsNoFlush(toolbox) : null;
       refreshOtherPanes();
 
       // Disable Zen's 90ms inset transition during drag so swaps snap layout
@@ -6955,6 +7761,24 @@
         return;
       }
       active = false;
+
+      if (!cancelled && overSidebar) {
+        finishSidebarDrop();
+        return;
+      }
+
+      if (overSidebar || sidebarPill || shiftedNodes.size || compactRevealed) {
+        overSidebar = false;
+        clearSidebarHighlights();
+        clearSidebarShifts(true);
+        sidebarPill?.remove();
+        sidebarPill = null;
+        card?.classList.remove("zia-drag-card-in-sidebar");
+        if (compactRevealed) {
+          toolbox?.removeAttribute("zen-has-hover");
+          compactRevealed = false;
+        }
+      }
 
       if (cancelled && swapHistory.length) {
         cleanupAllSiblingSlides();
@@ -7045,7 +7869,18 @@
         begin();
       }
       frameDx += stepDx;
-      checkLiveSwap(ev.clientX, ev.clientY);
+      if (isPointInSidebar(ev.clientX, ev.clientY)) {
+        if (!overSidebar) {
+          enterSidebar(ev.clientX, ev.clientY);
+        } else {
+          updateSidebar(ev.clientX, ev.clientY);
+        }
+      } else {
+        if (overSidebar) {
+          leaveSidebar();
+        }
+        checkLiveSwap(ev.clientX, ev.clientY);
+      }
     };
 
     const onUp = (ev) => {
@@ -16677,10 +17512,21 @@
 
     const showThumb = (x, y) => {
       clearTimeout(thumbTimer);
+      if (window.__ziaDiaSplitActive) {
+        if (thumb) {
+          thumb.remove();
+          thumb = null;
+        }
+        if (!drag.moving.hasAttribute("zia-drag-away")) {
+          tap();
+          drag.moving.setAttribute("zia-drag-away", "true");
+        }
+        return;
+      }
       if (!thumb) {
         thumb = document.createElementNS(XHTML_NS, "div");
         thumb.id = "zia-drag-thumb";
-        fitThumb(thumb, (bgOf(drag.tab) || drag.moving).getBoundingClientRect());
+        fitThumb(thumb, boundsOf(bgOf(drag.tab) || drag.moving));
         root.appendChild(thumb);
         thumb.getBoundingClientRect();
       }
@@ -16697,7 +17543,13 @@
     };
 
     const hideThumb = (instant = false) => {
-      if (!thumb || thumb.hasAttribute("zia-leaving")) {
+      if (!thumb) {
+        if (drag?.moving?.hasAttribute("zia-drag-away")) {
+          drag.moving.removeAttribute("zia-drag-away");
+        }
+        return;
+      }
+      if (thumb.hasAttribute("zia-leaving")) {
         return;
       }
       const leaving = thumb;
@@ -16714,7 +17566,7 @@
         return;
       }
       leaving.setAttribute("zia-leaving", "true");
-      fitThumb(leaving, (bgOf(drag.tab) || moving).getBoundingClientRect());
+      fitThumb(leaving, boundsOf(bgOf(drag.tab) || moving));
       thumbTimer = setTimeout(done, THUMB_MS);
     };
 
@@ -18186,12 +19038,24 @@
     // its page's picture, as a tab does, and back into its tile coming back
     // (it stayed a tile out there)
     const essentialThumb = (state, point) => {
+      if (window.__ziaDiaSplitActive) {
+        if (state.thumb) {
+          clearTimeout(state.thumbTimer);
+          state.thumb.remove();
+          state.thumb = null;
+        }
+        if (!state.copy.hasAttribute("zia-over-page")) {
+          state.copy.setAttribute("zia-over-page", "true");
+          tap();
+        }
+        return;
+      }
       if (!state.thumb || state.thumb.hasAttribute("zia-leaving")) {
         clearTimeout(state.thumbTimer);
         state.thumb?.remove();
         const node = document.createElementNS(XHTML_NS, "div");
         node.id = "zia-drag-thumb";
-        fitThumb(node, state.copy.getBoundingClientRect());
+        fitThumb(node, boundsOf(state.copy));
         root.appendChild(node);
         node.getBoundingClientRect();
         state.thumb = node;
@@ -18206,11 +19070,15 @@
     };
     const essentialThumbBack = (state) => {
       const node = state.thumb;
-      if (!node || node.hasAttribute("zia-leaving")) {
+      if (!node) {
+        state.copy?.removeAttribute("zia-over-page");
+        return;
+      }
+      if (node.hasAttribute("zia-leaving")) {
         return;
       }
       node.setAttribute("zia-leaving", "true");
-      fitThumb(node, state.copy.getBoundingClientRect());
+      fitThumb(node, boundsOf(state.copy));
       state.thumbTimer = setTimeout(() => {
         node.remove();
         if (state.thumb === node) {
