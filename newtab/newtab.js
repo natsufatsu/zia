@@ -5,17 +5,19 @@
 
 (() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const PLACEHOLDERS = {
-    all: "Search or enter address...",
-    bookmarks: "Search bookmarks...",
-    history: "Search history...",
-    tabs: "Search open tabs...",
-  };
+  const DEFAULT_PLACEHOLDER = "Search or enter address...";
   const MAX_SHORTCUTS = 8;
+  const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
   const root = document.documentElement;
+  const composer = document.getElementById("composer");
+  const leadingIcon = document.getElementById("leading-icon");
   const input = document.getElementById("search-input");
+  const addImageBtn = document.getElementById("add-image-btn");
+  const imageFileInput = document.getElementById("image-file-input");
+  const attachmentsEl = document.getElementById("attachments");
   const sendBtn = document.getElementById("send-btn");
+  const sendGoLabel = sendBtn.querySelector(".send-go-label");
   const resultsWrap = document.getElementById("results-wrap");
   const resultsEl = document.getElementById("results");
   const shortcutsEl = document.getElementById("shortcuts");
@@ -27,11 +29,9 @@
   const urlInput = document.getElementById("shortcut-url");
   const modalError = document.getElementById("modal-error");
   const modalCancel = document.getElementById("modal-cancel");
-  const pills = [...document.querySelectorAll(".pill[data-scope]")];
 
   let nextReqId = 1;
   const pending = new Map();
-  let scope = null; // null | "bookmarks" | "history" | "tabs"
   let items = [];
   let selectedIndex = -1;
   let shortcuts = [];
@@ -41,6 +41,10 @@
   let dragIndex = -1;
   let ctxIndex = -1;
   let editingIndex = -1;
+  let lastTyped = "";
+  let allowAutofill = false;
+  let currentLeadingUrl = null;
+  let attachedImage = null; // { name, mimeType, dataUrl, base64 }
 
   function request(type, payload = {}) {
     const id = nextReqId++;
@@ -121,28 +125,178 @@
   }
 
   function updatePlaceholder() {
-    if (scope) {
-      input.placeholder = PLACEHOLDERS[scope];
+    if (attachedImage) {
+      input.placeholder = "Search this image with Google Lens...";
     } else if (searchEngineName) {
       input.placeholder = `Search ${searchEngineName} or enter address...`;
     } else {
-      input.placeholder = PLACEHOLDERS.all;
+      input.placeholder = DEFAULT_PLACEHOLDER;
     }
   }
 
   function updateSendState() {
-    sendBtn.disabled = !input.value.trim();
+    const hasText = !!input.value.trim();
+    sendBtn.disabled = !hasText && !attachedImage;
+    const active = selectedIndex >= 0 ? items[selectedIndex] : null;
+    if (sendGoLabel) {
+      if (attachedImage) {
+        sendGoLabel.textContent = "Lens";
+      } else if (active?.kind === "tab") {
+        sendGoLabel.textContent = "Switch";
+      } else if (active?.kind === "search") {
+        sendGoLabel.textContent = "Search";
+      } else {
+        sendGoLabel.textContent = "Go";
+      }
+    }
   }
 
-  function setScope(next) {
-    scope = scope === next ? null : next;
-    for (const pill of pills) {
-      pill.setAttribute("aria-pressed", String(pill.dataset.scope === scope));
+  function showAttachmentError(message) {
+    attachmentsEl.replaceChildren();
+    const err = document.createElement("span");
+    err.className = "attachment-error";
+    err.textContent = message;
+    attachmentsEl.append(err);
+    attachmentsEl.hidden = false;
+    setTimeout(() => {
+      if (!attachedImage && attachmentsEl.contains(err)) {
+        attachmentsEl.replaceChildren();
+        attachmentsEl.hidden = true;
+      }
+    }, 3200);
+  }
+
+  function renderAttachment() {
+    attachmentsEl.replaceChildren();
+    if (!attachedImage) {
+      attachmentsEl.hidden = true;
+      updatePlaceholder();
+      updateSendState();
+      return;
     }
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+
+    const thumb = document.createElement("img");
+    thumb.className = "attachment-thumb";
+    thumb.src = attachedImage.dataUrl;
+    thumb.alt = "";
+
+    const name = document.createElement("span");
+    name.className = "attachment-name";
+    name.textContent = attachedImage.name || "image";
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "attachment-remove";
+    remove.textContent = "\u00d7";
+    remove.setAttribute("aria-label", "Remove attached image");
+    remove.addEventListener("click", () => {
+      attachedImage = null;
+      imageFileInput.value = "";
+      renderAttachment();
+      input.focus();
+      scheduleQuery(true);
+    });
+
+    chip.append(thumb, name, remove);
+    attachmentsEl.append(chip);
+    attachmentsEl.hidden = false;
+    hideResults();
     updatePlaceholder();
-    input.focus();
-    selectedIndex = -1;
-    scheduleQuery(true);
+    updateSendState();
+  }
+
+  function attachImageFile(file) {
+    if (!file) {
+      return;
+    }
+    if (!file.type || !file.type.startsWith("image/")) {
+      showAttachmentError("Choose an image file (PNG, JPG, WebP, GIF).");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      showAttachmentError("Image must be under 15 MB.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      const comma = dataUrl.indexOf(",");
+      if (comma < 0) {
+        showAttachmentError("Could not read image.");
+        return;
+      }
+      attachedImage = {
+        name: file.name || "image.png",
+        mimeType: file.type,
+        dataUrl,
+        base64: dataUrl.slice(comma + 1),
+      };
+      renderAttachment();
+      input.focus();
+    });
+    reader.addEventListener("error", () => {
+      showAttachmentError("Could not read image.");
+    });
+    reader.readAsDataURL(file);
+  }
+
+  function setLeadingIcon(iconUrl) {
+    const next = iconUrl || null;
+    if (next === currentLeadingUrl) {
+      return;
+    }
+    currentLeadingUrl = next;
+    leadingIcon.replaceChildren();
+    if (next) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = next;
+      img.addEventListener("error", () => {
+        if (currentLeadingUrl === next) {
+          currentLeadingUrl = null;
+          leadingIcon.replaceChildren(svgIcon("search"));
+        }
+      }, { once: true });
+      leadingIcon.append(img);
+    } else {
+      const svg = svgIcon("search");
+      svg.setAttribute("class", "search-icon");
+      svg.setAttribute("width", "17");
+      svg.setAttribute("height", "17");
+      leadingIcon.append(svg);
+    }
+  }
+
+  function stripUrlForDisplay(raw) {
+    if (!raw) {
+      return "";
+    }
+    const clean = raw.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+    if (clean.length <= 54) {
+      return clean;
+    }
+    return `${clean.slice(0, 26)}\u2026${clean.slice(-24)}`;
+  }
+
+  function findAutofill(typed, list) {
+    const lower = typed.toLowerCase();
+    // Only autofill domains after 2+ chars (so typing "y" stays a clean search query like Dia)
+    if (lower.length < 2 || /\s/.test(lower)) {
+      return null;
+    }
+    for (const item of list) {
+      if (!item.url) {
+        continue;
+      }
+      const bare = item.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+      if (bare.toLowerCase().startsWith(lower) && bare.length > lower.length) {
+        return { text: typed + bare.slice(typed.length), url: item.url, icon: item.icon || null };
+      }
+    }
+    return null;
   }
 
   function svgIcon(kind) {
@@ -254,6 +408,8 @@
     resultsEl.replaceChildren();
     resultsWrap.hidden = true;
     input.setAttribute("aria-expanded", "false");
+    setLeadingIcon(null);
+    updateSendState();
   }
 
   function updateSelectedRow() {
@@ -264,38 +420,57 @@
     if (selectedIndex >= 0 && rows[selectedIndex]) {
       rows[selectedIndex].scrollIntoView({ block: "nearest" });
     }
+    updateSendState();
   }
 
-  function renderResults(list) {
+  function renderResults(list, typed = "") {
     items = list;
     selectedIndex = -1;
     resultsEl.replaceChildren();
-    if (!scope && !input.value.trim()) {
+    const raw = input.value.trim();
+    if (!raw) {
       hideResults();
       return;
     }
     if (!list.length) {
-      const empty = document.createElement("div");
-      empty.className = "results-empty";
-      empty.textContent = scope ? `No matching ${scope}` : "No matches";
-      resultsEl.append(empty);
-      resultsWrap.hidden = false;
-      input.setAttribute("aria-expanded", "true");
+      setLeadingIcon(null);
+      resultsWrap.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      updateSendState();
       return;
     }
-    const kindLabels = {
-      bookmark: "Bookmark",
-      history: "History",
-      tab: "Open tab",
-      url: "Visit",
-      search: searchEngineName || "Search",
-    };
+    let autofilled = false;
+    // Autofill top matching URL tail (selected) on forward typing, just like Dia
+    if (allowAutofill && typed && document.activeElement === input) {
+      const fill = findAutofill(typed, list);
+      if (fill) {
+        input.value = fill.text;
+        input.setSelectionRange(typed.length, fill.text.length);
+        setLeadingIcon(fill.icon);
+        autofilled = true;
+      } else {
+        setLeadingIcon(list[0]?.kind === "search" ? null : list[0]?.icon || null);
+      }
+      allowAutofill = false;
+    } else if (typed) {
+      const top =
+        typed.length >= 2
+          ? list.find((it) => it.icon && it.url?.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase().startsWith(typed.toLowerCase()))
+          : null;
+      setLeadingIcon(top?.icon || null);
+    }
+
+    // Highlight the first row by default when it's a search query (like Dia's "y — Google")
+    if (!autofilled && list[0]?.kind === "search") {
+      selectedIndex = 0;
+    }
+
     list.forEach((item, index) => {
       const row = document.createElement("button");
       row.type = "button";
       row.className = "result-row";
       row.setAttribute("role", "option");
-      row.setAttribute("aria-selected", "false");
+      row.setAttribute("aria-selected", String(index === selectedIndex));
 
       const iconBox = document.createElement("span");
       iconBox.className = "result-icon";
@@ -312,27 +487,40 @@
         iconBox.append(svgIcon(item.kind === "bookmark" ? "bookmarks" : item.kind === "history" ? "history" : item.kind === "tab" ? "tabs" : item.kind === "url" ? "url" : "search"));
       }
 
-      const body = document.createElement("span");
-      body.className = "result-body";
+      const line = document.createElement("span");
+      line.className = "result-line";
       const title = document.createElement("span");
       title.className = "result-title";
       title.textContent = item.title || item.url || "";
-      const sub = document.createElement("span");
-      sub.className = "result-sub";
-      sub.textContent = item.subtitle || (item.url ? displayHost(item.url) : "");
-      body.append(title);
-      if (sub.textContent) {
-        body.append(sub);
+      line.append(title);
+
+      const suffix =
+        item.kind === "tab"
+          ? "Tab"
+          : item.kind === "search"
+            ? item.subtitle || ""
+            : item.url
+              ? stripUrlForDisplay(item.url)
+              : "";
+      if (suffix && suffix !== title.textContent) {
+        const sep = document.createElement("span");
+        sep.className = "result-sep";
+        sep.textContent = " \u2014 ";
+        const sub = document.createElement("span");
+        sub.className = "result-sub";
+        sub.textContent = suffix;
+        line.append(sep, sub);
       }
 
-      const badge = document.createElement("span");
-      badge.className = "result-kind";
-      badge.textContent = kindLabels[item.kind] || "";
+      row.append(iconBox, line);
 
-      row.append(iconBox, body);
-      if (badge.textContent) {
-        row.append(badge);
+      if (item.kind === "tab" || item.kind === "url" || item.kind === "bookmark" || item.kind === "history") {
+        const action = document.createElement("span");
+        action.className = "result-action";
+        action.textContent = item.kind === "tab" ? "Switch to tab \u2192" : "Go \u2192";
+        row.append(action);
       }
+
       row.addEventListener("mouseenter", () => {
         selectedIndex = index;
         updateSelectedRow();
@@ -350,35 +538,44 @@
     });
     resultsWrap.hidden = false;
     input.setAttribute("aria-expanded", "true");
+    updateSendState();
   }
 
   function scheduleQuery(immediate = false) {
     clearTimeout(queryTimer);
-    const q = input.value.trim();
-    if (!scope && !q) {
+    const typed = input.value.trim();
+    if (attachedImage || !typed) {
       hideResults();
       return;
     }
     const run = async () => {
       const seq = ++querySeq;
-      const data = await request("query", { q, scope: scope || "all" });
+      const data = await request("query", { q: typed, scope: "all" });
       if (seq !== querySeq) {
         return;
       }
       const list = Array.isArray(data?.items) ? data.items : [];
-      if (!scope && q) {
-        const primary = looksLikeUrl(q)
-          ? { kind: "url", title: q, subtitle: "Open address", url: /^https?:\/\//i.test(q) ? q : `https://${q}` }
-          : { kind: "search", title: q, subtitle: `Search with ${searchEngineName || "default engine"}`, query: q };
-        renderResults([primary, ...list]);
-      } else {
-        renderResults(list);
+      // Show a search row whenever the query isn't a strong 2+ char URL match
+      // (so typing "y" puts "y — Google" first, just like Dia).
+      const hasStrongUrlMatch =
+        typed.length >= 2 &&
+        list.some((it) => {
+          const bare = (it.url || "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
+          return bare.startsWith(typed.toLowerCase());
+        });
+      let merged = list;
+      if (!list.length || (!hasStrongUrlMatch && !looksLikeUrl(typed))) {
+        const primary = looksLikeUrl(typed)
+          ? { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` }
+          : { kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed };
+        merged = [primary, ...list];
       }
+      renderResults(merged.slice(0, 6), typed);
     };
     if (immediate) {
       run();
     } else {
-      queryTimer = setTimeout(run, 80);
+      queryTimer = setTimeout(run, 65);
     }
   }
 
@@ -400,6 +597,16 @@
   }
 
   function submitCurrent(newTab = false) {
+    if (attachedImage) {
+      request("imageSearch", {
+        name: attachedImage.name,
+        mimeType: attachedImage.mimeType,
+        base64: attachedImage.base64,
+        query: input.value.trim(),
+        newTab,
+      });
+      return;
+    }
     if (selectedIndex >= 0 && items[selectedIndex]) {
       activateItem(items[selectedIndex], newTab);
       return;
@@ -408,17 +615,11 @@
     if (!raw) {
       return;
     }
-    if (!scope) {
-      if (looksLikeUrl(raw)) {
-        const target = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-        request("navigate", { url: target, newTab });
-      } else {
-        request("search", { query: raw, newTab });
-      }
-      return;
-    }
-    if (items.length) {
-      activateItem(items[0], newTab);
+    if (looksLikeUrl(raw)) {
+      const target = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      request("navigate", { url: target, newTab });
+    } else {
+      request("search", { query: raw, newTab });
     }
   }
 
@@ -660,11 +861,55 @@
   });
 
   // ---------- Events ----------
-  for (const pill of pills) {
-    pill.addEventListener("click", () => setScope(pill.dataset.scope));
-  }
+  addImageBtn.addEventListener("click", () => imageFileInput.click());
+  imageFileInput.addEventListener("change", () => {
+    const file = imageFileInput.files?.[0];
+    imageFileInput.value = "";
+    if (file) {
+      attachImageFile(file);
+    }
+  });
 
-  input.addEventListener("input", () => {
+  composer.addEventListener("dragover", (event) => {
+    if (dragIndex >= 0) {
+      return;
+    }
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      composer.classList.add("file-drag-over");
+    }
+  });
+  composer.addEventListener("dragleave", (event) => {
+    if (!composer.contains(event.relatedTarget)) {
+      composer.classList.remove("file-drag-over");
+    }
+  });
+  composer.addEventListener("drop", (event) => {
+    composer.classList.remove("file-drag-over");
+    if (dragIndex >= 0) {
+      return;
+    }
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      event.preventDefault();
+      attachImageFile(file);
+    }
+  });
+
+  input.addEventListener("paste", (event) => {
+    const file = [...(event.clipboardData?.files || [])].find((f) => f.type?.startsWith("image/"));
+    if (file) {
+      event.preventDefault();
+      attachImageFile(file);
+    }
+  });
+
+  input.addEventListener("input", (event) => {
+    const type = event.inputType || "";
+    const cur = input.value;
+    allowAutofill = !type.startsWith("delete") && cur.length > lastTyped.length && input.selectionStart === cur.length;
+    lastTyped = cur;
     updateSendState();
     scheduleQuery(false);
   });
@@ -689,15 +934,15 @@
       if (!resultsWrap.hidden) {
         event.preventDefault();
         hideResults();
-      } else if (scope) {
+      } else if (attachedImage) {
         event.preventDefault();
-        setScope(scope);
+        attachedImage = null;
+        imageFileInput.value = "";
+        renderAttachment();
       } else if (input.value) {
         input.value = "";
         updateSendState();
       }
-    } else if (event.key === "Backspace" && !input.value && scope) {
-      setScope(scope);
     }
   });
 
@@ -723,7 +968,7 @@
   });
 
   // Clicking empty card focuses input for effortless typing
-  document.getElementById("composer").addEventListener("click", (event) => {
+  composer.addEventListener("click", (event) => {
     if (!event.target.closest("button, input, a")) {
       input.focus();
     }

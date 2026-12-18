@@ -4,6 +4,20 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.113] — 2026-12-18
+
+### Changed
+- **Refined Dia-style new tab proportions & suggestions** ([`newtab/`](newtab/), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Tightened the composer card (`630px` wide, `20px` radius, compact padding) and recessed arch emblem (`76×61`) to match Dia's full-window proportions, and bumped the dark-backdrop dither grain slightly (`0.022` → `0.032`).
+  - Removed the **Bookmarks**, **History**, and **Tabs** filter pills (typing still surfaces bookmarks, history, and open tabs automatically).
+  - Rebuilt search suggestions as divider-less single-line `Title — url` rows placed between the input and bottom bar, with inline domain autofill (after 2+ characters), leading site favicon swap, auto-highlighted top search row (`query — Engine`), dynamic **`Search ↵`** / **`Go ↵`** / **`Switch ↵`** / **`Lens ↵`** action pill, and hidden favorites while suggestions are open.
+  - Resolved and cached the default search engine name lazily via `SearchService.getDefault()` (fixing `Services.search.defaultEngine` returning `undefined` on Firefox 159), and stripped leading `(N) ` unread counts from auto-seeded shortcut labels.
+
+### Added
+- **`+ Add image` Google Lens search** ([`newtab/`](newtab/), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Added an outlined **`+ Add image`** pill (file picker, drag-and-drop, and paste, 15 MB limit) with a rounded thumbnail attachment chip and `×`/`Escape` remove.
+  - Submits `multipart/form-data` (`encoded_image`, plus optional `q`) directly to `https://lens.google.com/v3/upload` via `browser.loadURI` + `nsIMIMEInputStream`.
+
 ## [2.122.112] — 2026-12-18
 
 ### Added

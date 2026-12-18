@@ -30,8 +30,8 @@
   --nt-send-ready-bg: rgba(255, 255, 255, 0.88);
   --nt-send-ready-ink: #1b181c;
 
-  --nt-row-hover: rgba(255, 255, 255, 0.055);
-  --nt-row-active: rgba(255, 255, 255, 0.1);
+  --nt-row-hover: rgba(255, 255, 255, 0.065);
+  --nt-row-active: rgba(255, 255, 255, 0.115);
   --nt-sep: rgba(255, 255, 255, 0.09);
 
   /* Add tile (keeps the dashed look the user liked) */
@@ -83,7 +83,7 @@
   --nt-send-ready-ink: #ffffff;
 
   --nt-row-hover: rgba(20, 24, 34, 0.045);
-  --nt-row-active: rgba(20, 24, 34, 0.085);
+  --nt-row-active: rgba(20, 24, 34, 0.08);
   --nt-sep: rgba(20, 24, 34, 0.08);
 
   --nt-add-border: rgba(20, 24, 34, 0.16);
@@ -179,7 +179,7 @@ body {
 .backdrop-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.022;
+  opacity: 0.032;
   pointer-events: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.85'/%3E%3C/svg%3E");
 }
@@ -199,24 +199,24 @@ body {
 }
 
 .center {
-  width: min(860px, calc(100vw - 64px));
+  width: min(630px, calc(100vw - 64px));
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform: translateY(-2vh);
+  transform: translateY(-2.5vh);
   animation: stage-in 360ms var(--nt-ease) both;
 }
 
 @keyframes stage-in {
   from {
     opacity: 0;
-    transform: translateY(calc(-2vh + 8px));
+    transform: translateY(calc(-2.5vh + 8px));
   }
 }
 
 /* ---------- Recessed arch emblem ---------- */
 .emblem-wrap {
-  margin-bottom: 38px;
+  margin-bottom: 24px;
   display: grid;
   place-items: center;
 }
@@ -229,7 +229,7 @@ body {
 .composer {
   width: 100%;
   position: relative;
-  border-radius: 24px;
+  border-radius: 20px;
   background: var(--nt-card-bg);
   border: 1px solid var(--nt-card-border);
   transition: background-color 180ms var(--nt-ease), border-color 180ms var(--nt-ease);
@@ -244,15 +244,39 @@ body {
   border-color: var(--nt-card-border-focus);
 }
 
+.composer.file-drag-over {
+  background: var(--nt-card-bg-focus);
+  border-style: dashed;
+  border-color: var(--nt-pill-active-border);
+}
+
 .composer-main {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 20px 24px 12px;
+  gap: 10px;
+  padding: 15px 18px 8px;
+}
+
+.leading-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  color: var(--nt-text-dim);
+}
+
+.leading-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  border-radius: 4px;
 }
 
 .search-icon {
   flex: none;
+  width: 17px;
+  height: 17px;
   color: var(--nt-text-dim);
   transition: color 160ms var(--nt-ease);
 }
@@ -266,15 +290,20 @@ body {
   min-width: 0;
   border: 0;
   outline: 0;
-  padding: 2px 0;
+  padding: 1px 0;
   background: transparent;
   color: var(--nt-text);
   font: inherit;
-  font-size: 17.5px;
-  font-weight: 420;
+  font-size: 15px;
+  font-weight: 450;
   line-height: 1.4;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.008em;
   user-select: text;
+}
+
+.search-input::selection {
+  background: rgba(var(--nt-accent-rgb), 0.28);
+  color: var(--nt-text);
 }
 
 .search-input::placeholder {
@@ -285,31 +314,30 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px 16px 18px;
+  gap: 10px;
+  padding: 6px 12px 12px 14px;
 }
 
-.filters {
+.composer-left {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
-/* Clean outlined ghost pills (no chunky grey fill) */
-.pill {
+/* Dia-style ghost outlined "+ Add image" pill */
+.pill.add-image-btn {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 6.5px;
-  height: 34px;
-  padding: 0 13px;
+  gap: 6px;
+  height: 29px;
+  padding: 0 11.5px;
   border-radius: 999px;
   border: 1px solid var(--nt-pill-border);
   background: transparent;
   color: var(--nt-text-dim);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 450;
   cursor: pointer;
   transition:
@@ -318,57 +346,157 @@ body {
     color 140ms var(--nt-ease);
 }
 
-.pill:hover {
+.pill.add-image-btn:hover {
   background: var(--nt-pill-hover-bg);
   color: var(--nt-text);
 }
 
-.pill[aria-pressed="true"] {
-  background: var(--nt-pill-active-bg);
-  border-color: var(--nt-pill-active-border);
-  color: var(--nt-pill-active-text);
+.pill.add-image-btn svg {
+  width: 12.5px;
+  height: 12.5px;
+  opacity: 0.85;
 }
 
-.pill svg {
-  opacity: 0.85;
+/* Attached image thumbnail chip */
+.attachments {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 18px 8px;
+}
+
+.attachments[hidden] {
+  display: none;
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  border-radius: 11px;
+  border: 1px solid var(--nt-pill-border);
+  background: var(--nt-pill-hover-bg);
+  color: var(--nt-text);
+  font-size: 12px;
+}
+
+.attachment-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: cover;
+  display: block;
+}
+
+.attachment-name {
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nt-text);
+}
+
+.attachment-error {
+  font-size: 12px;
+  color: #f87171;
+}
+
+:root[data-theme="light"] .attachment-error {
+  color: #dc2626;
+}
+
+.attachment-remove {
+  appearance: none;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nt-text-dim);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.attachment-remove:hover {
+  background: var(--nt-row-active);
+  color: var(--nt-text);
 }
 
 .send-btn {
   appearance: none;
   flex: none;
-  width: 36px;
-  height: 36px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
   border-radius: 999px;
   border: 0;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--nt-send-bg);
   color: var(--nt-send-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
   cursor: default;
   transition:
     background-color 160ms var(--nt-ease),
     color 160ms var(--nt-ease),
+    padding 160ms var(--nt-ease),
     transform 160ms var(--nt-spring);
 }
 
+.send-btn .send-go {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  line-height: 1;
+}
+
+.send-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.send-btn .send-go svg {
+  width: 12px;
+  height: 12px;
+}
+
 .send-btn:not(:disabled) {
+  padding: 0 14px;
   background: var(--nt-send-ready-bg);
   color: var(--nt-send-ready-ink);
   cursor: pointer;
 }
 
+.send-btn:not(:disabled) .send-arrow {
+  display: none;
+}
+
+.send-btn:not(:disabled) .send-go {
+  display: inline-flex;
+}
+
 .send-btn:not(:disabled):hover {
-  transform: scale(1.05);
+  filter: brightness(1.05);
 }
 
 .send-btn:not(:disabled):active {
-  transform: scale(0.95);
+  transform: scale(0.96);
 }
 
-/* ---------- Inline autocomplete dropdown ---------- */
+/* ---------- Dia-style inline single-line suggestions ---------- */
 .results-wrap {
-  border-top: 1px solid var(--nt-sep);
-  padding: 8px;
+  padding: 4px 8px 6px;
 }
 
 .results-wrap[hidden] {
@@ -378,28 +506,29 @@ body {
 .results {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: min(320px, 40vh);
+  gap: 1px;
+  max-height: min(290px, 42vh);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(128, 128, 140, 0.28) transparent;
+  scrollbar-color: rgba(128, 128, 140, 0.25) transparent;
 }
 
 .result-row {
   appearance: none;
   width: 100%;
+  height: 36px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 9px 12px;
+  gap: 10px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 10px;
   background: transparent;
   color: var(--nt-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms var(--nt-ease);
+  transition: background-color 110ms var(--nt-ease);
 }
 
 .result-row:hover {
@@ -412,73 +541,86 @@ body {
 
 .result-icon {
   flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: 16px;
+  height: 16px;
   display: grid;
   place-items: center;
   color: var(--nt-text-dim);
-  overflow: hidden;
 }
 
 .result-icon img {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
-.result-body {
+.result-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.result-line {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .result-title {
-  font-size: 13.5px;
   font-weight: 500;
   color: var(--nt-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.result-sep {
+  color: var(--nt-text-faint);
 }
 
 .result-sub {
-  font-size: 12px;
+  font-weight: 420;
   color: var(--nt-text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.result-kind {
+.result-action {
   flex: none;
-  font-size: 11px;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 450;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--nt-pill-border);
   color: var(--nt-text-dim);
+}
+
+.result-row[aria-selected="true"] .result-action {
+  display: inline-flex;
 }
 
 .results-empty {
-  padding: 16px 12px;
-  font-size: 13px;
+  padding: 10px 12px;
+  font-size: 12.5px;
   color: var(--nt-text-dim);
-  text-align: center;
 }
 
 /* ---------- Borderless shortcuts row + dashed Add button ---------- */
+.center:has(.results-wrap:not([hidden])) {
+  transform: translateY(0);
+}
+
+.center:has(.results-wrap:not([hidden])) .shortcuts {
+  display: none;
+}
+
 .shortcuts {
-  margin-top: 38px;
+  margin-top: 28px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 18px 28px;
-  width: min(820px, calc(100vw - 48px));
-  min-height: 78px;
+  gap: 16px 24px;
+  width: min(680px, calc(100vw - 48px));
+  min-height: 76px;
 }
 
 .shortcut {
@@ -805,7 +947,6 @@ body {
   .center,
   .composer,
   .shortcut-tile,
-  .pill,
   .send-btn,
   .backdrop-wash {
     animation: none !important;

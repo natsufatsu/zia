@@ -2846,10 +2846,26 @@
   // Zero startup disk I/O or tab-list work: shortcuts, favicons and queries
   // only run when a Zia new tab page is actually opened or interacted with.
   const ZIA_NEWTAB_URL = "chrome://sine/content/zia/newtab/index.html";
+  const ZIA_NEWTAB_LENS_UPLOAD_URL = "https://lens.google.com/v3/upload";
+  const ZIA_NEWTAB_MAX_IMAGE_BYTES = 15 * 1024 * 1024;
   const ZIA_NEWTAB_PREF = "zia.newtab.dia-page";
   const ZIA_NEWTAB_SHORTCUTS_FILE = PathUtils.join(PathUtils.profileDir, "zia-newtab-shortcuts.json");
   const ZIA_NEWTAB_MAX_SHORTCUTS = 8;
   const ZIA_NEWTAB_DOCS = new Set();
+  let cachedSearchEngineName = "";
+  async function refreshSearchEngineName() {
+    try {
+      const search =
+        Services.search ||
+        ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
+      await search.init();
+      const engine = await search.getDefault();
+      cachedSearchEngineName = engine?.name || "";
+    } catch {
+      cachedSearchEngineName = "";
+    }
+    return cachedSearchEngineName;
+  }
 
   function newTabDiaPageEnabled() {
     return (
@@ -2985,11 +3001,7 @@
       };
     }
 
-    try {
-      theme.searchEngineName = Services.search?.isInitialized ? Services.search.defaultEngine?.name || "" : "";
-    } catch {
-      theme.searchEngineName = "";
-    }
+    theme.searchEngineName = cachedSearchEngineName;
     return theme;
   }
 
@@ -3063,7 +3075,7 @@
     } catch {
       return title || url;
     }
-    const text = (title || "").trim();
+    const text = (title || "").trim().replace(/^\(\d+\+?\)\s*/, "");
     if (!text) {
       return host;
     }
@@ -3349,6 +3361,75 @@
     }
   }
 
+  function imageSearchFromNewTab(doc, payload, newTab = false) {
+    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
+    const mimeRaw = typeof payload?.mimeType === "string" ? payload.mimeType : "";
+    if (!base64 || !/^image\/[a-z0-9.+-]+$/i.test(mimeRaw)) {
+      return false;
+    }
+    let rawBytes;
+    try {
+      rawBytes = atob(base64);
+    } catch {
+      return false;
+    }
+    if (!rawBytes.length || rawBytes.length > ZIA_NEWTAB_MAX_IMAGE_BYTES) {
+      return false;
+    }
+    const safeName = String(payload.name || "image.png")
+      .replace(/[^\w.\- ]+/g, "_")
+      .slice(0, 80) || "image.png";
+    const boundary = `----ZiaLens${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const parts = [
+      `--${boundary}\r\n`,
+      `Content-Disposition: form-data; name="encoded_image"; filename="${safeName}"\r\n`,
+      `Content-Type: ${mimeRaw}\r\n\r\n`,
+      rawBytes,
+      `\r\n`,
+    ];
+    const query = typeof payload.query === "string" ? payload.query.trim() : "";
+    if (query) {
+      const utf8Bytes = new TextEncoder().encode(query);
+      let utf8 = "";
+      for (let i = 0; i < utf8Bytes.length; i++) {
+        utf8 += String.fromCharCode(utf8Bytes[i]);
+      }
+      parts.push(
+        `--${boundary}\r\n`,
+        `Content-Disposition: form-data; name="q"\r\n\r\n`,
+        utf8,
+        `\r\n`
+      );
+    }
+    parts.push(`--${boundary}--\r\n`);
+    const body = parts.join("");
+
+    try {
+      const dataStream = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(Ci.nsIStringInputStream);
+      dataStream.setByteStringData(body);
+      const mimeStream = Cc["@mozilla.org/network/mime-input-stream;1"].createInstance(Ci.nsIMIMEInputStream);
+      mimeStream.addHeader("Content-Type", `multipart/form-data; boundary=${boundary}`);
+      mimeStream.setData(dataStream);
+
+      const uri = Services.io.newURI(ZIA_NEWTAB_LENS_UPLOAD_URL);
+      const triggeringPrincipal = Services.scriptSecurityManager.createNullPrincipal({});
+      if (newTab) {
+        gBrowser.selectedTab = gBrowser.addTrustedTab(ZIA_NEWTAB_LENS_UPLOAD_URL, {
+          triggeringPrincipal,
+          postData: mimeStream,
+          relatedToCurrent: true,
+        });
+      } else {
+        const browser = doc.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
+        browser?.loadURI(uri, { triggeringPrincipal, postData: mimeStream });
+      }
+      return true;
+    } catch (err) {
+      noteError("newtab: image search", err);
+      return false;
+    }
+  }
+
   function switchToTabFromNewTab(browserId) {
     for (const win of Services.wm.getEnumerator("navigator:browser")) {
       for (const tab of win.gBrowser?.tabs || []) {
@@ -3413,8 +3494,13 @@
         return;
       }
       if (type === "getState") {
-        const shortcuts = await loadNewTabShortcuts();
-        respondToNewTab(doc, id, { theme: currentNewTabTheme(), shortcuts });
+        const [shortcuts, engineName] = await Promise.all([
+          loadNewTabShortcuts(),
+          cachedSearchEngineName ? cachedSearchEngineName : refreshSearchEngineName(),
+        ]);
+        const theme = currentNewTabTheme();
+        theme.searchEngineName = engineName;
+        respondToNewTab(doc, id, { theme, shortcuts });
       } else if (type === "saveShortcuts") {
         const shortcuts = await saveNewTabShortcuts(payload.shortcuts);
         respondToNewTab(doc, id, { shortcuts });
@@ -3454,6 +3540,8 @@
       } else if (type === "search") {
         await searchFromNewTab(doc, payload.query, !!payload.newTab);
         respondToNewTab(doc, id, { ok: true });
+      } else if (type === "imageSearch") {
+        respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
       } else if (type === "switchToTab") {
         respondToNewTab(doc, id, { ok: switchToTabFromNewTab(payload.browserId) });
       }
@@ -3529,7 +3617,10 @@
       scheduleTheme();
       applyNewTabPage();
     });
-    Services.obs.addObserver(scheduleTheme, "browser-search-engine-modified");
+    const onSearchEngineModified = () => {
+      refreshSearchEngineName().then(() => scheduleTheme());
+    };
+    Services.obs.addObserver(onSearchEngineModified, "browser-search-engine-modified");
 
     // Attach to any Zia new tab already loaded in this window
     for (const tab of gBrowser.tabs || []) {
@@ -3543,7 +3634,7 @@
       "unload",
       () => {
         Services.obs.removeObserver(onDocument, "document-element-inserted");
-        Services.obs.removeObserver(scheduleTheme, "browser-search-engine-modified");
+        Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
         rootObserver.disconnect();
         if (addedInitialPage) {
