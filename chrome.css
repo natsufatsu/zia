@@ -334,7 +334,7 @@
   }
 
   &:not([zen-single-toolbar="true"], [zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] {
-    background: rgba(0, 0, 0, 0.3) !important;
+    background: rgba(0, 0, 0, 0.38) !important;
   }
 
   &[zia-light]:not([zen-single-toolbar="true"], [zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] {

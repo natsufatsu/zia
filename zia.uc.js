@@ -3002,16 +3002,31 @@
         };
       }
     } else if (colored) {
-      // Opaque matte composer surface tinted lightly toward the space hue while
-      // the new tab canvas itself stays transparent over Zen's real backdrop.
+      // Solid opaque composer with strong figure-ground separation over the
+      // scrimmed backdrop: lift above dark spaces (Dia-style), or drop cleanly
+      // below brighter spaces like Sol/School so it never reads like tinted glass.
       const tint = [raw[0], raw[1], raw[2]];
       const accent = mixRgb(tint, [220, 232, 246], 0.25);
       const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
       const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
-      const card = mixRgb([35, 35, 35], tint, 0.24);
-      const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
-      const borderRgb = mixRgb(tint, [235, 244, 255], 0.55);
+      const toLinear = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      const scrimmed = tint.map((c) => Math.round(c * 0.62));
+      const scrimmedLum = 0.2126 * toLinear(scrimmed[0]) + 0.7152 * toLinear(scrimmed[1]) + 0.0722 * toLinear(scrimmed[2]);
+      let card;
+      if (scrimmedLum < 0.045) {
+        const mx = Math.max(tint[0], tint[1], tint[2], 1);
+        const scale = 84 / mx;
+        const scaled = tint.map((c) => Math.min(255, Math.round(c * scale)));
+        card = mixRgb([44, 44, 46], scaled, 0.56);
+      } else {
+        card = mixRgb([24, 25, 27], tint, 0.1);
+      }
+      const cardFocus = mixRgb(card, [255, 255, 255], 0.04);
+      const borderRgb = mixRgb(tint, [235, 244, 255], 0.45);
       theme = {
         light: false,
         accent: rgbHex(accent),
@@ -3023,8 +3038,8 @@
         spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
         cardBg: rgbHex(card),
         cardBgFocus: rgbHex(cardFocus),
-        cardBorder: `rgba(${borderRgb.join(", ")}, 0.16)`,
-        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.28)`,
+        cardBorder: `rgba(${borderRgb.join(", ")}, 0.11)`,
+        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.22)`,
       };
     } else {
       theme = {
@@ -3036,10 +3051,10 @@
         bgBase: "#201d21",
         spaceA: "#252125",
         spaceB: "#1a171b",
-        cardBg: "#2b282d",
-        cardBgFocus: "#322e34",
-        cardBorder: "rgba(255, 255, 255, 0.13)",
-        cardBorderFocus: "rgba(255, 255, 255, 0.24)",
+        cardBg: "#38363a",
+        cardBgFocus: "#3f3d42",
+        cardBorder: "rgba(255, 255, 255, 0.11)",
+        cardBorderFocus: "rgba(255, 255, 255, 0.22)",
       };
     }
 

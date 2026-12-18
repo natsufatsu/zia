@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.117] — 2026-12-18
+
+### Fixed
+- **Stronger opaque separation for the new tab search composer** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`newtab/newtab.css`](newtab/newtab.css)):
+  - Deepened the dark-mode smoked-glass card scrim slightly (`rgba(0, 0, 0, 0.3)` → `0.38`) so bright desktop/gradient spaces sit closer to Dia's depth.
+  - Added adaptive figure-ground separation for the opaque dark-mode composer based on scrimmed space luminance: lifts above darker spaces (Dia-style), and drops cleanly below brighter spaces like Sol and School so it never reads like tinted glass.
+  - Softened the resting border (`0.16` → `0.11`) and added a subtle elevation drop shadow under `.composer` in both dark and light modes.
+
 ## [2.122.116] — 2026-12-18
 
 ### Changed
