@@ -6875,19 +6875,21 @@ findbar {
   z-index: 2147483647 !important;
   display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 9px !important;
   box-sizing: border-box !important;
   padding-inline: 10px !important;
   pointer-events: none !important;
-  border-radius: var(--zia-tab-radius, 10px) !important;
-  background: color-mix(in srgb, var(--zia-chrome-bg, rgb(36, 36, 40)) 82%, rgba(255, 255, 255, 0.14)) !important;
-  color: rgb(250, 250, 252) !important;
+  border-radius: var(--zia-tab-radius, 9.5px) !important;
+  corner-shape: round !important;
+  background: var(--zia-tab-hover-bg, rgba(255, 255, 255, 0.115)) !important;
+  backdrop-filter: blur(14px) saturate(1.15) !important;
+  color: rgb(255, 255, 255) !important;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-    0 12px 28px rgba(0, 0, 0, 0.36),
-    0 3px 8px rgba(0, 0, 0, 0.22) !important;
-  font-size: 12.5px !important;
-  font-weight: 500 !important;
+    var(--zia-glass-edge, inset 0 0 0 1px rgba(255, 255, 255, 0.12)),
+    0 6px 18px rgba(0, 0, 0, 0.18) !important;
+  font-family: inherit !important;
+  font-size: var(--zia-text-size, 13px) !important;
+  font-weight: var(--zia-tab-weight, 400) !important;
   will-change: transform, opacity !important;
   opacity: 1 !important;
   transition: opacity 140ms ease, width 140ms ease, height 140ms ease, border-radius 140ms ease !important;
@@ -6901,16 +6903,18 @@ findbar {
     justify-content: center !important;
     padding-inline: 0 !important;
     gap: 0 !important;
-    border-radius: calc(var(--zia-essential-radius, 12px) * var(--zia-squircle-grow, 1)) !important;
-    corner-shape: var(--zia-squircle, round);
+    background: var(--zia-essential-bg, rgba(255, 255, 255, 0.13)) !important;
+    box-shadow: var(--zia-glass-edge, inset 0 0 0 1px rgba(255, 255, 255, 0.14)) !important;
+    border-radius: calc(var(--zia-essential-radius, 12px) * var(--zia-squircle-grow, 1.5)) !important;
+    corner-shape: var(--zia-squircle, superellipse(1.93)) !important;
 
     & > .zia-pane-sidebar-pill-label {
       display: none !important;
     }
 
     & > .zia-pane-sidebar-pill-icon {
-      width: 20px !important;
-      height: 20px !important;
+      width: 18px !important;
+      height: 18px !important;
     }
   }
 
@@ -6925,19 +6929,22 @@ findbar {
 }
 
 :root[zia-light] .zia-pane-sidebar-pill {
-  background: color-mix(in srgb, rgba(255, 255, 255, 0.92) 86%, var(--zia-chrome-bg, rgb(245, 245, 248))) !important;
-  color: rgb(28, 28, 32) !important;
+  background: var(--zia-active-tab-bg, rgba(255, 255, 255, 0.78)) !important;
+  color: var(--zia-sidebar-ink, rgb(28, 28, 32)) !important;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.1),
-    0 12px 26px rgba(0, 0, 0, 0.16),
-    0 2px 6px rgba(0, 0, 0, 0.08) !important;
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 6px 16px rgba(0, 0, 0, 0.1) !important;
+
+  &[as-essential="true"] {
+    background: var(--zia-essential-bg, rgba(255, 255, 255, 0.5)) !important;
+  }
 }
 
 .zia-pane-sidebar-pill-icon {
   width: 16px !important;
   height: 16px !important;
   flex: none !important;
-  border-radius: 4px !important;
+  border-radius: 3px !important;
   object-fit: contain !important;
 
   &[data-empty="true"] {
@@ -6949,8 +6956,9 @@ findbar {
   flex: 1 1 auto !important;
   min-width: 0 !important;
   overflow: hidden !important;
-  text-overflow: ellipsis !important;
+  text-overflow: clip !important;
   white-space: nowrap !important;
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%) !important;
 }
 
 .zen-essentials-container[zia-pane-ess-drop="true"] {

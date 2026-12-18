@@ -5627,6 +5627,7 @@
     zones: {},
     tab: null,
     target: null,
+    dragInitialSelected: null,
     lastSelect: null,
     dragStartedAt: 0,
     side: null,
@@ -5899,7 +5900,8 @@
     state.rafId = requestAnimationFrame(state.tick);
 
     // Async site-color sampling + live high-res page snapshot (once per drag!)
-    const browser = tab?.linkedBrowser;
+    const isPending = !!tab?.hasAttribute?.("pending");
+    const browser = !isPending ? tab?.linkedBrowser : null;
     const colorPromise = browser
       ? sampleTopColor(browser)
           .then((reading) => {
@@ -6053,6 +6055,13 @@
   const PRESS_SELECT_MS = 1500;
 
   function splitTargetFor(tab) {
+    const initial = splitDrop.dragInitialSelected;
+    if (initial && initial !== tab && !initial.closing && initial.isConnected && !initial.hidden) {
+      return initial;
+    }
+    if (gBrowser.selectedTab && gBrowser.selectedTab !== tab) {
+      return gBrowser.selectedTab;
+    }
     const last = splitDrop.lastSelect;
     const selectedByThisDrag =
       last &&
@@ -6271,14 +6280,20 @@
 
     if (mode === "dia") {
       window.__ziaDiaSplitActive = true;
+      window.__ziaHideDragThumb?.();
+      document.getElementById("zia-drag-thumb")?.remove();
       hideSystemDragImage(event.dataTransfer);
       const reusing = !!(splitDrop.diaCache && splitDrop.diaCache.tab === tab && splitDrop.diaCache.card?.isConnected);
       const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y);
-      if (!reusing) {
-        shot.finally(showTarget);
-        setTimeout(showTarget, 450);
-      }
       overlay.setAttribute("open", "true");
+      if (target && gBrowser.selectedTab !== target) {
+        if (reusing) {
+          showTarget();
+        } else {
+          shot.finally(showTarget);
+          setTimeout(showTarget, 180);
+        }
+      }
       requestAnimationFrame(() => {
         if (overlay.hasAttribute("open")) {
           overlay.setAttribute("shown", "true");
@@ -6477,10 +6492,156 @@
     gBrowser.selectedTab = dragged;
   }
 
+  function installDeferredTabSelect() {
+    if (window.__ziaDeferredTabSelectInstalled) {
+      return;
+    }
+    const TabClass = customElements.get("tab");
+    const proto = TabClass?.prototype;
+    const origMouseDown = proto?.on_mousedown;
+    if (typeof origMouseDown !== "function") {
+      return;
+    }
+    window.__ziaDeferredTabSelectInstalled = true;
+
+    let deferred = null;
+    const BUTTON_SEL =
+      ".tab-close-button, .tab-reset-button, .tab-reset-pin-button, .tab-icon-overlay, .tab-audio-button";
+
+    proto.on_mousedown = function (event) {
+      const plainLeft =
+        event?.button === 0 &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.getModifierState?.("Accel");
+      if (
+        plainLeft &&
+        !this.selected &&
+        !this.multiselected &&
+        !this.closing &&
+        !this.hasAttribute?.("zen-empty-tab") &&
+        (gBrowser.multiSelectedTabsCount || 0) <= 1 &&
+        !event.target?.closest?.(BUTTON_SEL)
+      ) {
+        this._selectedOnFirstMouseDown = false;
+        deferred = {
+          tab: this,
+          x: event.clientX,
+          y: event.clientY,
+          dragged: false,
+        };
+        return;
+      }
+      deferred = null;
+      return origMouseDown.call(this, event);
+    };
+
+    const clearDeferred = () => {
+      deferred = null;
+    };
+
+    window.addEventListener(
+      "dragstart",
+      () => {
+        if (deferred) {
+          deferred.dragged = true;
+          deferred = null;
+        }
+      },
+      true
+    );
+
+    window.addEventListener(
+      "mouseup",
+      (event) => {
+        const pending = deferred;
+        deferred = null;
+        if (!pending || pending.dragged || event.button !== 0) {
+          return;
+        }
+        const tab = pending.tab;
+        if (!tab?.isConnected || tab.closing || tab.selected) {
+          return;
+        }
+        const sameTab = event.target?.closest?.(".tabbrowser-tab") === tab;
+        const closeEnough = Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 12;
+        if (sameTab || closeEnough) {
+          try {
+            gBrowser.selectedTab = tab;
+          } catch (err) {
+            noteError("split drop cards: deferred tab select", err);
+          }
+        }
+      },
+      true
+    );
+
+    window.addEventListener("blur", clearDeferred, false);
+    window.addEventListener("contextmenu", clearDeferred, true);
+
+    // Prevent Firefox's startTabDrag from switching selectedItem to an
+    // unselected dragged tab (which otherwise loads/shows it in the background
+    // and breaks splitting it with the currently open tab).
+    const dnd = gBrowser.tabContainer?.tabDragAndDrop;
+    if (dnd && typeof dnd.startTabDrag === "function" && !dnd.__ziaNoSelectWrapped) {
+      dnd.__ziaNoSelectWrapped = true;
+      const origStartTabDrag = dnd.startTabDrag;
+      dnd.startTabDrag = function (event, tab, opts) {
+        const keepCurrent =
+          !opts?.fromTabList &&
+          gBrowser.isTab?.(tab) &&
+          !tab.selected &&
+          !tab.multiselected &&
+          !tab.hasAttribute?.("zen-empty-tab") &&
+          gBrowser.selectedTab &&
+          gBrowser.selectedTab !== tab;
+        if (!keepCurrent) {
+          return origStartTabDrag.call(this, event, tab, opts);
+        }
+        const tabsEl = this._tabbrowserTabs;
+        const prevSelected = gBrowser.selectedTab;
+        let patchedSelected = false;
+        let patchedElements = false;
+        try {
+          if (tabsEl && !Object.prototype.hasOwnProperty.call(tabsEl, "selectedItem")) {
+            Object.defineProperty(tabsEl, "selectedItem", {
+              configurable: true,
+              get() {
+                return prevSelected;
+              },
+              set() {},
+            });
+            patchedSelected = true;
+          }
+          if (!Object.prototype.hasOwnProperty.call(gBrowser, "selectedElements")) {
+            Object.defineProperty(gBrowser, "selectedElements", {
+              configurable: true,
+              get() {
+                return [tab];
+              },
+            });
+            patchedElements = true;
+          }
+          return origStartTabDrag.call(this, event, tab, opts);
+        } finally {
+          if (patchedSelected) {
+            delete tabsEl.selectedItem;
+          }
+          if (patchedElements) {
+            delete gBrowser.selectedElements;
+          }
+        }
+      };
+    }
+  }
+
   function watchSplitDrop() {
     if (!window.gZenViewSplitter || !gBrowser.tabbox) {
       return;
     }
+    safely("installDeferredTabSelect", installDeferredTabSelect);
     window.addEventListener(
       "dragover",
       (event) => {
@@ -6495,6 +6656,10 @@
         if (open) {
           if (overPage) {
             gBrowser.tabContainer.tabDragAndDrop?.clearSpaceSwitchTimer?.();
+            event.preventDefault();
+            if (event.dataTransfer) {
+              event.dataTransfer.dropEffect = "move";
+            }
           } else if (splitDrop.mode === "dia") {
             hideSplitDrop(event, null, true);
             return;
@@ -6514,6 +6679,9 @@
           followDrag(event);
           event.preventDefault();
           event.stopPropagation();
+          if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = "move";
+          }
         }
       },
       true
@@ -6522,6 +6690,7 @@
       splitDrop.pageBox = null;
       splitDrop.diaGap = null;
       splitDrop.diaFallbackBg = null;
+      splitDrop.dragInitialSelected = null;
       destroyDiaSplitCache(true);
     };
     window.addEventListener("dragend", (event) => {
@@ -6541,6 +6710,7 @@
       () => {
         splitDrop.dragStartedAt = Date.now();
         clearDragState();
+        splitDrop.dragInitialSelected = gBrowser.selectedTab || null;
       },
       true
     );
@@ -7036,6 +7206,7 @@
       let listLeft = tBox.left + 8;
       let listWidth = Math.max(120, tBox.width - 16);
       let samplePitch = 0;
+      let tabVisualH = 34;
 
       const items = gBrowser.tabContainer?.ariaFocusableItems || [];
       for (const item of items) {
@@ -7077,6 +7248,7 @@
           if (bgBox.width > 40 && bgBox.height > 12) {
             listLeft = bgBox.left;
             listWidth = bgBox.width;
+            tabVisualH = bgBox.height;
             samplePitch = box.height;
           }
         }
@@ -7121,6 +7293,7 @@
         ws,
         rows,
         pitch,
+        tabVisualH,
         listLeft,
         listWidth,
         sep,
@@ -7400,7 +7573,7 @@
         }
       }
 
-      const pillH = Math.max(30, Math.min(40, st.pitch));
+      const pillH = Math.max(28, Math.min(38, st.tabVisualH || 34));
       const pillW = Math.max(120, st.listWidth);
       const centerX = st.listLeft + pillW / 2;
       const driftX = Math.max(-10, Math.min(10, (clientX - centerX) * 0.15));
@@ -17510,9 +17683,51 @@
       node.style.top = `${Math.round(box.top + box.height / 2)}px`;
     };
 
+    const diaSplitSuppressesThumb = (tab, x, y) => {
+      if (window.__ziaDiaSplitActive) {
+        return true;
+      }
+      if (
+        !tab ||
+        typeof splitDropStyle !== "function" ||
+        splitDropStyle() !== "dia" ||
+        !Services.prefs.getBoolPref("zia.split.drop-cards", true)
+      ) {
+        return false;
+      }
+      if (x < 0 || y < 0 || x > (window.innerWidth || 0) || y > (window.innerHeight || 0)) {
+        return false;
+      }
+      try {
+        const target = typeof splitTargetFor === "function" ? splitTargetFor(tab) : gBrowser.selectedTab;
+        return typeof canSplitWith === "function" ? canSplitWith(tab, target) : false;
+      } catch {
+        return false;
+      }
+    };
+
+    window.__ziaHideDragThumb = () => {
+      clearTimeout(thumbTimer);
+      if (thumb) {
+        thumb.remove();
+        thumb = null;
+      }
+      if (drag?.moving && !drag.moving.hasAttribute("zia-drag-away")) {
+        drag.moving.setAttribute("zia-drag-away", "true");
+      }
+      if (essentialDrag?.thumb) {
+        clearTimeout(essentialDrag.thumbTimer);
+        essentialDrag.thumb.remove();
+        essentialDrag.thumb = null;
+      }
+      if (essentialDrag?.copy && !essentialDrag.copy.hasAttribute("zia-over-page")) {
+        essentialDrag.copy.setAttribute("zia-over-page", "true");
+      }
+    };
+
     const showThumb = (x, y) => {
       clearTimeout(thumbTimer);
-      if (window.__ziaDiaSplitActive) {
+      if (diaSplitSuppressesThumb(drag?.tab, x, y)) {
         if (thumb) {
           thumb.remove();
           thumb = null;
@@ -19038,7 +19253,7 @@
     // its page's picture, as a tab does, and back into its tile coming back
     // (it stayed a tile out there)
     const essentialThumb = (state, point) => {
-      if (window.__ziaDiaSplitActive) {
+      if (diaSplitSuppressesThumb(state?.tab, point?.x ?? 0, point?.y ?? 0)) {
         if (state.thumb) {
           clearTimeout(state.thumbTimer);
           state.thumb.remove();

@@ -2164,9 +2164,51 @@
       node.style.top = `${Math.round(box.top + box.height / 2)}px`;
     };
 
+    const diaSplitSuppressesThumb = (tab, x, y) => {
+      if (window.__ziaDiaSplitActive) {
+        return true;
+      }
+      if (
+        !tab ||
+        typeof splitDropStyle !== "function" ||
+        splitDropStyle() !== "dia" ||
+        !Services.prefs.getBoolPref("zia.split.drop-cards", true)
+      ) {
+        return false;
+      }
+      if (x < 0 || y < 0 || x > (window.innerWidth || 0) || y > (window.innerHeight || 0)) {
+        return false;
+      }
+      try {
+        const target = typeof splitTargetFor === "function" ? splitTargetFor(tab) : gBrowser.selectedTab;
+        return typeof canSplitWith === "function" ? canSplitWith(tab, target) : false;
+      } catch {
+        return false;
+      }
+    };
+
+    window.__ziaHideDragThumb = () => {
+      clearTimeout(thumbTimer);
+      if (thumb) {
+        thumb.remove();
+        thumb = null;
+      }
+      if (drag?.moving && !drag.moving.hasAttribute("zia-drag-away")) {
+        drag.moving.setAttribute("zia-drag-away", "true");
+      }
+      if (essentialDrag?.thumb) {
+        clearTimeout(essentialDrag.thumbTimer);
+        essentialDrag.thumb.remove();
+        essentialDrag.thumb = null;
+      }
+      if (essentialDrag?.copy && !essentialDrag.copy.hasAttribute("zia-over-page")) {
+        essentialDrag.copy.setAttribute("zia-over-page", "true");
+      }
+    };
+
     const showThumb = (x, y) => {
       clearTimeout(thumbTimer);
-      if (window.__ziaDiaSplitActive) {
+      if (diaSplitSuppressesThumb(drag?.tab, x, y)) {
         if (thumb) {
           thumb.remove();
           thumb = null;
@@ -3692,7 +3734,7 @@
     // its page's picture, as a tab does, and back into its tile coming back
     // (it stayed a tile out there)
     const essentialThumb = (state, point) => {
-      if (window.__ziaDiaSplitActive) {
+      if (diaSplitSuppressesThumb(state?.tab, point?.x ?? 0, point?.y ?? 0)) {
         if (state.thumb) {
           clearTimeout(state.thumbTimer);
           state.thumb.remove();

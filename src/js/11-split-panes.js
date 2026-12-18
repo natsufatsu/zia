@@ -374,6 +374,7 @@
       let listLeft = tBox.left + 8;
       let listWidth = Math.max(120, tBox.width - 16);
       let samplePitch = 0;
+      let tabVisualH = 34;
 
       const items = gBrowser.tabContainer?.ariaFocusableItems || [];
       for (const item of items) {
@@ -415,6 +416,7 @@
           if (bgBox.width > 40 && bgBox.height > 12) {
             listLeft = bgBox.left;
             listWidth = bgBox.width;
+            tabVisualH = bgBox.height;
             samplePitch = box.height;
           }
         }
@@ -459,6 +461,7 @@
         ws,
         rows,
         pitch,
+        tabVisualH,
         listLeft,
         listWidth,
         sep,
@@ -738,7 +741,7 @@
         }
       }
 
-      const pillH = Math.max(30, Math.min(40, st.pitch));
+      const pillH = Math.max(28, Math.min(38, st.tabVisualH || 34));
       const pillW = Math.max(120, st.listWidth);
       const centerX = st.listLeft + pillW / 2;
       const driftX = Math.max(-10, Math.min(10, (clientX - centerX) * 0.15));
