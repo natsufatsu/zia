@@ -242,13 +242,22 @@
     }
     const view = urlbar.querySelector(".urlbarView");
     const background = urlbar.querySelector(".urlbar-background");
+    const footer = document.getElementById("zia-urlbar-footer");
+    const footerHeight = footer ? footer.getBoundingClientRect().height : 0;
     const rows = urlbar.querySelectorAll(".urlbarView-row");
     // (the last row that shows: Firefox keeps rows it isn't using, hidden, at the end, and
     // measured by one of those, at nowhere, the pop-up was shrunk up past the last rows)
     const last = [...rows].reverse().find((row) => row.getBoundingClientRect().height > 0);
     if (!view || !background || !last) {
+      if (footerHeight && urlbar.hasAttribute("zia-urlbar-has-image")) {
+        popBottomTrim = 0;
+        root.removeAttribute("zia-pop-scrolls");
+        urlbar.style.setProperty("--zia-pop-bottom-trim", "0px");
+        setStyle(urlbar, "--zia-pop-reach-bottom", null);
+      }
       return;
     }
+    const bottomGap = footerHeight ? 4 + footerHeight : POP_BOTTOM_WANT;
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
     const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
@@ -266,7 +275,7 @@
       for (const row of rows) {
         const box = row.getBoundingClientRect();
         // (where it sits with the list scrolled to the top)
-        const bottom = box.bottom + scroller.scrollTop + POP_BOTTOM_WANT;
+        const bottom = box.bottom + scroller.scrollTop + bottomGap;
         if (box.height && bottom <= untrimmed + 0.5) {
           end = Math.max(end ?? bottom, bottom);
         }
@@ -282,7 +291,7 @@
       return;
     }
     root.removeAttribute("zia-pop-scrolls");
-    const error = popUpBottom(background) - last.getBoundingClientRect().bottom - POP_BOTTOM_WANT;
+    const error = popUpBottom(background) - last.getBoundingClientRect().bottom - bottomGap;
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
       urlbar.style.setProperty("--zia-pop-bottom-trim", `${popBottomTrim}px`);

@@ -4,6 +4,22 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.114] — 2026-12-18
+
+### Added
+- **`+ Add image` and action pill footer in the URL bar** ([`src/js/14b-urlbar-actions.js`](src/js/14b-urlbar-actions.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/03-address-bar.js`](src/js/03-address-bar.js), [`src/js/14-address-pop-up.js`](src/js/14-address-pop-up.js), [`src/js/29-start.js`](src/js/29-start.js), [`src/css/02-address-bar.css`](src/css/02-address-bar.css), [`src/css/12-split-panes-and-bottom-address-bar.css`](src/css/12-split-panes-and-bottom-address-bar.css), [`src/css/18-light-pop-up-and-late-overrides.css`](src/css/18-light-pop-up-and-late-overrides.css)):
+  - Added the **`+ Add image`** pill (native `nsIFilePicker` image picker + paste support, 15 MB limit, thumbnail chip with `×`/`Escape` remove) and dynamic **`Go ↵`** / **`Search ↵`** / **`Switch ↵`** / **`Lens ↵`** action pill inside `#urlbar` (docked top toolbar, floating URL bar, and bottom address bar via `order: -1`, styled for dark, light, and site-colored pop-ups).
+  - Extracted shared `submitGoogleLensUpload(...)` helper for both newtab and `#urlbar`, and updated `fitPopoverBottom()` to reserve space for the footer bar.
+
+### Fixed
+- **New tab search box expansion anchors cleanly** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css)):
+  - Wrapped `.composer` in a fixed-height `.composer-slot` (`96px`) and positioned `.composer` at `top: 0` so opening suggestions or attaching an image only expands downward over the favorites row without shifting the emblem, input, or shortcuts.
+  - Kept the expanded light-mode card opaque (`#fbfcfd`) so shortcut icons don't ghost through suggestion rows.
+- **Seamless toolbar and new tab colors on gradient spaces** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/01-site-colour.js`](src/js/01-site-colour.js), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/css/12-split-panes-and-bottom-address-bar.css`](src/css/12-split-panes-and-bottom-address-bar.css), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Synced the toolbar directly from the newtab theme's exact `spaceA`/`spaceB` RGB (bypassing `sampleShownTop()` quantization) and hid the `1px` separator border on `[zia-on-newtab="true"]` (scoped to `#zen-appcontent-wrapper`).
+  - Masked `.backdrop-wash`, `.backdrop-seam`, and `.backdrop-grain` smoothly off the top/bottom edges so there is no visible seam against the toolbar, while preserving gradient spaces' first/last stop hues (`accentARgb` / `accentBRgb`) on the canvas glow below.
+  - Observed `#zen-browser-background`'s `style` attribute and `zia-urlbar-position` so live gradient/space changes update both surfaces immediately.
+
 ## [2.122.113] — 2026-12-18
 
 ### Changed

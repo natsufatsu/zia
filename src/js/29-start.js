@@ -1058,6 +1058,7 @@
     afterStartup("watchSidebarPanels", watchSidebarPanels);
     safely("watchTypedAddress", watchTypedAddress);
     safely("setupAddressBarCommands", setupAddressBarCommands);
+    safely("setupUrlbarActions", setupUrlbarActions);
     safely("guardAddressBarProviders", guardAddressBarProviders);
     safely("registerScrollActor", registerScrollActor);
     safely("registerPdfActor", registerPdfActor);

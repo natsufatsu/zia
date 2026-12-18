@@ -324,7 +324,7 @@
     urlbar.addEventListener(
       "mousedown",
       (event) => {
-        if (event.target.closest?.(".urlbarView, #urlbar-go-button")) {
+        if (event.target.closest?.(".urlbarView, #urlbar-go-button, #zia-urlbar-footer")) {
           navigatingAt = Date.now();
         }
       },
@@ -333,7 +333,7 @@
     input.addEventListener("blur", () => {
       const browser = gBrowser.selectedBrowser;
       setTimeout(() => {
-        if (gURLBar.focused || !document.hasFocus() || Date.now() - navigatingAt < 1500) {
+        if (gURLBar.focused || !document.hasFocus() || urlbarPickingImage || Date.now() - navigatingAt < 1500) {
           return;
         }
         if (urlbar.hasAttribute("zen-newtab")) {

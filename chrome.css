@@ -333,6 +333,10 @@
     transition: background-color var(--zia-color-fade) ease, border-color var(--zia-color-fade) ease !important;
   }
 
+  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    border-bottom-color: transparent !important;
+  }
+
   &[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {
     transition: none !important;
   }
@@ -1320,7 +1324,7 @@
 
 /* Zen's own address bar: Zia's parts of it put away, Zen's back */
 @media not -moz-pref("zia.urlbar.zia-look") {
-  #urlbar :is(#zia-url-title, #zia-url-plain, #zia-copy-link-button) {
+  #urlbar :is(#zia-url-title, #zia-url-plain, #zia-copy-link-button, #zia-urlbar-footer) {
     display: none !important;
   }
 }
@@ -1426,6 +1430,199 @@
   font-size: 0.92em;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ---------- Zia URL bar action footer (+ Add image & Go / Search / Switch / Lens) ---------- */
+#zia-urlbar-footer {
+  display: none;
+}
+
+@media -moz-pref("zia.urlbar.zia-look") {
+  #urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic]) {
+    --zia-urlbar-action-bg: rgba(255, 255, 255, 0.88);
+    --zia-urlbar-action-ink: #1b181c;
+    --zia-urlbar-pill-border: color-mix(in srgb, currentColor 14%, transparent);
+    --zia-urlbar-pill-hover-bg: color-mix(in srgb, currentColor 7%, transparent);
+    --zia-urlbar-send-bg: color-mix(in srgb, currentColor 9%, transparent);
+    --zia-urlbar-send-ink: color-mix(in srgb, currentColor 46%, transparent);
+  }
+
+  #urlbar[zia-urlbar-has-image="true"]:not([zia-classic]) .urlbarView {
+    display: none !important;
+  }
+
+  #urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic]) > #zia-urlbar-footer {
+    display: flex !important;
+    flex-direction: column;
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-attachments {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 14px 6px;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-attachments[hidden] {
+    display: none !important;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    padding: 4px 8px 4px 4px;
+    border-radius: 11px;
+    border: 1px solid var(--zia-urlbar-pill-border);
+    background: var(--zia-urlbar-pill-hover-bg);
+    color: inherit;
+    font-size: 12px;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-chip-thumb {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    object-fit: cover;
+    display: block;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-chip-name {
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-chip-remove {
+    appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: color-mix(in srgb, currentColor 58%, transparent);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-chip-remove:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-attachment-error {
+    font-size: 12px;
+    color: #f87171;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 48px;
+    padding: 6px 12px 12px 14px;
+    box-sizing: border-box;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-add-image {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 29px;
+    padding: 0 11.5px;
+    border-radius: 999px;
+    border: 1px solid var(--zia-urlbar-pill-border);
+    background: transparent;
+    color: color-mix(in srgb, currentColor 58%, transparent);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 450;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  #zia-urlbar-footer .zia-urlbar-add-image:hover {
+    background: var(--zia-urlbar-pill-hover-bg);
+    color: inherit;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-add-image svg {
+    width: 12.5px;
+    height: 12.5px;
+    opacity: 0.85;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn {
+    appearance: none;
+    flex: none;
+    height: 30px;
+    min-width: 30px;
+    padding: 0;
+    border-radius: 999px;
+    border: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--zia-urlbar-send-bg);
+    color: var(--zia-urlbar-send-ink);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 560;
+    white-space: nowrap;
+    cursor: default;
+    transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1), padding 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn .zia-urlbar-send-go {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    line-height: 1;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn .zia-urlbar-send-go svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) {
+    padding: 0 14px;
+    background: var(--zia-urlbar-action-bg);
+    color: var(--zia-urlbar-action-ink);
+    cursor: pointer;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) .zia-urlbar-send-arrow {
+    display: none;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) .zia-urlbar-send-go {
+    display: inline-flex;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled):hover {
+    filter: brightness(1.05);
+  }
 }
 /* picking a site's toolbar colour (01b); under the id so the squircles beat 00's round corners */
 #zia-color-pick {
@@ -7178,6 +7375,10 @@ findbar {
     border-top: 1px solid var(--zia-separator) !important;
   }
 
+  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    border-top-color: transparent !important;
+  }
+
   & #tabbrowser-tabbox #tabbrowser-tabpanels .browserSidebarContainer {
     border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
   }
@@ -7199,6 +7400,10 @@ findbar {
     & .urlbarView {
       margin-block: 0 !important;
       clip-path: none !important;
+    }
+
+    & > #zia-urlbar-footer {
+      order: -1 !important;
     }
   }
 
@@ -8540,6 +8745,8 @@ zen-folder .tab-reset-button {
   --toolbar-field-focus-color: rgb(28, 28, 30) !important;
   --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
   --urlbarView-highlight-color: rgb(28, 28, 30) !important;
+  --zia-urlbar-action-bg: rgba(20, 24, 34, 0.88) !important;
+  --zia-urlbar-action-ink: #ffffff !important;
 
   & > .urlbar-background {
     background: rgb(248, 249, 250) !important;
@@ -8571,6 +8778,10 @@ zen-folder .tab-reset-button {
 
   & .urlbarView-row:hover {
     background-color: rgba(28, 28, 30, 0.05) !important;
+  }
+
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #dc2626;
   }
 
   & .urlbarView-row[selected] {
@@ -8678,6 +8889,8 @@ zen-folder .tab-reset-button {
   --toolbar-field-focus-color: rgb(251, 251, 254) !important;
   --urlbarView-highlight-background: rgba(255, 255, 255, 0.1) !important;
   --urlbarView-highlight-color: rgb(251, 251, 254) !important;
+  --zia-urlbar-action-bg: rgba(255, 255, 255, 0.88) !important;
+  --zia-urlbar-action-ink: #1b181c !important;
 
   & > .urlbar-background {
     outline: none !important;
@@ -8710,6 +8923,10 @@ zen-folder .tab-reset-button {
     background-color: rgba(255, 255, 255, 0.06) !important;
   }
 
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #f87171;
+  }
+
   & .urlbarView-row[selected] {
     background-color: rgba(255, 255, 255, 0.1) !important;
   }
@@ -8727,6 +8944,8 @@ zen-folder .tab-reset-button {
   --toolbar-field-focus-color: rgb(28, 28, 30) !important;
   --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
   --urlbarView-highlight-color: rgb(28, 28, 30) !important;
+  --zia-urlbar-action-bg: rgba(20, 24, 34, 0.88) !important;
+  --zia-urlbar-action-ink: #ffffff !important;
 
   & > .urlbar-background {
     outline: none !important;
@@ -8757,6 +8976,10 @@ zen-folder .tab-reset-button {
 
   & .urlbarView-row:hover {
     background-color: rgba(28, 28, 30, 0.05) !important;
+  }
+
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #dc2626;
   }
 
   & .urlbarView-row[selected] {

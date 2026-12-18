@@ -458,6 +458,9 @@
     if (colorPick) {
       return;
     }
+    if (typeof applyNewTabToolbarColor === "function" && applyNewTabToolbarColor()) {
+      return;
+    }
     if (isErrorPage(browser)) {
       showColor(ERROR_PAGE_COLOR);
       return;
@@ -543,6 +546,7 @@
     const browser = gBrowser.selectedBrowser;
     if (checking || document.hidden || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
         scrollTimer || scrollSampling || !colorCache.has(browser) || colorPick || manualSiteColor(browser) ||
+        (typeof isZiaNewTab === "function" && isZiaNewTab(browser.currentURI) && typeof newTabDiaPageEnabled === "function" && newTabDiaPageEnabled()) ||
         (showsThrough(browser) && chromeOverPage()) ||
         document.querySelector("zen-library")?.hasAttribute("open")) {
       return;
@@ -702,6 +706,10 @@
   function snapColorForTab(browser) {
     pendingColor = null;
     setFlag("zia-color-snap", true);
+    if (typeof applyNewTabToolbarColor === "function" && applyNewTabToolbarColor()) {
+      requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
+      return;
+    }
     const manual = siteColorOn() && !isErrorPage(browser) ? manualSiteColor(browser) : null;
     if (isErrorPage(browser)) {
       showColor(ERROR_PAGE_COLOR);

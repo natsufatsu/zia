@@ -9,6 +9,8 @@
   --toolbar-field-focus-color: rgb(28, 28, 30) !important;
   --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
   --urlbarView-highlight-color: rgb(28, 28, 30) !important;
+  --zia-urlbar-action-bg: rgba(20, 24, 34, 0.88) !important;
+  --zia-urlbar-action-ink: #ffffff !important;
 
   & > .urlbar-background {
     background: rgb(248, 249, 250) !important;
@@ -40,6 +42,10 @@
 
   & .urlbarView-row:hover {
     background-color: rgba(28, 28, 30, 0.05) !important;
+  }
+
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #dc2626;
   }
 
   & .urlbarView-row[selected] {
@@ -147,6 +153,8 @@
   --toolbar-field-focus-color: rgb(251, 251, 254) !important;
   --urlbarView-highlight-background: rgba(255, 255, 255, 0.1) !important;
   --urlbarView-highlight-color: rgb(251, 251, 254) !important;
+  --zia-urlbar-action-bg: rgba(255, 255, 255, 0.88) !important;
+  --zia-urlbar-action-ink: #1b181c !important;
 
   & > .urlbar-background {
     outline: none !important;
@@ -179,6 +187,10 @@
     background-color: rgba(255, 255, 255, 0.06) !important;
   }
 
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #f87171;
+  }
+
   & .urlbarView-row[selected] {
     background-color: rgba(255, 255, 255, 0.1) !important;
   }
@@ -196,6 +208,8 @@
   --toolbar-field-focus-color: rgb(28, 28, 30) !important;
   --urlbarView-highlight-background: rgba(28, 28, 30, 0.09) !important;
   --urlbarView-highlight-color: rgb(28, 28, 30) !important;
+  --zia-urlbar-action-bg: rgba(20, 24, 34, 0.88) !important;
+  --zia-urlbar-action-ink: #ffffff !important;
 
   & > .urlbar-background {
     outline: none !important;
@@ -226,6 +240,10 @@
 
   & .urlbarView-row:hover {
     background-color: rgba(28, 28, 30, 0.05) !important;
+  }
+
+  & #zia-urlbar-footer .zia-urlbar-attachment-error {
+    color: #dc2626;
   }
 
   & .urlbarView-row[selected] {

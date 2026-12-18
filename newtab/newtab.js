@@ -97,6 +97,16 @@
     if (theme.accentRgb) {
       root.style.setProperty("--nt-accent-rgb", theme.accentRgb);
     }
+    if (theme.accentARgb) {
+      root.style.setProperty("--nt-accent-a-rgb", theme.accentARgb);
+    } else if (theme.accentRgb) {
+      root.style.setProperty("--nt-accent-a-rgb", theme.accentRgb);
+    }
+    if (theme.accentBRgb) {
+      root.style.setProperty("--nt-accent-b-rgb", theme.accentBRgb);
+    } else if (theme.accentRgb) {
+      root.style.setProperty("--nt-accent-b-rgb", theme.accentRgb);
+    }
     if (theme.spaceA) {
       root.style.setProperty("--nt-space-a", theme.spaceA);
     }

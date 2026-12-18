@@ -60,6 +60,24 @@
     return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
   }
 
+  function hexToRgb(hex) {
+    const m = typeof hex === "string" ? hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i) : null;
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
+  }
+
+  function extractGradientAccents(bgVal, lightScheme) {
+    if (!bgVal || !/gradient\(/.test(bgVal) || typeof resolveColor !== "function" || typeof COLOR_TOKEN === "undefined") {
+      return null;
+    }
+    const stops = (bgVal.match(COLOR_TOKEN) || [])
+      .map((token) => resolveColor(token, lightScheme))
+      .filter((c) => c && c[3] > 0);
+    if (stops.length < 2) {
+      return null;
+    }
+    return [stops[0].slice(0, 3), stops[stops.length - 1].slice(0, 3)];
+  }
+
   function currentNewTabTheme() {
     const light = root.hasAttribute("zia-light");
     const rootStyle = getComputedStyle(root);
@@ -72,10 +90,12 @@
           : light;
 
     let raw = null;
+    let gradPair = null;
     if (root.getAttribute("zen-default-theme") !== "true") {
       const layer = document.getElementById("zen-browser-background");
       const bgVal = layer ? getComputedStyle(layer).getPropertyValue("--zen-main-browser-background") : "";
       const primaryVal = rootStyle.getPropertyValue("--zen-primary-color").trim();
+      gradPair = bgVal ? extractGradientAccents(bgVal, lightScheme) : null;
       raw =
         (bgVal && typeof paintColor === "function" ? paintColor(bgVal, lightScheme) : null) ||
         (primaryVal && typeof resolveColor === "function" ? resolveColor(primaryVal, lightScheme) : null);
@@ -95,10 +115,14 @@
       if (colored) {
         const tint = [raw[0], raw[1], raw[2]];
         const accent = mixRgb(tint, [32, 42, 64], 0.25);
+        const accentA = gradPair ? mixRgb(gradPair[0], [32, 42, 64], 0.25) : accent;
+        const accentB = gradPair ? mixRgb(gradPair[1], [32, 42, 64], 0.25) : accent;
         theme = {
           light: true,
           accent: rgbHex(accent),
           accentRgb: accent.join(", "),
+          accentARgb: accentA.join(", "),
+          accentBRgb: accentB.join(", "),
           bgBase: rgbHex(mixRgb([244, 245, 248], tint, 0.08)),
           spaceA: rgbHex(mixRgb([248, 249, 252], tint, 0.1)),
           spaceB: rgbHex(mixRgb([236, 239, 245], tint, 0.11)),
@@ -112,6 +136,8 @@
           light: true,
           accent: "#6e7b8f",
           accentRgb: "110, 123, 143",
+          accentARgb: "110, 123, 143",
+          accentBRgb: "110, 123, 143",
           bgBase: "#f3f4f6",
           spaceA: "#f7f8fa",
           spaceB: "#eaecf0",
@@ -126,6 +152,8 @@
       // and a clean lifted surface of the same hue for the composer (not neon, not muddy grey).
       const tint = [raw[0], raw[1], raw[2]];
       const accent = mixRgb(tint, [220, 232, 246], 0.25);
+      const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
+      const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
       const card = mixRgb([38, 44, 54], tint, 0.34);
       const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
@@ -134,6 +162,8 @@
         light: false,
         accent: rgbHex(accent),
         accentRgb: accent.join(", "),
+        accentARgb: accentA.join(", "),
+        accentBRgb: accentB.join(", "),
         bgBase: rgbHex(bg),
         spaceA: rgbHex(mixRgb(bg, [44, 48, 56], 0.24)),
         spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
@@ -147,6 +177,8 @@
         light: false,
         accent: "#9b93a0",
         accentRgb: "155, 147, 160",
+        accentARgb: "155, 147, 160",
+        accentBRgb: "155, 147, 160",
         bgBase: "#201d21",
         spaceA: "#252125",
         spaceB: "#1a171b",
@@ -159,6 +191,29 @@
 
     theme.searchEngineName = cachedSearchEngineName;
     return theme;
+  }
+
+  function applyNewTabToolbarColor(theme = null) {
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    const browser = gBrowser?.selectedBrowser;
+    const onNewTab = !!browser && isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled();
+    if (wrapper) {
+      if (onNewTab) {
+        wrapper.setAttribute("zia-on-newtab", "true");
+      } else {
+        wrapper.removeAttribute("zia-on-newtab");
+      }
+    }
+    if (!onNewTab) {
+      return false;
+    }
+    const resolved = theme || currentNewTabTheme();
+    const edgeHex = urlbarAtBottom() ? resolved.spaceB : resolved.spaceA;
+    const rgb = hexToRgb(edgeHex);
+    if (rgb) {
+      applyColor(rgb);
+    }
+    return true;
   }
 
   let newTabPlacesPromise = null;
@@ -517,35 +572,24 @@
     }
   }
 
-  function imageSearchFromNewTab(doc, payload, newTab = false) {
-    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
-    const mimeRaw = typeof payload?.mimeType === "string" ? payload.mimeType : "";
-    if (!base64 || !/^image\/[a-z0-9.+-]+$/i.test(mimeRaw)) {
+  function submitGoogleLensUpload(browser, rawBytes, mimeType, fileName = "image.png", query = "", newTab = false) {
+    if (!rawBytes?.length || rawBytes.length > ZIA_NEWTAB_MAX_IMAGE_BYTES || !/^image\/[a-z0-9.+-]+$/i.test(mimeType || "")) {
       return false;
     }
-    let rawBytes;
-    try {
-      rawBytes = atob(base64);
-    } catch {
-      return false;
-    }
-    if (!rawBytes.length || rawBytes.length > ZIA_NEWTAB_MAX_IMAGE_BYTES) {
-      return false;
-    }
-    const safeName = String(payload.name || "image.png")
+    const safeName = String(fileName || "image.png")
       .replace(/[^\w.\- ]+/g, "_")
       .slice(0, 80) || "image.png";
     const boundary = `----ZiaLens${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     const parts = [
       `--${boundary}\r\n`,
       `Content-Disposition: form-data; name="encoded_image"; filename="${safeName}"\r\n`,
-      `Content-Type: ${mimeRaw}\r\n\r\n`,
+      `Content-Type: ${mimeType}\r\n\r\n`,
       rawBytes,
       `\r\n`,
     ];
-    const query = typeof payload.query === "string" ? payload.query.trim() : "";
-    if (query) {
-      const utf8Bytes = new TextEncoder().encode(query);
+    const cleanQuery = typeof query === "string" ? query.trim() : "";
+    if (cleanQuery) {
+      const utf8Bytes = new TextEncoder().encode(cleanQuery);
       let utf8 = "";
       for (let i = 0; i < utf8Bytes.length; i++) {
         utf8 += String.fromCharCode(utf8Bytes[i]);
@@ -576,14 +620,29 @@
           relatedToCurrent: true,
         });
       } else {
-        const browser = doc.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
-        browser?.loadURI(uri, { triggeringPrincipal, postData: mimeStream });
+        (browser || gBrowser.selectedBrowser)?.loadURI(uri, { triggeringPrincipal, postData: mimeStream });
       }
       return true;
     } catch (err) {
       noteError("newtab: image search", err);
       return false;
     }
+  }
+
+  function imageSearchFromNewTab(doc, payload, newTab = false) {
+    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
+    const mimeRaw = typeof payload?.mimeType === "string" ? payload.mimeType : "";
+    if (!base64 || !/^image\/[a-z0-9.+-]+$/i.test(mimeRaw)) {
+      return false;
+    }
+    let rawBytes;
+    try {
+      rawBytes = atob(base64);
+    } catch {
+      return false;
+    }
+    const browser = doc?.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
+    return submitGoogleLensUpload(browser, rawBytes, mimeRaw, payload.name, payload.query, newTab);
   }
 
   function switchToTabFromNewTab(browserId) {
@@ -617,6 +676,7 @@
 
   function broadcastNewTabTheme() {
     if (!ZIA_NEWTAB_DOCS.size) {
+      applyNewTabToolbarColor();
       return;
     }
     const theme = currentNewTabTheme();
@@ -627,9 +687,7 @@
       }
       pushThemeToNewTab(doc, theme);
     }
-    if (isZiaNewTab(gBrowser.selectedBrowser?.currentURI) && typeof scheduleColor === "function") {
-      scheduleColor(80);
-    }
+    applyNewTabToolbarColor(theme);
   }
 
   function attachZiaNewTabDoc(doc) {
@@ -765,8 +823,14 @@
     const rootObserver = new MutationObserver(scheduleTheme);
     rootObserver.observe(root, {
       attributes: true,
-      attributeFilter: ["zia-light", "zen-default-theme", "zen-should-be-dark-mode", "style"],
+      attributeFilter: ["zia-light", "zen-default-theme", "zen-should-be-dark-mode", "zia-urlbar-position", "style"],
     });
+    const bgLayer = document.getElementById("zen-browser-background");
+    let bgObserver = null;
+    if (bgLayer) {
+      bgObserver = new MutationObserver(scheduleTheme);
+      bgObserver.observe(bgLayer, { attributes: true, attributeFilter: ["style"] });
+    }
     window.addEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
     watchPrefs("zen.workspaces.active", scheduleTheme);
     watchPrefs(ZIA_NEWTAB_PREF, () => {
@@ -793,6 +857,7 @@
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
         rootObserver.disconnect();
+        bgObserver?.disconnect();
         if (addedInitialPage) {
           try {
             const initial = window.gInitialPages;

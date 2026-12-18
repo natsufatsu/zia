@@ -578,6 +578,9 @@
     if (colorPick) {
       return;
     }
+    if (typeof applyNewTabToolbarColor === "function" && applyNewTabToolbarColor()) {
+      return;
+    }
     if (isErrorPage(browser)) {
       showColor(ERROR_PAGE_COLOR);
       return;
@@ -663,6 +666,7 @@
     const browser = gBrowser.selectedBrowser;
     if (checking || document.hidden || !siteColorOn() || !browser || isErrorPage(browser) || isLoading(browser) ||
         scrollTimer || scrollSampling || !colorCache.has(browser) || colorPick || manualSiteColor(browser) ||
+        (typeof isZiaNewTab === "function" && isZiaNewTab(browser.currentURI) && typeof newTabDiaPageEnabled === "function" && newTabDiaPageEnabled()) ||
         (showsThrough(browser) && chromeOverPage()) ||
         document.querySelector("zen-library")?.hasAttribute("open")) {
       return;
@@ -822,6 +826,10 @@
   function snapColorForTab(browser) {
     pendingColor = null;
     setFlag("zia-color-snap", true);
+    if (typeof applyNewTabToolbarColor === "function" && applyNewTabToolbarColor()) {
+      requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
+      return;
+    }
     const manual = siteColorOn() && !isErrorPage(browser) ? manualSiteColor(browser) : null;
     if (isErrorPage(browser)) {
       showColor(ERROR_PAGE_COLOR);
@@ -1695,7 +1703,7 @@
     urlbar.addEventListener(
       "mousedown",
       (event) => {
-        if (event.target.closest?.(".urlbarView, #urlbar-go-button")) {
+        if (event.target.closest?.(".urlbarView, #urlbar-go-button, #zia-urlbar-footer")) {
           navigatingAt = Date.now();
         }
       },
@@ -1704,7 +1712,7 @@
     input.addEventListener("blur", () => {
       const browser = gBrowser.selectedBrowser;
       setTimeout(() => {
-        if (gURLBar.focused || !document.hasFocus() || Date.now() - navigatingAt < 1500) {
+        if (gURLBar.focused || !document.hasFocus() || urlbarPickingImage || Date.now() - navigatingAt < 1500) {
           return;
         }
         if (urlbar.hasAttribute("zen-newtab")) {
@@ -2904,6 +2912,24 @@
     return `#${rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("")}`;
   }
 
+  function hexToRgb(hex) {
+    const m = typeof hex === "string" ? hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i) : null;
+    return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
+  }
+
+  function extractGradientAccents(bgVal, lightScheme) {
+    if (!bgVal || !/gradient\(/.test(bgVal) || typeof resolveColor !== "function" || typeof COLOR_TOKEN === "undefined") {
+      return null;
+    }
+    const stops = (bgVal.match(COLOR_TOKEN) || [])
+      .map((token) => resolveColor(token, lightScheme))
+      .filter((c) => c && c[3] > 0);
+    if (stops.length < 2) {
+      return null;
+    }
+    return [stops[0].slice(0, 3), stops[stops.length - 1].slice(0, 3)];
+  }
+
   function currentNewTabTheme() {
     const light = root.hasAttribute("zia-light");
     const rootStyle = getComputedStyle(root);
@@ -2916,10 +2942,12 @@
           : light;
 
     let raw = null;
+    let gradPair = null;
     if (root.getAttribute("zen-default-theme") !== "true") {
       const layer = document.getElementById("zen-browser-background");
       const bgVal = layer ? getComputedStyle(layer).getPropertyValue("--zen-main-browser-background") : "";
       const primaryVal = rootStyle.getPropertyValue("--zen-primary-color").trim();
+      gradPair = bgVal ? extractGradientAccents(bgVal, lightScheme) : null;
       raw =
         (bgVal && typeof paintColor === "function" ? paintColor(bgVal, lightScheme) : null) ||
         (primaryVal && typeof resolveColor === "function" ? resolveColor(primaryVal, lightScheme) : null);
@@ -2939,10 +2967,14 @@
       if (colored) {
         const tint = [raw[0], raw[1], raw[2]];
         const accent = mixRgb(tint, [32, 42, 64], 0.25);
+        const accentA = gradPair ? mixRgb(gradPair[0], [32, 42, 64], 0.25) : accent;
+        const accentB = gradPair ? mixRgb(gradPair[1], [32, 42, 64], 0.25) : accent;
         theme = {
           light: true,
           accent: rgbHex(accent),
           accentRgb: accent.join(", "),
+          accentARgb: accentA.join(", "),
+          accentBRgb: accentB.join(", "),
           bgBase: rgbHex(mixRgb([244, 245, 248], tint, 0.08)),
           spaceA: rgbHex(mixRgb([248, 249, 252], tint, 0.1)),
           spaceB: rgbHex(mixRgb([236, 239, 245], tint, 0.11)),
@@ -2956,6 +2988,8 @@
           light: true,
           accent: "#6e7b8f",
           accentRgb: "110, 123, 143",
+          accentARgb: "110, 123, 143",
+          accentBRgb: "110, 123, 143",
           bgBase: "#f3f4f6",
           spaceA: "#f7f8fa",
           spaceB: "#eaecf0",
@@ -2970,6 +3004,8 @@
       // and a clean lifted surface of the same hue for the composer (not neon, not muddy grey).
       const tint = [raw[0], raw[1], raw[2]];
       const accent = mixRgb(tint, [220, 232, 246], 0.25);
+      const accentA = gradPair ? mixRgb(gradPair[0], [220, 232, 246], 0.25) : accent;
+      const accentB = gradPair ? mixRgb(gradPair[1], [220, 232, 246], 0.25) : accent;
       const bg = mixRgb([26, 28, 34], tint, 0.22);
       const card = mixRgb([38, 44, 54], tint, 0.34);
       const cardFocus = mixRgb(card, [255, 255, 255], 0.05);
@@ -2978,6 +3014,8 @@
         light: false,
         accent: rgbHex(accent),
         accentRgb: accent.join(", "),
+        accentARgb: accentA.join(", "),
+        accentBRgb: accentB.join(", "),
         bgBase: rgbHex(bg),
         spaceA: rgbHex(mixRgb(bg, [44, 48, 56], 0.24)),
         spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
@@ -2991,6 +3029,8 @@
         light: false,
         accent: "#9b93a0",
         accentRgb: "155, 147, 160",
+        accentARgb: "155, 147, 160",
+        accentBRgb: "155, 147, 160",
         bgBase: "#201d21",
         spaceA: "#252125",
         spaceB: "#1a171b",
@@ -3003,6 +3043,29 @@
 
     theme.searchEngineName = cachedSearchEngineName;
     return theme;
+  }
+
+  function applyNewTabToolbarColor(theme = null) {
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    const browser = gBrowser?.selectedBrowser;
+    const onNewTab = !!browser && isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled();
+    if (wrapper) {
+      if (onNewTab) {
+        wrapper.setAttribute("zia-on-newtab", "true");
+      } else {
+        wrapper.removeAttribute("zia-on-newtab");
+      }
+    }
+    if (!onNewTab) {
+      return false;
+    }
+    const resolved = theme || currentNewTabTheme();
+    const edgeHex = urlbarAtBottom() ? resolved.spaceB : resolved.spaceA;
+    const rgb = hexToRgb(edgeHex);
+    if (rgb) {
+      applyColor(rgb);
+    }
+    return true;
   }
 
   let newTabPlacesPromise = null;
@@ -3361,35 +3424,24 @@
     }
   }
 
-  function imageSearchFromNewTab(doc, payload, newTab = false) {
-    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
-    const mimeRaw = typeof payload?.mimeType === "string" ? payload.mimeType : "";
-    if (!base64 || !/^image\/[a-z0-9.+-]+$/i.test(mimeRaw)) {
+  function submitGoogleLensUpload(browser, rawBytes, mimeType, fileName = "image.png", query = "", newTab = false) {
+    if (!rawBytes?.length || rawBytes.length > ZIA_NEWTAB_MAX_IMAGE_BYTES || !/^image\/[a-z0-9.+-]+$/i.test(mimeType || "")) {
       return false;
     }
-    let rawBytes;
-    try {
-      rawBytes = atob(base64);
-    } catch {
-      return false;
-    }
-    if (!rawBytes.length || rawBytes.length > ZIA_NEWTAB_MAX_IMAGE_BYTES) {
-      return false;
-    }
-    const safeName = String(payload.name || "image.png")
+    const safeName = String(fileName || "image.png")
       .replace(/[^\w.\- ]+/g, "_")
       .slice(0, 80) || "image.png";
     const boundary = `----ZiaLens${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     const parts = [
       `--${boundary}\r\n`,
       `Content-Disposition: form-data; name="encoded_image"; filename="${safeName}"\r\n`,
-      `Content-Type: ${mimeRaw}\r\n\r\n`,
+      `Content-Type: ${mimeType}\r\n\r\n`,
       rawBytes,
       `\r\n`,
     ];
-    const query = typeof payload.query === "string" ? payload.query.trim() : "";
-    if (query) {
-      const utf8Bytes = new TextEncoder().encode(query);
+    const cleanQuery = typeof query === "string" ? query.trim() : "";
+    if (cleanQuery) {
+      const utf8Bytes = new TextEncoder().encode(cleanQuery);
       let utf8 = "";
       for (let i = 0; i < utf8Bytes.length; i++) {
         utf8 += String.fromCharCode(utf8Bytes[i]);
@@ -3420,14 +3472,29 @@
           relatedToCurrent: true,
         });
       } else {
-        const browser = doc.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
-        browser?.loadURI(uri, { triggeringPrincipal, postData: mimeStream });
+        (browser || gBrowser.selectedBrowser)?.loadURI(uri, { triggeringPrincipal, postData: mimeStream });
       }
       return true;
     } catch (err) {
       noteError("newtab: image search", err);
       return false;
     }
+  }
+
+  function imageSearchFromNewTab(doc, payload, newTab = false) {
+    const base64 = typeof payload?.base64 === "string" ? payload.base64 : "";
+    const mimeRaw = typeof payload?.mimeType === "string" ? payload.mimeType : "";
+    if (!base64 || !/^image\/[a-z0-9.+-]+$/i.test(mimeRaw)) {
+      return false;
+    }
+    let rawBytes;
+    try {
+      rawBytes = atob(base64);
+    } catch {
+      return false;
+    }
+    const browser = doc?.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
+    return submitGoogleLensUpload(browser, rawBytes, mimeRaw, payload.name, payload.query, newTab);
   }
 
   function switchToTabFromNewTab(browserId) {
@@ -3461,6 +3528,7 @@
 
   function broadcastNewTabTheme() {
     if (!ZIA_NEWTAB_DOCS.size) {
+      applyNewTabToolbarColor();
       return;
     }
     const theme = currentNewTabTheme();
@@ -3471,9 +3539,7 @@
       }
       pushThemeToNewTab(doc, theme);
     }
-    if (isZiaNewTab(gBrowser.selectedBrowser?.currentURI) && typeof scheduleColor === "function") {
-      scheduleColor(80);
-    }
+    applyNewTabToolbarColor(theme);
   }
 
   function attachZiaNewTabDoc(doc) {
@@ -3609,8 +3675,14 @@
     const rootObserver = new MutationObserver(scheduleTheme);
     rootObserver.observe(root, {
       attributes: true,
-      attributeFilter: ["zia-light", "zen-default-theme", "zen-should-be-dark-mode", "style"],
+      attributeFilter: ["zia-light", "zen-default-theme", "zen-should-be-dark-mode", "zia-urlbar-position", "style"],
     });
+    const bgLayer = document.getElementById("zen-browser-background");
+    let bgObserver = null;
+    if (bgLayer) {
+      bgObserver = new MutationObserver(scheduleTheme);
+      bgObserver.observe(bgLayer, { attributes: true, attributeFilter: ["style"] });
+    }
     window.addEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
     watchPrefs("zen.workspaces.active", scheduleTheme);
     watchPrefs(ZIA_NEWTAB_PREF, () => {
@@ -3637,6 +3709,7 @@
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
         rootObserver.disconnect();
+        bgObserver?.disconnect();
         if (addedInitialPage) {
           try {
             const initial = window.gInitialPages;
@@ -11068,13 +11141,22 @@
     }
     const view = urlbar.querySelector(".urlbarView");
     const background = urlbar.querySelector(".urlbar-background");
+    const footer = document.getElementById("zia-urlbar-footer");
+    const footerHeight = footer ? footer.getBoundingClientRect().height : 0;
     const rows = urlbar.querySelectorAll(".urlbarView-row");
     // (the last row that shows: Firefox keeps rows it isn't using, hidden, at the end, and
     // measured by one of those, at nowhere, the pop-up was shrunk up past the last rows)
     const last = [...rows].reverse().find((row) => row.getBoundingClientRect().height > 0);
     if (!view || !background || !last) {
+      if (footerHeight && urlbar.hasAttribute("zia-urlbar-has-image")) {
+        popBottomTrim = 0;
+        root.removeAttribute("zia-pop-scrolls");
+        urlbar.style.setProperty("--zia-pop-bottom-trim", "0px");
+        setStyle(urlbar, "--zia-pop-reach-bottom", null);
+      }
       return;
     }
+    const bottomGap = footerHeight ? 4 + footerHeight : POP_BOTTOM_WANT;
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
     const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
@@ -11092,7 +11174,7 @@
       for (const row of rows) {
         const box = row.getBoundingClientRect();
         // (where it sits with the list scrolled to the top)
-        const bottom = box.bottom + scroller.scrollTop + POP_BOTTOM_WANT;
+        const bottom = box.bottom + scroller.scrollTop + bottomGap;
         if (box.height && bottom <= untrimmed + 0.5) {
           end = Math.max(end ?? bottom, bottom);
         }
@@ -11108,7 +11190,7 @@
       return;
     }
     root.removeAttribute("zia-pop-scrolls");
-    const error = popUpBottom(background) - last.getBoundingClientRect().bottom - POP_BOTTOM_WANT;
+    const error = popUpBottom(background) - last.getBoundingClientRect().bottom - bottomGap;
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
       urlbar.style.setProperty("--zia-pop-bottom-trim", `${popBottomTrim}px`);
@@ -11165,6 +11247,464 @@
     }
   }
 
+  // ---------- Zia URL bar action footer (+ Add image & Go / Search / Switch / Lens)
+  let urlbarPickingImage = false;
+
+  function setupUrlbarActions() {
+    const urlbar = gURLBar?.textbox || document.getElementById("urlbar");
+    const input = urlbar?.querySelector(".urlbar-input") || gURLBar?.inputField;
+    if (!urlbar || !input || document.getElementById("zia-urlbar-footer")) {
+      return;
+    }
+
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const IMAGE_MIME_BY_EXT = {
+      png: "image/png",
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+      gif: "image/gif",
+      bmp: "image/bmp",
+      avif: "image/avif",
+    };
+
+    const svgEl = (width, height, strokeWidth, paths) => {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", String(strokeWidth));
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      for (const d of paths) {
+        const p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", d);
+        svg.append(p);
+      }
+      return svg;
+    };
+
+    const footer = document.createElementNS(XHTML_NS, "div");
+    footer.id = "zia-urlbar-footer";
+    footer.className = "zia-urlbar-footer";
+
+    const attachments = document.createElementNS(XHTML_NS, "div");
+    attachments.id = "zia-urlbar-attachments";
+    attachments.className = "zia-urlbar-attachments";
+    attachments.hidden = true;
+
+    const bar = document.createElementNS(XHTML_NS, "div");
+    bar.className = "zia-urlbar-footer-bar";
+
+    const addBtn = document.createElementNS(XHTML_NS, "button");
+    addBtn.type = "button";
+    addBtn.id = "zia-urlbar-add-image";
+    addBtn.className = "zia-urlbar-add-image";
+    addBtn.setAttribute("aria-label", "Add image for Google Lens search");
+    const addLabel = document.createElementNS(XHTML_NS, "span");
+    addLabel.textContent = "Add image";
+    addBtn.append(svgEl(12.5, 12.5, 1.9, ["M12 5v14", "M5 12h14"]), addLabel);
+
+    const goBtn = document.createElementNS(XHTML_NS, "button");
+    goBtn.type = "button";
+    goBtn.id = "zia-urlbar-go-btn";
+    goBtn.className = "zia-urlbar-go-btn";
+    goBtn.setAttribute("aria-label", "Search");
+    goBtn.disabled = true;
+
+    const arrowSvg = svgEl(15, 15, 1.9, ["M12 19V5", "m6 11 6-6 6 6"]);
+    arrowSvg.setAttribute("class", "zia-urlbar-send-arrow");
+
+    const goWrap = document.createElementNS(XHTML_NS, "span");
+    goWrap.className = "zia-urlbar-send-go";
+    goWrap.setAttribute("aria-hidden", "true");
+    const goLabel = document.createElementNS(XHTML_NS, "span");
+    goLabel.className = "zia-urlbar-send-label";
+    goLabel.textContent = "Go";
+    goWrap.append(goLabel, svgEl(12, 12, 2, ["M18 6v7a3 3 0 0 1-3 3H5", "m9 12-4 4 4 4"]));
+    goBtn.append(arrowSvg, goWrap);
+
+    bar.append(addBtn, goBtn);
+    footer.append(attachments, bar);
+    urlbar.append(footer);
+
+    let attachedImage = null; // { name, mimeType, rawBytes, objectUrl }
+    let errorTimer = 0;
+
+    const isOpen = () =>
+      urlbar.hasAttribute("breakout-extend") ||
+      (urlbar.getAttribute("zen-floating-urlbar") === "true" && !urlbar.hasAttribute("zia-classic"));
+
+    const looksLikeUrl = (raw) => {
+      const text = raw.trim();
+      if (!text || /\s/.test(text)) {
+        return false;
+      }
+      if (/^https?:\/\//i.test(text) || /^localhost(:\d+)?(\/|$)/i.test(text)) {
+        return true;
+      }
+      return /^([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/.*)?$/i.test(text);
+    };
+
+    const clearAttachedImage = () => {
+      if (attachedImage?.objectUrl) {
+        try {
+          URL.revokeObjectURL(attachedImage.objectUrl);
+        } catch {}
+      }
+      attachedImage = null;
+      urlbar.removeAttribute("zia-urlbar-has-image");
+      attachments.replaceChildren();
+      attachments.hidden = true;
+      updateActionState();
+    };
+
+    const showAttachmentError = (message) => {
+      clearTimeout(errorTimer);
+      attachments.replaceChildren();
+      const err = document.createElementNS(XHTML_NS, "span");
+      err.className = "zia-urlbar-attachment-error";
+      err.textContent = message;
+      attachments.append(err);
+      attachments.hidden = false;
+      fitPopoverBottom();
+      errorTimer = setTimeout(() => {
+        if (!attachedImage && attachments.contains(err)) {
+          attachments.replaceChildren();
+          attachments.hidden = true;
+          fitPopoverBottom();
+        }
+      }, 3200);
+    };
+
+    const renderAttachedImage = () => {
+      clearTimeout(errorTimer);
+      attachments.replaceChildren();
+      if (!attachedImage) {
+        urlbar.removeAttribute("zia-urlbar-has-image");
+        attachments.hidden = true;
+        updateActionState();
+        requestAnimationFrame(() => fitPopoverBottom());
+        return;
+      }
+      const chip = document.createElementNS(XHTML_NS, "div");
+      chip.className = "zia-urlbar-chip";
+
+      const thumb = document.createElementNS(XHTML_NS, "img");
+      thumb.className = "zia-urlbar-chip-thumb";
+      thumb.src = attachedImage.objectUrl;
+      thumb.alt = "";
+
+      const name = document.createElementNS(XHTML_NS, "span");
+      name.className = "zia-urlbar-chip-name";
+      name.textContent = attachedImage.name || "image";
+
+      const remove = document.createElementNS(XHTML_NS, "button");
+      remove.type = "button";
+      remove.className = "zia-urlbar-chip-remove";
+      remove.textContent = "\u00d7";
+      remove.setAttribute("aria-label", "Remove attached image");
+      remove.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      remove.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        clearAttachedImage();
+        input.focus();
+        requestAnimationFrame(() => fitPopoverBottom());
+      });
+
+      chip.append(thumb, name, remove);
+      attachments.append(chip);
+      attachments.hidden = false;
+      urlbar.setAttribute("zia-urlbar-has-image", "true");
+      updateActionState();
+      requestAnimationFrame(() => fitPopoverBottom());
+    };
+
+    const attachBytes = (bytes, mimeType, fileName) => {
+      if (!mimeType || !mimeType.startsWith("image/")) {
+        showAttachmentError("Choose an image file (PNG, JPG, WebP, GIF).");
+        return false;
+      }
+      if (!bytes?.byteLength) {
+        showAttachmentError("Could not read image.");
+        return false;
+      }
+      if (bytes.byteLength > ZIA_NEWTAB_MAX_IMAGE_BYTES) {
+        showAttachmentError("Image must be under 15 MB.");
+        return false;
+      }
+      const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      let rawBytes = "";
+      const CHUNK = 0x8000;
+      for (let i = 0; i < u8.length; i += CHUNK) {
+        rawBytes += String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK));
+      }
+      if (attachedImage?.objectUrl) {
+        try {
+          URL.revokeObjectURL(attachedImage.objectUrl);
+        } catch {}
+      }
+      const objectUrl = URL.createObjectURL(new Blob([u8], { type: mimeType }));
+      attachedImage = {
+        name: fileName || "image.png",
+        mimeType,
+        rawBytes,
+        objectUrl,
+      };
+      renderAttachedImage();
+      return true;
+    };
+
+    const attachFileObject = async (file) => {
+      if (!file) {
+        return;
+      }
+      const mimeType = file.type || "";
+      if (!mimeType.startsWith("image/")) {
+        showAttachmentError("Choose an image file (PNG, JPG, WebP, GIF).");
+        return;
+      }
+      if (file.size > ZIA_NEWTAB_MAX_IMAGE_BYTES) {
+        showAttachmentError("Image must be under 15 MB.");
+        return;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        attachBytes(new Uint8Array(buf), mimeType, file.name || "image.png");
+      } catch (err) {
+        noteError("urlbar: attach image", err);
+        showAttachmentError("Could not read image.");
+      }
+    };
+
+    const updateActionState = () => {
+      const selectedRow = urlbar.querySelector(".urlbarView-row[selected]");
+      const typed = (input.value || gURLBar.value || "").trim();
+      const hasRow = !!selectedRow && !urlbar.hasAttribute("zia-urlbar-has-image");
+      const canSubmit = !!attachedImage || !!typed || hasRow;
+      goBtn.disabled = !canSubmit;
+
+      let label = "Go";
+      if (attachedImage) {
+        label = "Lens";
+      } else if (hasRow) {
+        const type = selectedRow.getAttribute("type") || "";
+        if (type === "switchtab") {
+          label = "Switch";
+        } else if (type === "search") {
+          label = "Search";
+        } else {
+          label = "Go";
+        }
+      } else if (typed && !looksLikeUrl(typed)) {
+        label = "Search";
+      }
+      goLabel.textContent = label;
+      goBtn.setAttribute("aria-label", label);
+    };
+
+    const submitAttachedImage = (newTab = false) => {
+      if (!attachedImage) {
+        return false;
+      }
+      const img = attachedImage;
+      const query = urlbar.getAttribute("pageproxystate") === "valid" ? "" : (input.value || "").trim();
+      const ok = submitGoogleLensUpload(
+        gBrowser.selectedBrowser,
+        img.rawBytes,
+        img.mimeType,
+        img.name,
+        query,
+        newTab
+      );
+      clearAttachedImage();
+      try {
+        gURLBar.handleRevert();
+        gURLBar.blur();
+      } catch {}
+      return ok;
+    };
+
+    const keepUrlbarOpenWithValue = (priorValue) => {
+      try {
+        input.focus();
+        gURLBar.focus();
+        if (priorValue && gURLBar.value !== priorValue) {
+          gURLBar.value = priorValue;
+        }
+        if (typeof gURLBar.startQuery === "function") {
+          gURLBar.startQuery({ allowAutofill: false });
+        }
+      } catch (err) {
+        noteError("urlbar: restore after picker", err);
+      }
+    };
+
+    const openImagePicker = async () => {
+      if (urlbarPickingImage) {
+        return;
+      }
+      urlbarPickingImage = true;
+      const priorValue = urlbar.getAttribute("pageproxystate") === "valid" ? "" : (input.value || "");
+      try {
+        const fp = Cc["@mozilla.org/filepicker;1"].createInstance(Ci.nsIFilePicker);
+        fp.init(window.browsingContext, "Add image for Google Lens", Ci.nsIFilePicker.modeOpen);
+        fp.appendFilters(Ci.nsIFilePicker.filterImages);
+        const result = await new Promise((resolve) => fp.open(resolve));
+        if (result === Ci.nsIFilePicker.returnOK && fp.file) {
+          const path = fp.file.path;
+          const name = fp.file.leafName || "image.png";
+          const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] || "").toLowerCase();
+          const mimeType = IMAGE_MIME_BY_EXT[ext] || "image/png";
+          const bytes = await IOUtils.read(path);
+          attachBytes(bytes, mimeType, name);
+        }
+      } catch (err) {
+        noteError("urlbar: file picker", err);
+        showAttachmentError("Could not open image.");
+      } finally {
+        keepUrlbarOpenWithValue(priorValue);
+        setTimeout(() => {
+          urlbarPickingImage = false;
+        }, 120);
+        updateActionState();
+        requestAnimationFrame(() => fitPopoverBottom());
+      }
+    };
+
+    const preventBlur = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    addBtn.addEventListener("mousedown", preventBlur);
+    goBtn.addEventListener("mousedown", preventBlur);
+
+    addBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openImagePicker();
+    });
+
+    const handleGo = (event, newTab = false) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (attachedImage) {
+        submitAttachedImage(newTab);
+        return;
+      }
+      if (goBtn.disabled) {
+        return;
+      }
+      try {
+        const where = newTab ? "tab" : "current";
+        gURLBar.handleCommand(event, where);
+      } catch (err) {
+        noteError("urlbar: go button", err);
+      }
+    };
+
+    goBtn.addEventListener("click", (event) => {
+      handleGo(event, event.ctrlKey || event.metaKey || event.button === 1);
+    });
+    goBtn.addEventListener("auxclick", (event) => {
+      if (event.button === 1) {
+        handleGo(event, true);
+      }
+    });
+
+    const onKeyDown = (event) => {
+      if (!attachedImage) {
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        submitAttachedImage(event.ctrlKey || event.metaKey);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        clearAttachedImage();
+        requestAnimationFrame(() => fitPopoverBottom());
+      }
+    };
+    urlbar.addEventListener("keydown", onKeyDown, true);
+
+    const onPaste = (event) => {
+      if (!isOpen()) {
+        return;
+      }
+      const file = [...(event.clipboardData?.files || [])].find((f) => f.type?.startsWith("image/"));
+      if (file) {
+        event.preventDefault();
+        event.stopPropagation();
+        attachFileObject(file);
+      }
+    };
+    input.addEventListener("paste", onPaste, true);
+
+    let pendingState = 0;
+    const scheduleState = () => {
+      if (pendingState) {
+        return;
+      }
+      pendingState = requestAnimationFrame(() => {
+        pendingState = 0;
+        if (!isOpen() && !urlbarPickingImage && attachedImage) {
+          clearAttachedImage();
+        }
+        updateActionState();
+      });
+    };
+
+    const urlbarObserver = new MutationObserver(scheduleState);
+    urlbarObserver.observe(urlbar, {
+      attributes: true,
+      attributeFilter: ["breakout-extend", "zen-floating-urlbar", "zia-classic", "pageproxystate", "zia-urlbar-has-image"],
+    });
+
+    const results = document.getElementById("urlbar-results");
+    let resultsObserver = null;
+    if (results) {
+      resultsObserver = new MutationObserver(scheduleState);
+      resultsObserver.observe(results, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["selected", "type"],
+      });
+    }
+
+    input.addEventListener("input", scheduleState);
+    urlbar.addEventListener("focus", scheduleState, true);
+    urlbar.addEventListener("blur", scheduleState, true);
+
+    window.addEventListener(
+      "unload",
+      () => {
+        clearTimeout(errorTimer);
+        cancelAnimationFrame(pendingState);
+        urlbarObserver.disconnect();
+        resultsObserver?.disconnect();
+        urlbar.removeEventListener("keydown", onKeyDown, true);
+        input.removeEventListener("paste", onPaste, true);
+        if (attachedImage?.objectUrl) {
+          try {
+            URL.revokeObjectURL(attachedImage.objectUrl);
+          } catch {}
+        }
+      },
+      { once: true }
+    );
+
+    scheduleState();
+  }
   function applyZenDefaults() {
     const defaults = Services.prefs.getDefaultBranch("");
     const set = (name, value) => {
@@ -32844,6 +33384,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     afterStartup("watchSidebarPanels", watchSidebarPanels);
     safely("watchTypedAddress", watchTypedAddress);
     safely("setupAddressBarCommands", setupAddressBarCommands);
+    safely("setupUrlbarActions", setupUrlbarActions);
     safely("guardAddressBarProviders", guardAddressBarProviders);
     safely("registerScrollActor", registerScrollActor);
     safely("registerPdfActor", registerPdfActor);

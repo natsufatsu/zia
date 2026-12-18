@@ -3,6 +3,8 @@
   color-scheme: dark;
   --nt-accent: #9b93a0;
   --nt-accent-rgb: 155, 147, 160;
+  --nt-accent-a-rgb: var(--nt-accent-rgb);
+  --nt-accent-b-rgb: var(--nt-accent-rgb);
   --nt-bg-base: #1f1c20;
   --nt-space-a: #282328;
   --nt-space-b: #19161a;
@@ -139,14 +141,15 @@ body {
 
 .backdrop-wash {
   position: absolute;
-  inset: -6%;
+  inset: 0;
   background:
-    radial-gradient(65% 60% at 18% 18%, rgba(var(--nt-accent-rgb), 0.065), transparent 72%),
-    radial-gradient(60% 58% at 84% 82%, rgba(var(--nt-accent-rgb), 0.05), transparent 74%);
+    radial-gradient(62% 58% at 18% 48%, rgba(var(--nt-accent-a-rgb), 0.065), transparent 72%),
+    radial-gradient(58% 54% at 84% 72%, rgba(var(--nt-accent-b-rgb), 0.055), transparent 74%);
+  mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.5) 22%, #000 44%, #000 76%, transparent 100%);
   transition: background 380ms var(--nt-ease);
 }
 
-/* Very faint wide ambient seam echoing Dia's subtle glass crease */
+/* Very faint wide ambient seam echoing Dia's subtle glass crease (faded out at top/bottom edges to stay seamless with the toolbar) */
 .backdrop-seam {
   position: absolute;
   inset: 0;
@@ -160,6 +163,7 @@ body {
     transparent 100%
   );
   filter: blur(56px);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 84%, transparent 100%);
 }
 
 :root[data-theme="light"] .backdrop-seam {
@@ -175,12 +179,13 @@ body {
   filter: blur(36px);
 }
 
-/* Fine dither layer to prevent 8-bit gradient banding on dark surfaces */
+/* Fine dither layer to prevent 8-bit gradient banding on dark surfaces (faded out at toolbar seams) */
 .backdrop-grain {
   position: absolute;
   inset: 0;
   opacity: 0.032;
   pointer-events: none;
+  mask-image: linear-gradient(180deg, transparent 0%, #000 10%, #000 90%, transparent 100%);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.85'/%3E%3C/svg%3E");
 }
 
@@ -226,13 +231,29 @@ body {
 }
 
 /* ---------- Dia-style flat matte translucent composer ---------- */
+/* Fixed-height anchor slot so expanding suggestions/attachments only grows downward over shortcuts */
+.composer-slot {
+  position: relative;
+  width: 100%;
+  height: 96px;
+  z-index: 2;
+}
+
 .composer {
   width: 100%;
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   border-radius: 20px;
   background: var(--nt-card-bg);
   border: 1px solid var(--nt-card-border);
   transition: background-color 180ms var(--nt-ease), border-color 180ms var(--nt-ease);
+}
+
+:root[data-theme="light"] .composer:has(.results-wrap:not([hidden])),
+:root[data-theme="light"] .composer:has(.attachments:not([hidden])) {
+  background: #fbfcfd;
 }
 
 .composer:hover {
@@ -254,6 +275,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 46px;
   padding: 15px 18px 8px;
 }
 
@@ -296,7 +318,8 @@ body {
   font: inherit;
   font-size: 15px;
   font-weight: 450;
-  line-height: 1.4;
+  line-height: 21px;
+  height: 23px;
   letter-spacing: -0.008em;
   user-select: text;
 }
@@ -315,6 +338,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  height: 48px;
   padding: 6px 12px 12px 14px;
 }
 
@@ -605,15 +629,9 @@ body {
 }
 
 /* ---------- Borderless shortcuts row + dashed Add button ---------- */
-.center:has(.results-wrap:not([hidden])) {
-  transform: translateY(0);
-}
-
-.center:has(.results-wrap:not([hidden])) .shortcuts {
-  display: none;
-}
-
 .shortcuts {
+  position: relative;
+  z-index: 1;
   margin-top: 28px;
   display: flex;
   flex-wrap: wrap;

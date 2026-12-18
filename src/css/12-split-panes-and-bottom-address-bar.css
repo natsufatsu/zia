@@ -629,6 +629,10 @@
     border-top: 1px solid var(--zia-separator) !important;
   }
 
+  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    border-top-color: transparent !important;
+  }
+
   & #tabbrowser-tabbox #tabbrowser-tabpanels .browserSidebarContainer {
     border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
   }
@@ -650,6 +654,10 @@
     & .urlbarView {
       margin-block: 0 !important;
       clip-path: none !important;
+    }
+
+    & > #zia-urlbar-footer {
+      order: -1 !important;
     }
   }
 
