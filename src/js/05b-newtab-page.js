@@ -808,6 +808,217 @@
     applyNewTabToolbarColor(theme);
   }
 
+  let cachedZenDragService;
+  function getZenDragService() {
+    if (cachedZenDragService !== undefined) {
+      return cachedZenDragService;
+    }
+    try {
+      cachedZenDragService = Cc["@mozilla.org/zen/drag-and-drop;1"]?.getService(Ci.nsIZenDragAndDrop) || null;
+    } catch {
+      cachedZenDragService = null;
+    }
+    return cachedZenDragService;
+  }
+
+  let cachedZenDragUtils;
+  function getZenDragUtils() {
+    if (cachedZenDragUtils !== undefined) {
+      return cachedZenDragUtils;
+    }
+    try {
+      cachedZenDragUtils = Cc["@mozilla.org/zen/window-drag-utils;1"]?.getService(Ci.nsIZenWindowDragUtils) || null;
+    } catch {
+      cachedZenDragUtils = null;
+    }
+    return cachedZenDragUtils;
+  }
+
+  const ZIA_DRAG_START_PX = 4;
+  const ZIA_DRAG_SNAPPED_PX = 50;
+  const ZIA_DRAG_INTERACTIVE_ROLES = new Set([
+    "button", "checkbox", "combobox", "grid", "link", "listbox", "menu", "menubar",
+    "menuitem", "option", "radio", "scrollbar", "searchbox", "slider", "spinbutton",
+    "switch", "tab", "textbox", "toolbar", "tree", "treegrid",
+  ]);
+  const ZIA_DRAG_GESTURE_OPTS = { mozSystemGroup: true, capture: true };
+  const ZIA_DRAG_GESTURE_EVENTS = ["mousemove", "mouseup", "dragstart", "unload"];
+
+  // Zen's ZenWindowDrag actor only attaches to remoteTypes ["web", "file"], so
+  // parent-process chrome:// new tabs need the same top-strip drag gesture.
+  function attachNewTabWindowDrag(doc) {
+    const contentWin = doc?.defaultView;
+    if (!contentWin) {
+      return () => {};
+    }
+    let tracking = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let thresholdPx = 0;
+
+    const screenPoint = (event) => {
+      const dpr = contentWin.devicePixelRatio || 1;
+      return [Math.round(event.screenX * dpr), Math.round(event.screenY * dpr)];
+    };
+
+    const isBlockedTarget = (event) => {
+      if (event.originalTarget?.isNativeAnonymous) {
+        return true;
+      }
+      let target = event.explicitOriginalTarget;
+      if (target?.nodeType === Node.TEXT_NODE) {
+        const parent = target.parentElement;
+        if (!parent || contentWin.getComputedStyle(parent).userSelect !== "none") {
+          return true;
+        }
+        target = parent;
+      }
+      if (!target || target.nodeType !== Node.ELEMENT_NODE) {
+        return true;
+      }
+      if (target.closest?.(".composer, .shortcuts, .ctx-menu, .modal-scrim")) {
+        return true;
+      }
+      const dragUtils = getZenDragUtils();
+      for (let node = target; node; node = node.flattenedTreeParentNode) {
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          continue;
+        }
+        if (dragUtils?.isInteractiveContent?.(node)) {
+          return true;
+        }
+        if (node.localName === "audio" || node.localName === "canvas" || node.localName === "video") {
+          return true;
+        }
+        if (node.tabIndex >= 0 && node !== doc.body && node !== doc.documentElement) {
+          return true;
+        }
+        const role = node.getAttribute?.("role");
+        if (role && ZIA_DRAG_INTERACTIVE_ROLES.has(role.toLowerCase())) {
+          return true;
+        }
+      }
+      try {
+        return !!dragUtils?.isInteractiveCursor?.(event.composedTarget, event.clientX, event.clientY);
+      } catch {
+        return false;
+      }
+    };
+
+    const onGesture = (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (event.type === "mousemove") {
+        if (!tracking) {
+          return;
+        }
+        if (!(event.buttons & 1)) {
+          reset();
+          return;
+        }
+        if (dragging) {
+          event.preventDefault();
+          return;
+        }
+        const [x, y] = screenPoint(event);
+        const dpr = contentWin.devicePixelRatio || 1;
+        if (Math.hypot(x - startX, y - startY) < thresholdPx * dpr) {
+          return;
+        }
+        dragging = true;
+        contentWin.getSelection()?.removeAllRanges();
+        if (window.windowState !== window.STATE_FULLSCREEN) {
+          if (Cu.isInAutomation) {
+            Services.obs.notifyObservers(window, "zen-window-drag-started");
+          } else {
+            try {
+              getZenDragService()?.beginNativeWindowMove(window);
+            } catch (err) {
+              noteError("newtab: window drag", err);
+            }
+          }
+        }
+        event.preventDefault();
+      } else if (event.type === "mouseup") {
+        if (!tracking || event.button !== 0) {
+          return;
+        }
+        if (dragging) {
+          event.preventDefault();
+          event.preventClickEvent?.();
+        }
+        reset();
+      } else {
+        reset();
+      }
+    };
+
+    const reset = () => {
+      tracking = false;
+      dragging = false;
+      for (const type of ZIA_DRAG_GESTURE_EVENTS) {
+        contentWin.removeEventListener(type, onGesture, ZIA_DRAG_GESTURE_OPTS);
+      }
+    };
+
+    const onMouseDown = (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (tracking || dragging) {
+        reset();
+      }
+      if (!Services.prefs.getBoolPref("zen.view.drag-window-from-content", true)) {
+        return;
+      }
+      if (
+        event.button !== 0 ||
+        event.buttons !== 1 ||
+        event.detail !== 1 ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.metaKey ||
+        window.windowState === window.STATE_FULLSCREEN ||
+        doc.fullscreenElement ||
+        doc.pointerLockElement ||
+        event.composedTarget?.ownerDocument !== doc
+      ) {
+        return;
+      }
+      const pct = Math.max(0, Math.min(100, Services.prefs.getIntPref("zen.view.drag-window-from-content.height-percentage", 5))) / 100;
+      if (event.clientY > contentWin.innerHeight * pct) {
+        return;
+      }
+      try {
+        if (isBlockedTarget(event)) {
+          return;
+        }
+      } catch (err) {
+        noteError("newtab: window drag hit-test", err);
+        return;
+      }
+      [startX, startY] = screenPoint(event);
+      thresholdPx =
+        window.windowState === window.STATE_MAXIMIZED || root.hasAttribute("tiled")
+          ? ZIA_DRAG_SNAPPED_PX
+          : ZIA_DRAG_START_PX;
+      tracking = true;
+      for (const type of ZIA_DRAG_GESTURE_EVENTS) {
+        contentWin.addEventListener(type, onGesture, ZIA_DRAG_GESTURE_OPTS);
+      }
+    };
+
+    contentWin.addEventListener("mousedown", onMouseDown, { mozSystemGroup: true });
+    return () => {
+      contentWin.removeEventListener("mousedown", onMouseDown, { mozSystemGroup: true });
+      reset();
+    };
+  }
+
   function attachZiaNewTabDoc(doc) {
     if (!doc || ZIA_NEWTAB_DOCS.has(doc)) {
       return;
@@ -886,9 +1097,11 @@
       }
     };
 
+    const detachWindowDrag = attachNewTabWindowDrag(doc);
     const detach = () => {
       ZIA_NEWTAB_DOCS.delete(doc);
       doc.removeEventListener("ZiaNewTab:Request", onRequest);
+      detachWindowDrag();
     };
     doc.addEventListener("ZiaNewTab:Request", onRequest);
     doc.defaultView?.addEventListener("pagehide", detach, { once: true });

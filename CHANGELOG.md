@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.120] — 2026-12-19
+
+### Fixed
+- **Enable dragging the window from the top of Zia's new tab page** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Added `attachNewTabWindowDrag(doc)` (wired into `attachZiaNewTabDoc(doc)` and cleaned up on `pagehide`), matching Zen's `ZenWindowDrag` actor behavior on parent-process `chrome://` new tab documents that `ZenWindowDrag` skips (since it only attaches to remote `web`/`file` processes).
+  - Respects `zen.view.drag-window-from-content`, `zen.view.drag-window-from-content.height-percentage`, fullscreen/pointer-lock/modifier guards, `4px` unmaximized / `50px` maximized or tiled thresholds, interactive/selectable target exclusions (`.composer`, `.shortcuts`, `.ctx-menu`, `.modal-scrim`, `nsIZenWindowDragUtils`), and triggers `nsIZenDragAndDrop.beginNativeWindowMove(window)`.
+
 ## [2.122.119] — 2026-12-18
 
 ### Fixed
