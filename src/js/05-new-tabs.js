@@ -312,7 +312,7 @@
     const letGo = () => {
       try {
         // (typed in, it stays; the new tab page's own address, written in as it loads, doesn't keep it)
-        if (touched || typedInUrlbar(tab.linkedBrowser) || gBrowser.selectedTab !== tab) {
+        if (touched || tab.ziaUrlbarTouched || typedInUrlbar(tab.linkedBrowser) || gBrowser.selectedTab !== tab) {
           return;
         }
         if (gURLBar?.focused) {

@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.121] — 2026-12-19
+
+### Added
+- **Drag the window from the unfocused `#urlbar` area on all tabs** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/29-start.js`](src/js/29-start.js), [`src/js/05-new-tabs.js`](src/js/05-new-tabs.js)):
+  - Added `watchUrlbarWindowDrag(urlbar)` with capture-phase `mousedown` handling on `#urlbar` (outside focused, expanded, floating, single-toolbar, split, and fullscreen states), mirroring Zen's `ZenLittleWindowChrome` drag pattern so Zia's transparent unfocused address bar area can drag the window.
+  - Prevents `UrlbarInput._on_mousedown` from opening the popup or focusing while dragging past `4px` (`50px` when maximized or `[tiled]`), triggering `nsIZenDragAndDrop.beginNativeWindowMove(window)`, while keeping plain clicks opening/selecting `#urlbar`, buttons/icons inside `#urlbar` clickable, and focused drags selecting text.
+  - Updated `closeNewTabUrlbar()` to also honor `tab.ziaUrlbarTouched` so clicking `#urlbar` on a freshly opened new tab doesn't lose focus back to `#search-input`.
+
 ## [2.122.120] — 2026-12-19
 
 ### Fixed

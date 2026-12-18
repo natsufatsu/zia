@@ -2820,7 +2820,7 @@
     const letGo = () => {
       try {
         // (typed in, it stays; the new tab page's own address, written in as it loads, doesn't keep it)
-        if (touched || typedInUrlbar(tab.linkedBrowser) || gBrowser.selectedTab !== tab) {
+        if (touched || tab.ziaUrlbarTouched || typedInUrlbar(tab.linkedBrowser) || gBrowser.selectedTab !== tab) {
           return;
         }
         if (gURLBar?.focused) {
@@ -3953,6 +3953,180 @@
       contentWin.removeEventListener("mousedown", onMouseDown, { mozSystemGroup: true });
       reset();
     };
+  }
+
+  function isDraggableUrlbarTarget(urlbar, target) {
+    if (!target || target.nodeType !== Node.ELEMENT_NODE) {
+      return false;
+    }
+    return (
+      target === urlbar ||
+      target === gURLBar?.inputField ||
+      target.id === "urlbar-input-container" ||
+      target.id === "urlbar-input-box" ||
+      target.classList?.contains("urlbar-background") ||
+      target.classList?.contains("urlbar-input-container") ||
+      !!target.closest?.("#zia-url-title, #zia-url-plain")
+    );
+  }
+
+  // Zia hides #urlbar's background when unfocused, so most of the top bar looks
+  // like draggable chrome while #urlbar-input actually sits underneath it.
+  // Match ZenLittleWindowChrome: drag >= threshold moves the window, a plain
+  // click still focuses the address bar, and focused drags keep text selection.
+  function watchUrlbarWindowDrag(urlbar) {
+    if (!urlbar) {
+      return;
+    }
+    let tracking = false;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let thresholdPx = 0;
+    let pendingOpen = false;
+
+    const screenPoint = (event) => {
+      const dpr = window.devicePixelRatio || 1;
+      return [Math.round(event.screenX * dpr), Math.round(event.screenY * dpr)];
+    };
+
+    const openUrlbar = (event) => {
+      if (gBrowser?.selectedTab) {
+        gBrowser.selectedTab.ziaUrlbarTouched = true;
+      }
+      const cmd = document.getElementById("Browser:OpenLocation");
+      if (cmd) {
+        cmd.doCommand();
+      } else {
+        gURLBar?.focus();
+        gURLBar?.select();
+      }
+      // Open the address bar dropdown just like UrlbarInput._on_mousedown.
+      try {
+        if (gURLBar?.view && !gURLBar.view.isOpen) {
+          gURLBar.view.autoOpen({ event, suppressFocusBorder: true });
+        }
+      } catch {}
+    };
+
+    const onGesture = (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (event.type === "mousemove") {
+        if (!tracking) {
+          return;
+        }
+        if (!(event.buttons & 1)) {
+          reset();
+          return;
+        }
+        if (dragging) {
+          event.preventDefault();
+          return;
+        }
+        const [x, y] = screenPoint(event);
+        const dpr = window.devicePixelRatio || 1;
+        if (Math.hypot(x - startX, y - startY) < thresholdPx * dpr) {
+          return;
+        }
+        dragging = true;
+        pendingOpen = false;
+        if (window.windowState !== window.STATE_FULLSCREEN) {
+          if (Cu.isInAutomation) {
+            Services.obs.notifyObservers(window, "zen-window-drag-started");
+          } else {
+            try {
+              getZenDragService()?.beginNativeWindowMove(window);
+            } catch (err) {
+              noteError("urlbar: window drag", err);
+            }
+          }
+        }
+        event.preventDefault();
+      } else if (event.type === "mouseup") {
+        if (!tracking || event.button !== 0) {
+          return;
+        }
+        const shouldOpen = pendingOpen && !dragging;
+        const wasDragging = dragging;
+        reset();
+        if (wasDragging) {
+          event.preventDefault();
+          event.preventClickEvent?.();
+        } else if (shouldOpen) {
+          event.preventDefault();
+          openUrlbar(event);
+        }
+      } else {
+        reset();
+      }
+    };
+
+    const reset = () => {
+      tracking = false;
+      dragging = false;
+      pendingOpen = false;
+      for (const type of ZIA_DRAG_GESTURE_EVENTS) {
+        window.removeEventListener(type, onGesture, ZIA_DRAG_GESTURE_OPTS);
+      }
+    };
+
+    const onMouseDown = (event) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      if (tracking || dragging) {
+        reset();
+      }
+      if (
+        event.button !== 0 ||
+        event.buttons !== 1 ||
+        event.detail !== 1 ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.metaKey ||
+        window.windowState === window.STATE_FULLSCREEN ||
+        root.hasAttribute("zen-single-toolbar") ||
+        root.hasAttribute("zia-split") ||
+        gURLBar?.focused ||
+        urlbar.hasAttribute("breakout-extend") ||
+        urlbar.hasAttribute("zen-floating-urlbar") ||
+        !isDraggableUrlbarTarget(urlbar, event.target)
+      ) {
+        return;
+      }
+      // Stop UrlbarInput._on_mousedown (bubble phase) from opening the popup
+      // or focusing before we know whether this is a click or a window drag.
+      event.preventDefault();
+      if (event.target === urlbar) {
+        event.stopImmediatePropagation();
+      } else {
+        event.stopPropagation();
+      }
+      [startX, startY] = screenPoint(event);
+      thresholdPx =
+        window.windowState === window.STATE_MAXIMIZED || root.hasAttribute("tiled")
+          ? ZIA_DRAG_SNAPPED_PX
+          : ZIA_DRAG_START_PX;
+      tracking = true;
+      pendingOpen = true;
+      for (const type of ZIA_DRAG_GESTURE_EVENTS) {
+        window.addEventListener(type, onGesture, ZIA_DRAG_GESTURE_OPTS);
+      }
+    };
+
+    urlbar.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener(
+      "unload",
+      () => {
+        urlbar.removeEventListener("mousedown", onMouseDown, true);
+        reset();
+      },
+      { once: true }
+    );
   }
 
   function attachZiaNewTabDoc(doc) {
@@ -33814,6 +33988,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("watchMultiview", watchMultiview);
     safely("watchNewTabPage", watchNewTabPage);
     safely("watchZiaNewTabPage", watchZiaNewTabPage);
+    safely("watchUrlbarWindowDrag", () => watchUrlbarWindowDrag(urlbar));
     safely("createWorkspaceSlot", createWorkspaceSlot);
     safely("watchTabAnimations", watchTabAnimations);
     safely("closeSplitTabsInPlace", closeSplitTabsInPlace);
