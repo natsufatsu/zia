@@ -6838,11 +6838,10 @@ findbar {
 
   &[zia-pill-settling="true"] {
     transition:
-      transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      width 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      height 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      opacity 170ms ease !important;
-    opacity: 0.12 !important;
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 180ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+    opacity: 1 !important;
   }
 }
 
@@ -6886,6 +6885,23 @@ findbar {
 
   &:empty {
     min-height: var(--zia-essential-height, 44px) !important;
+  }
+}
+
+.tabbrowser-tab[zia-pane-landing="true"] {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+#tabbrowser-tabs :is(.tabbrowser-tab, .tab-group-label-container, tab-group, zen-folder, .pinned-tabs-container-separator, #tabs-newtab-button, #vertical-tabs-newtab-button) {
+  &[zia-unsplit-snap="true"] {
+    transition: none !important;
+  }
+
+  &[zia-unsplit-sliding="true"] {
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease !important;
   }
 }
 

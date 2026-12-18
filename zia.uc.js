@@ -7516,6 +7516,214 @@
     }
   }
 
+  const unsplitRowCleanups = new WeakMap();
+
+  function cleanupUnsplitRow(el) {
+    const clean = unsplitRowCleanups.get(el);
+    if (clean) {
+      clean();
+      unsplitRowCleanups.delete(el);
+    }
+    el.removeAttribute("zia-unsplit-snap");
+    el.removeAttribute("zia-unsplit-sliding");
+    el.style.removeProperty("transform");
+    el.style.removeProperty("opacity");
+  }
+
+  function visibleSidebarRowsIn(ws) {
+    const scope = ws || document.getElementById("tabbrowser-tabs");
+    if (!scope) {
+      return [];
+    }
+    const vpTop = -240;
+    const vpBottom = (window.innerHeight || 1000) + 240;
+    const out = [];
+    const seen = new Set();
+    const walkContainer = (parent) => {
+      if (!parent) {
+        return;
+      }
+      for (const child of parent.children) {
+        if (!child.isConnected) {
+          continue;
+        }
+        const tag = child.localName;
+        if (
+          tag === "tab" &&
+          !child.hasAttribute("zen-essential") &&
+          !child.hasAttribute("zen-empty-tab") &&
+          !child.hasAttribute("zia-split-of") &&
+          !child.hasAttribute("zia-drag-companion")
+        ) {
+          if (!seen.has(child)) {
+            seen.add(child);
+            const r =
+              typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+                ? window.windowUtils.getBoundsWithoutFlushing(child)
+                : child.getBoundingClientRect();
+            if (r.height >= 4 && r.bottom >= vpTop && r.top <= vpBottom) {
+              out.push(child);
+            }
+          }
+        } else if (tag === "tab-group" && child.hasAttribute("split-view-group")) {
+          if (!seen.has(child)) {
+            seen.add(child);
+            const r =
+              typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+                ? window.windowUtils.getBoundsWithoutFlushing(child)
+                : child.getBoundingClientRect();
+            if (r.height >= 4 && r.bottom >= vpTop && r.top <= vpBottom) {
+              out.push(child);
+            }
+          }
+        } else if (tag === "zen-folder" || (tag === "tab-group" && !child.hasAttribute("split-view-group"))) {
+          const collapsed = child.collapsed === true || child.hasAttribute("collapsed");
+          if (collapsed) {
+            if (!seen.has(child)) {
+              seen.add(child);
+              const r =
+                typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+                  ? window.windowUtils.getBoundsWithoutFlushing(child)
+                  : child.getBoundingClientRect();
+              if (r.height >= 4 && r.bottom >= vpTop && r.top <= vpBottom) {
+                out.push(child);
+              }
+            }
+          } else {
+            const header = child.querySelector(":scope > .tab-group-label-container");
+            if (header && !seen.has(header)) {
+              seen.add(header);
+              const r =
+                typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+                  ? window.windowUtils.getBoundsWithoutFlushing(header)
+                  : header.getBoundingClientRect();
+              if (r.height >= 4 && r.bottom >= vpTop && r.top <= vpBottom) {
+                out.push(header);
+              }
+            }
+            walkContainer(child.querySelector(":scope > .tab-group-container"));
+          }
+        } else if (
+          child.classList?.contains("pinned-tabs-container-separator") ||
+          child.id === "tabs-newtab-button" ||
+          child.id === "vertical-tabs-newtab-button"
+        ) {
+          if (!seen.has(child)) {
+            seen.add(child);
+            const r =
+              typeof window.windowUtils?.getBoundsWithoutFlushing === "function"
+                ? window.windowUtils.getBoundsWithoutFlushing(child)
+                : child.getBoundingClientRect();
+            if (r.height >= 1 && r.bottom >= vpTop && r.top <= vpBottom) {
+              out.push(child);
+            }
+          }
+        } else if (
+          child.classList?.contains("zen-workspace-pinned-tabs-section") ||
+          child.classList?.contains("zen-workspace-normal-tabs-section") ||
+          child.classList?.contains("zen-workspace-tabs-section") ||
+          tag === "arrowscrollbox"
+        ) {
+          walkContainer(child);
+        }
+      }
+    };
+    walkContainer(scope);
+    return out;
+  }
+
+  function flipSidebarRowNodes(fromMap, extraFadeNodes = []) {
+    const fadeSet = new Set(extraFadeNodes);
+    const moved = [];
+    for (const [el, fromTop] of fromMap) {
+      if (!el?.isConnected) {
+        continue;
+      }
+      cleanupUnsplitRow(el);
+      const toRect = el.getBoundingClientRect();
+      if (toRect.height < 1) {
+        continue;
+      }
+      const dy = fromTop - toRect.top;
+      const shouldFade = fadeSet.has(el);
+      if (Math.abs(dy) < 0.5 && !shouldFade) {
+        continue;
+      }
+      el.setAttribute("zia-unsplit-snap", "true");
+      if (Math.abs(dy) >= 0.5) {
+        el.style.setProperty("transform", `translate3d(0px, ${dy.toFixed(2)}px, 0px)`, "important");
+      }
+      if (shouldFade) {
+        el.style.setProperty("opacity", "0.35", "important");
+      }
+      moved.push({ el, dy, shouldFade });
+    }
+    if (!moved.length) {
+      return;
+    }
+    // Single batch style flush, then transition all moved rows smoothly to rest
+    moved[0].el.getBoundingClientRect();
+    for (const { el, shouldFade } of moved) {
+      el.removeAttribute("zia-unsplit-snap");
+      el.setAttribute("zia-unsplit-sliding", "true");
+      el.style.setProperty("transform", "translate3d(0px, 0px, 0px)", "important");
+      if (shouldFade) {
+        el.style.setProperty("opacity", "1", "important");
+      }
+      const onEnd = (ev) => {
+        if (ev.target === el && ev.propertyName === "transform") {
+          cleanupUnsplitRow(el);
+        }
+      };
+      el.addEventListener("transitionend", onEnd);
+      const timer = setTimeout(() => cleanupUnsplitRow(el), 270);
+      unsplitRowCleanups.set(el, () => {
+        clearTimeout(timer);
+        el.removeEventListener("transitionend", onEnd);
+      });
+    }
+  }
+
+  let inAnimatedUnsplit = false;
+
+  function animateSidebarUnsplit(tab, unsplitFn) {
+    if (inAnimatedUnsplit) {
+      unsplitFn();
+      return;
+    }
+    inAnimatedUnsplit = true;
+    try {
+      const ws =
+        window.gZenWorkspaces?.activeWorkspaceElement ||
+        document.querySelector("zen-workspace[active]") ||
+        document.getElementById("tabbrowser-tabs");
+      const splitGroup = tab?.group?.hasAttribute?.("split-view-group") ? tab.group : null;
+      const groupTabs = splitGroup ? [...splitGroup.tabs].filter((t) => t.isConnected) : [];
+      const groupTop = splitGroup ? splitGroup.getBoundingClientRect().top : null;
+      const visibleBefore = visibleSidebarRowsIn(ws);
+      const fromMap = new Map();
+      for (const el of visibleBefore) {
+        if (el !== splitGroup) {
+          fromMap.set(el, el.getBoundingClientRect().top);
+        }
+      }
+      if (groupTop != null) {
+        for (const gt of groupTabs) {
+          fromMap.set(gt, groupTop);
+        }
+      }
+
+      unsplitFn();
+
+      if (fromMap.size) {
+        const fadeTabs = groupTabs.length > 1 ? [tab] : [];
+        flipSidebarRowNodes(fromMap, fadeTabs);
+      }
+    } finally {
+      inAnimatedUnsplit = false;
+    }
+  }
+
   function startPaneDrag(container, grip, downEvent) {
     if (downEvent.button !== 0) {
       return;
@@ -7782,39 +7990,19 @@
       let samplePitch = 0;
       let tabVisualH = 34;
 
-      const items = gBrowser.tabContainer?.ariaFocusableItems || [];
-      for (const item of items) {
-        if (!item?.isConnected || item.hasAttribute?.("zen-essential") || item.hasAttribute?.("zen-empty-tab")) {
-          continue;
-        }
-        if (item.hasAttribute?.("zia-split-of") || item.hasAttribute?.("zia-drag-companion")) {
-          continue;
-        }
-        if (ws && ws.localName === "zen-workspace" && !ws.contains(item)) {
-          continue;
-        }
-        let node = item.group?.hasAttribute?.("split-view-group") ? item.group : item;
-        if (node.localName === "label" && node.closest?.(".tab-group-label-container")) {
-          node = node.closest(".tab-group-label-container");
-        }
-        let closedHost = null;
-        for (let h = node?.closest?.(FOLDER_SEL); h; h = h.parentElement?.closest?.(FOLDER_SEL)) {
-          if (h !== node && isCollapsed(h)) {
-            closedHost = h;
-          }
-        }
-        if (closedHost) {
-          node = closedHost;
-        } else if (node.classList?.contains("tab-group-label-container") && isFolderEl(node.parentElement) && isCollapsed(node.parentElement)) {
-          node = node.parentElement;
-        }
+      const vpTop = -260;
+      const vpBottom = (window.innerHeight || 1000) + 260;
+      const addRowNode = (node, item) => {
         if (!node || seen.has(node)) {
-          continue;
+          return;
         }
         seen.add(node);
         const box = boundsNoFlush(node);
         if (box.height < 4 || box.width < 12) {
-          continue;
+          return;
+        }
+        if (box.bottom < vpTop || box.top > vpBottom) {
+          return;
         }
         if (!samplePitch && node.classList?.contains("tabbrowser-tab") && !node.group) {
           const bg = node.querySelector(":scope > .tab-stack > .tab-background");
@@ -7838,7 +8026,7 @@
           folder = node.parentElement?.closest?.(FOLDER_SEL) || null;
         }
         rows.push({
-          item,
+          item: item || node,
           node,
           folder,
           isHeader,
@@ -7847,6 +8035,68 @@
           height: box.height,
           placedY: 0,
         });
+      };
+
+      // Walk ONLY the active workspace's DOM sections and cull to the visible
+      // viewport so 4,500+ tab profiles stay sub-millisecond on entry & scroll.
+      const walkScope = (parent) => {
+        if (!parent) {
+          return;
+        }
+        for (const child of parent.children) {
+          if (!child.isConnected) {
+            continue;
+          }
+          const tag = child.localName;
+          if (tag === "tab") {
+            if (
+              child.hasAttribute("zen-essential") ||
+              child.hasAttribute("zen-empty-tab") ||
+              child.hasAttribute("zia-split-of") ||
+              child.hasAttribute("zia-drag-companion")
+            ) {
+              continue;
+            }
+            addRowNode(child, child);
+          } else if (tag === "tab-group" && child.hasAttribute("split-view-group")) {
+            addRowNode(child, child.tabs?.[0] || child);
+          } else if (isFolderEl(child)) {
+            if (isCollapsed(child)) {
+              addRowNode(child, child);
+            } else {
+              const header = headerOf(child);
+              if (header) {
+                addRowNode(header, child);
+              }
+              walkScope(child.querySelector(":scope > .tab-group-container"));
+            }
+          } else if (
+            child.classList?.contains("zen-workspace-pinned-tabs-section") ||
+            child.classList?.contains("zen-workspace-normal-tabs-section") ||
+            child.classList?.contains("zen-workspace-tabs-section") ||
+            tag === "arrowscrollbox"
+          ) {
+            walkScope(child);
+          }
+        }
+      };
+
+      walkScope(ws);
+      if (!rows.length) {
+        const items = gBrowser.tabContainer?.ariaFocusableItems || [];
+        for (const item of items) {
+          if (!item?.isConnected || item.hasAttribute?.("zen-essential") || item.hasAttribute?.("zen-empty-tab")) {
+            continue;
+          }
+          if (ws && ws.localName === "zen-workspace" && !ws.contains(item)) {
+            continue;
+          }
+          let node = item.group?.hasAttribute?.("split-view-group") ? item.group : item;
+          if (node.localName === "label" && node.closest?.(".tab-group-label-container")) {
+            node = node.closest(".tab-group-label-container");
+          }
+          addRowNode(node, item);
+        }
       }
 
       if (rows.length > 1) {
@@ -8276,6 +8526,25 @@
       stopCompactSync();
       unbindSidebarScroll();
 
+      // Snapshot exact pre-drop visual tops (including active parting shifts) of
+      // visible sidebar rows BEFORE clearing shifts or unsplitting so FLIP keeps
+      // rows below the drop slot completely stationary and smoothly slides any
+      // closing gap.
+      const preDropTops = new Map();
+      if (st?.rows?.length) {
+        for (const r of st.rows) {
+          if (r.node?.isConnected) {
+            preDropTops.set(r.node, r.node.getBoundingClientRect().top);
+          }
+        }
+      }
+      if (st?.sep?.isConnected) {
+        preDropTops.set(st.sep, st.sep.getBoundingClientRect().top);
+      }
+      if (st?.newTabBtn?.isConnected) {
+        preDropTops.set(st.newTabBtn, st.newTabBtn.getBoundingClientRect().top);
+      }
+
       clearSidebarHighlights();
       clearSidebarShifts(true);
       cleanupAllSiblingSlides();
@@ -8295,12 +8564,17 @@
       }
 
       const splitGroup = dragTab.group?.hasAttribute?.("split-view-group") ? dragTab.group : null;
+      const splitGroupTop = splitGroup ? preDropTops.get(splitGroup) ?? splitGroup.getBoundingClientRect().top : null;
       const remainingSibling = splitGroup
         ? [...splitGroup.tabs].find((t) => t !== dragTab && t.isConnected)
         : null;
+      if (remainingSibling && splitGroupTop != null) {
+        preDropTops.set(remainingSibling, splitGroupTop);
+      }
       const beforeWasOwnSplit = !!(splitGroup && target.beforeNode === splitGroup);
 
       // 1. Separate the dragged pane from the split view via Zen's splitter API
+      inAnimatedUnsplit = true;
       try {
         const splitter = window.gZenViewSplitter;
         if (typeof splitter?.removeTabFromGroup === "function") {
@@ -8310,10 +8584,13 @@
         }
       } catch (err) {
         noteError("split panes: unsplit into sidebar", err);
+      } finally {
+        inAnimatedUnsplit = false;
       }
 
       // 2. Place the now-standalone tab into the exact sidebar destination
       let landedEl = dragTab;
+      let landedInCollapsedFolder = false;
       try {
         if (target.kind === "essentials") {
           if (dragTab.group) {
@@ -8342,6 +8619,7 @@
               window.gZenFolders?.on_TabGroupCollapse?.({ target: folder });
             } catch {}
             landedEl = headerOf(folder) || folder;
+            landedInCollapsedFolder = true;
           }
         } else {
           const wantPinned = !target.below;
@@ -8384,16 +8662,48 @@
         noteError("split panes: place dropped sidebar tab", err);
       }
 
-      // 3. Glide the sidebar pill smoothly into the landed tab's final rect
+      // 3. FLIP any visible sidebar rows whose Y actually changed (rows below a
+      //    list drop already match their parted position -> 0px jump!).
+      preDropTops.delete(dragTab);
+      if (splitGroup && !splitGroup.isConnected) {
+        preDropTops.delete(splitGroup);
+      }
+      flipSidebarRowNodes(preDropTops);
+
+      // 4. Hide the real tab while the pill glides into its exact slot, then
+      //    swap them atomically on arrival.
       if (activePill) {
         const destRect = landedEl?.isConnected ? landedEl.getBoundingClientRect() : null;
+        const hideLanded = !landedInCollapsedFolder && dragTab?.isConnected;
         if (destRect && destRect.width > 8 && destRect.height > 8) {
+          if (hideLanded) {
+            dragTab.setAttribute("zia-pane-landing", "true");
+          }
           activePill.getBoundingClientRect();
           activePill.setAttribute("zia-pill-settling", "true");
           activePill.style.width = `${destRect.width.toFixed(1)}px`;
           activePill.style.height = `${destRect.height.toFixed(1)}px`;
           activePill.style.transform = `translate3d(${destRect.left.toFixed(1)}px, ${destRect.top.toFixed(1)}px, 0)`;
-          setTimeout(() => activePill.remove(), 200);
+          let done = false;
+          const finishPill = () => {
+            if (done) {
+              return;
+            }
+            done = true;
+            dragTab?.removeAttribute("zia-pane-landing");
+            activePill.remove();
+          };
+          const onEnd = (ev) => {
+            if (ev.target === activePill && ev.propertyName === "transform") {
+              activePill.removeEventListener("transitionend", onEnd);
+              finishPill();
+            }
+          };
+          activePill.addEventListener("transitionend", onEnd);
+          setTimeout(() => {
+            activePill.removeEventListener("transitionend", onEnd);
+            finishPill();
+          }, 210);
         } else {
           activePill.remove();
         }
@@ -8952,12 +9262,14 @@
             return;
           }
           try {
-            if (typeof window.gZenViewSplitter?.removeTabFromGroup === "function") {
-              window.gZenViewSplitter.removeTabFromGroup(tab, undefined, { forUnsplit: true });
-            } else {
-              selectPane();
-              window.gZenViewSplitter?.unsplitCurrentView?.();
-            }
+            animateSidebarUnsplit(tab, () => {
+              if (typeof window.gZenViewSplitter?.removeTabFromGroup === "function") {
+                window.gZenViewSplitter.removeTabFromGroup(tab, undefined, { forUnsplit: true });
+              } else {
+                selectPane();
+                window.gZenViewSplitter?.unsplitCurrentView?.();
+              }
+            });
           } catch (err) {
             noteError("split panes: unsplit", err);
           }
@@ -9304,6 +9616,23 @@
         colorPaneSoon(container, 0);
       }
     };
+
+    const splitter = window.gZenViewSplitter;
+    if (splitter && typeof splitter.unsplitCurrentView === "function" && !splitter.__ziaUnsplitWrapped) {
+      splitter.__ziaUnsplitWrapped = true;
+      const origUnsplit = splitter.unsplitCurrentView.bind(splitter);
+      splitter.unsplitCurrentView = function (...args) {
+        const activeTab = gBrowser.selectedTab;
+        if (!inAnimatedUnsplit && activeTab?.group?.hasAttribute?.("split-view-group")) {
+          let result;
+          animateSidebarUnsplit(activeTab, () => {
+            result = origUnsplit(...args);
+          });
+          return result;
+        }
+        return origUnsplit(...args);
+      };
+    }
 
     schedulePanes();
   }
