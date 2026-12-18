@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.119] — 2026-12-18
+
+### Fixed
+- **New tab button focuses the search box when already on a new tab** ([`src/js/05-new-tabs.js`](src/js/05-new-tabs.js)):
+  - Intercepted unmodified clicks on `#tabs-newtab-button`, `#vertical-tabs-newtab-button`, and `#new-tab-button` (capture-phase listener on `#cmd_newNavigatorTab`) when the selected non-empty tab is already a Zia new tab, `about:newtab`/`about:home`, or the configured search home page, focusing `#search-input` (or `gURLBar` when `zia.newtab.focus-address-bar` is enabled or on non-Zia new tabs) instead of opening duplicate tabs.
+  - Left modified clicks (Ctrl/Cmd paste-and-search, Shift new window, Alt, middle/right-click), `Ctrl+T`/`Cmd+T`, menu items, and `zen-empty-tab` placeholders unchanged.
+- **Auto-focus the new tab search box on creation** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/05-new-tabs.js`](src/js/05-new-tabs.js)):
+  - Fixed a load-timing race where `closeNewTabUrlbar()` blurred `gURLBar` before `newtab/index.html` loaded and skipped focusing `#search-input` on retries.
+  - Added `autoFocusZiaNewTab(doc)` (tracked via `ZIA_NEWTAB_AUTOFOCUSED` `WeakSet`) triggered immediately on `getState`, plus retry handling in `closeNewTabUrlbar()`, respecting background tabs, `zia.newtab.focus-address-bar`, and `gURLBar` interaction.
+
 ## [2.122.118] — 2026-12-18
 
 ### Changed

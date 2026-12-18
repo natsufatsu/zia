@@ -2811,20 +2811,38 @@
       tab.ziaBlankAddress = true;
     }
     let touched = false;
-    const touch = () => (touched = true);
+    const touch = () => {
+      touched = true;
+      tab.ziaUrlbarTouched = true;
+    };
     gURLBar?.textbox?.addEventListener("mousedown", touch, { once: true });
     gURLBar?.inputField?.addEventListener("input", touch, { once: true });
     const letGo = () => {
       try {
         // (typed in, it stays; the new tab page's own address, written in as it loads, doesn't keep it)
-        if (touched || typedInUrlbar(tab.linkedBrowser) || !gURLBar?.focused || gBrowser.selectedTab !== tab) {
+        if (touched || typedInUrlbar(tab.linkedBrowser) || gBrowser.selectedTab !== tab) {
           return;
         }
-        gURLBar.view?.close();
-        gURLBar.blur();
-        gBrowser.selectedBrowser?.focus();
+        if (gURLBar?.focused) {
+          gURLBar.view?.close();
+          gURLBar.blur();
+          gBrowser.selectedBrowser?.focus();
+          if (newTabDiaPageEnabled() && focusZiaNewTabInput(tab.linkedBrowser)) {
+            const doc = tab.linkedBrowser?.contentDocument;
+            if (doc) {
+              ZIA_NEWTAB_AUTOFOCUSED.add(doc);
+            }
+          }
+          return;
+        }
         if (newTabDiaPageEnabled()) {
-          focusZiaNewTabInput(tab.linkedBrowser);
+          const doc = tab.linkedBrowser?.contentDocument;
+          if (doc && isZiaNewTab(doc.documentURI) && !ZIA_NEWTAB_AUTOFOCUSED.has(doc) && !tab.ziaTypedInPage) {
+            tab.linkedBrowser?.focus();
+            if (focusZiaNewTabInput(tab.linkedBrowser)) {
+              ZIA_NEWTAB_AUTOFOCUSED.add(doc);
+            }
+          }
         }
       } catch (err) {
         noteError("new tabs: closeNewTabUrlbar", err);
@@ -2841,13 +2859,79 @@
     }, 800);
   }
 
+  const NEW_TAB_BUTTON_SELECTOR = "#tabs-newtab-button, #vertical-tabs-newtab-button, #new-tab-button";
+
+  function focusCurrentNewTabSearch() {
+    const tab = gBrowser?.selectedTab;
+    const browser = tab?.linkedBrowser;
+    if (!tab || !browser || tab.hasAttribute("zen-empty-tab")) {
+      return false;
+    }
+    const uri = browser.currentURI;
+    const spec = uri?.spec || "";
+    const isZia = isZiaNewTab(spec);
+    const isBuiltinNewTab = spec === "about:newtab" || spec === "about:home";
+    const isSearchPage = !!(searchHomeUrl && newTabSearchEnabled() && isSearchHome(uri));
+    if (!isZia && !isBuiltinNewTab && !isSearchPage) {
+      return false;
+    }
+    try {
+      const useUrlbar =
+        focusAddressBarOnNewTab() ||
+        (!isZia && !(isBuiltinNewTab && newTabDiaPageEnabled()));
+      if (useUrlbar) {
+        if (compactToolbarHidden()) {
+          floatUrlbar();
+        } else {
+          gURLBar.focus();
+          gURLBar.select();
+        }
+        return true;
+      }
+      if (gURLBar?.focused) {
+        gURLBar.view?.close();
+        gURLBar.blur();
+      }
+      browser.focus();
+      if (isZia) {
+        focusZiaNewTabInput(browser);
+      }
+      return true;
+    } catch (err) {
+      noteError("new tabs: focusCurrentNewTabSearch", err);
+      return false;
+    }
+  }
+
+  function onNewTabButtonCommand(event) {
+    let source = event;
+    while (source?.sourceEvent) {
+      source = source.sourceEvent;
+    }
+    if (!source?.target?.closest?.(NEW_TAB_BUTTON_SELECTOR)) {
+      return;
+    }
+    if (source.button > 0 || source.ctrlKey || source.metaKey || source.shiftKey || source.altKey) {
+      return;
+    }
+    if (focusCurrentNewTabSearch()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
   function watchNewTabPage() {
     applyNewTabPage();
     gBrowser.tabContainer.addEventListener("TabOpen", (event) => closeNewTabUrlbar(event.target));
+    const cmdNewTab = document.getElementById("cmd_newNavigatorTab");
+    cmdNewTab?.addEventListener("command", onNewTabButtonCommand, true);
     Services.obs.addObserver(applyNewTabPage, "browser-search-engine-modified");
     // (and back to Zia's once the extension's gone or switched off)
     watchPrefs(["zia.newtab.real-tab", "zia.newtab.search-engine", EXTENSION_NEW_TAB_PREF], applyNewTabPage);
-    window.addEventListener("unload", () => Services.obs.removeObserver(applyNewTabPage, "browser-search-engine-modified"));
+    window.addEventListener("unload", () => {
+      cmdNewTab?.removeEventListener("command", onNewTabButtonCommand, true);
+      Services.obs.removeObserver(applyNewTabPage, "browser-search-engine-modified");
+    });
   }
 
   // ---------- Zia Dia-inspired New Tab page (newtab/index.html)
@@ -2861,6 +2945,7 @@
   const ZIA_NEWTAB_MAX_SHORTCUTS = 8;
   const ZIA_NEWTAB_DOCS = new Set();
   const ZIA_NEWTAB_DOC_SPACE = new WeakMap();
+  const ZIA_NEWTAB_AUTOFOCUSED = new WeakSet();
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
   async function refreshSearchEngineName() {
@@ -3677,6 +3762,7 @@
         return;
       }
       if (type === "getState") {
+        autoFocusZiaNewTab(doc);
         const spaceId = newTabSpaceId(doc);
         ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
         const [shortcuts, engineName] = await Promise.all([
@@ -3750,9 +3836,34 @@
     if (doc && isZiaNewTab(doc.documentURI)) {
       try {
         doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Focus"));
+        return true;
       } catch {
         // ignore
       }
+    }
+    return false;
+  }
+
+  function autoFocusZiaNewTab(doc) {
+    if (!doc || ZIA_NEWTAB_AUTOFOCUSED.has(doc) || !newTabDiaPageEnabled() || focusAddressBarOnNewTab()) {
+      return false;
+    }
+    const browser = doc.defaultView?.browsingContext?.embedderElement;
+    const tab = browser ? gBrowser?.getTabForBrowser?.(browser) : null;
+    if (!tab || gBrowser.selectedTab !== tab || tab.ziaTypedInPage || tab.ziaUrlbarTouched || typedInUrlbar(browser)) {
+      return false;
+    }
+    ZIA_NEWTAB_AUTOFOCUSED.add(doc);
+    try {
+      if (gURLBar?.focused) {
+        gURLBar.view?.close();
+        gURLBar.blur();
+      }
+      browser.focus();
+      focusZiaNewTabInput(browser);
+      return true;
+    } catch {
+      return false;
     }
   }
 

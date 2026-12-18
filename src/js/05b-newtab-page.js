@@ -9,6 +9,7 @@
   const ZIA_NEWTAB_MAX_SHORTCUTS = 8;
   const ZIA_NEWTAB_DOCS = new Set();
   const ZIA_NEWTAB_DOC_SPACE = new WeakMap();
+  const ZIA_NEWTAB_AUTOFOCUSED = new WeakSet();
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
   async function refreshSearchEngineName() {
@@ -825,6 +826,7 @@
         return;
       }
       if (type === "getState") {
+        autoFocusZiaNewTab(doc);
         const spaceId = newTabSpaceId(doc);
         ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
         const [shortcuts, engineName] = await Promise.all([
@@ -898,9 +900,34 @@
     if (doc && isZiaNewTab(doc.documentURI)) {
       try {
         doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Focus"));
+        return true;
       } catch {
         // ignore
       }
+    }
+    return false;
+  }
+
+  function autoFocusZiaNewTab(doc) {
+    if (!doc || ZIA_NEWTAB_AUTOFOCUSED.has(doc) || !newTabDiaPageEnabled() || focusAddressBarOnNewTab()) {
+      return false;
+    }
+    const browser = doc.defaultView?.browsingContext?.embedderElement;
+    const tab = browser ? gBrowser?.getTabForBrowser?.(browser) : null;
+    if (!tab || gBrowser.selectedTab !== tab || tab.ziaTypedInPage || tab.ziaUrlbarTouched || typedInUrlbar(browser)) {
+      return false;
+    }
+    ZIA_NEWTAB_AUTOFOCUSED.add(doc);
+    try {
+      if (gURLBar?.focused) {
+        gURLBar.view?.close();
+        gURLBar.blur();
+      }
+      browser.focus();
+      focusZiaNewTabInput(browser);
+      return true;
+    } catch {
+      return false;
     }
   }
 
