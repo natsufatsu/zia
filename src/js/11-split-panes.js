@@ -176,6 +176,8 @@
     let sidebarState = null;
     let sidebarPill = null;
     let sidebarLeaveTimer = 0;
+    let compactSyncRaf = 0;
+    let sidebarScrollBound = false;
     const shiftedNodes = new Set();
 
     const TARGET_SCALE = 0.66;
@@ -462,6 +464,8 @@
         rows,
         pitch,
         tabVisualH,
+        toolboxLeft: tBox.left,
+        toolboxWidth: tBox.width,
         listLeft,
         listWidth,
         sep,
@@ -536,6 +540,98 @@
       );
     };
 
+    const onCompactTransitionEnd = (ev) => {
+      if (!active || !overSidebar || !compactRevealed || ev.target !== toolbox) {
+        return;
+      }
+      clearSidebarShifts(true);
+      measureSidebar();
+      updateSidebar(lastClientX, lastClientY);
+    };
+
+    const stopCompactSync = () => {
+      if (compactSyncRaf) {
+        cancelAnimationFrame(compactSyncRaf);
+        compactSyncRaf = 0;
+      }
+      toolbox?.removeEventListener("transitionend", onCompactTransitionEnd);
+    };
+
+    const onSidebarScroll = () => {
+      if (!overSidebar || !active) {
+        return;
+      }
+      clearSidebarShifts(true);
+      measureSidebar();
+      updateSidebar(lastClientX, lastClientY);
+    };
+
+    const onSidebarWheel = (ev) => {
+      if (!overSidebar || !active) {
+        return;
+      }
+      const sb =
+        activeWorkspaceEl()?.querySelector?.("#tabbrowser-arrowscrollbox, arrowscrollbox") ||
+        document.getElementById("tabbrowser-arrowscrollbox");
+      const scroller = sb?.scrollbox || sb;
+      if (scroller && typeof scroller.scrollBy === "function") {
+        const dy = ev.deltaMode === 1 ? ev.deltaY * 32 : ev.deltaY;
+        scroller.scrollBy({ top: dy, behavior: "instant" });
+      }
+    };
+
+    const bindSidebarScroll = () => {
+      if (sidebarScrollBound) {
+        return;
+      }
+      sidebarScrollBound = true;
+      toolbox?.addEventListener("scroll", onSidebarScroll, { capture: true, passive: true });
+      window.addEventListener("wheel", onSidebarWheel, { capture: true, passive: true });
+    };
+
+    const unbindSidebarScroll = () => {
+      if (!sidebarScrollBound) {
+        return;
+      }
+      sidebarScrollBound = false;
+      toolbox?.removeEventListener("scroll", onSidebarScroll, true);
+      window.removeEventListener("wheel", onSidebarWheel, true);
+    };
+
+    const startCompactSync = () => {
+      stopCompactSync();
+      if (!compactRevealed || !toolbox) {
+        return;
+      }
+      toolbox.addEventListener("transitionend", onCompactTransitionEnd);
+      const started = performance.now();
+      const right = isRightSidebar();
+      let stableFrames = 0;
+      let prevLeft = sidebarState?.toolboxLeft ?? boundsNoFlush(toolbox).left;
+      const step = () => {
+        compactSyncRaf = 0;
+        if (!active || !overSidebar || !compactRevealed) {
+          return;
+        }
+        const curBox = boundsNoFlush(toolbox);
+        const curLeft = curBox.left;
+        const onScreen = right ? curBox.right <= window.innerWidth + 16 : curLeft >= -16;
+        if (Math.abs(curLeft - prevLeft) > 0.5) {
+          prevLeft = curLeft;
+          stableFrames = 0;
+          clearSidebarShifts(true);
+          measureSidebar();
+          updateSidebar(lastClientX, lastClientY);
+        } else if (onScreen) {
+          stableFrames++;
+        }
+        if (stableFrames < 6 && performance.now() - started < 800) {
+          compactSyncRaf = requestAnimationFrame(step);
+        }
+      };
+      compactSyncRaf = requestAnimationFrame(step);
+    };
+
     const enterSidebar = (clientX, clientY) => {
       if (sidebarLeaveTimer) {
         clearTimeout(sidebarLeaveTimer);
@@ -544,9 +640,13 @@
       overSidebar = true;
       sidebarHaptic();
       measureSidebar();
+      bindSidebarScroll();
       card?.classList.add("zia-drag-card-in-sidebar");
       ensureSidebarPill();
       updateSidebar(clientX, clientY);
+      if (compactRevealed) {
+        startCompactSync();
+      }
     };
 
     const leaveSidebar = () => {
@@ -554,6 +654,8 @@
         return;
       }
       overSidebar = false;
+      stopCompactSync();
+      unbindSidebarScroll();
       clearSidebarHighlights();
       clearSidebarShifts(false);
       if (sidebarPill) {
@@ -568,7 +670,13 @@
     };
 
     const updateSidebar = (clientX, clientY) => {
-      if (!sidebarState || (compactRevealed && sidebarState.rows.length === 0)) {
+      if (
+        !sidebarState ||
+        (compactRevealed &&
+          (sidebarState.rows.length === 0 ||
+            Math.abs(boundsNoFlush(toolbox).left - (sidebarState.toolboxLeft ?? 0)) > 2))
+      ) {
+        clearSidebarShifts(true);
         measureSidebar();
       }
       const st = sidebarState;
@@ -761,6 +869,8 @@
       const activeCard = card;
       card = null;
       overSidebar = false;
+      stopCompactSync();
+      unbindSidebarScroll();
 
       clearSidebarHighlights();
       clearSidebarShifts(true);
@@ -814,6 +924,8 @@
           const wasShut = isCollapsed(folder);
           if (!dragTab.pinned && (folder.pinned || !target.below)) {
             gBrowser.pinTab(dragTab);
+          } else if (dragTab.pinned && !folder.pinned && target.below) {
+            gBrowser.unpinTab(dragTab);
           }
           if (typeof folder.addTabs === "function") {
             folder.addTabs([dragTab]);
@@ -1033,6 +1145,23 @@
       angle += angVel * dt;
 
       scale += (TARGET_SCALE - scale) * (1 - Math.exp(-18 * dt));
+
+      const settled =
+        Math.abs(frameDx) < 0.01 &&
+        Math.abs(smoothVx) < 0.5 &&
+        Math.abs(angle) < 0.03 &&
+        Math.abs(angVel) < 0.05 &&
+        Math.abs(TARGET_SCALE - scale) < 0.001;
+
+      if (settled) {
+        smoothVx = 0;
+        angle = 0;
+        angVel = 0;
+        scale = TARGET_SCALE;
+        applyTransform();
+        return;
+      }
+
       applyTransform();
       rafId = requestAnimationFrame(tick);
     };
@@ -1108,8 +1237,10 @@
         return;
       }
 
-      if (overSidebar || sidebarPill || shiftedNodes.size || compactRevealed) {
+      if (overSidebar || sidebarPill || shiftedNodes.size || compactRevealed || compactSyncRaf || sidebarScrollBound) {
         overSidebar = false;
+        stopCompactSync();
+        unbindSidebarScroll();
         clearSidebarHighlights();
         clearSidebarShifts(true);
         sidebarPill?.remove();
@@ -1210,6 +1341,10 @@
         begin();
       }
       frameDx += stepDx;
+      if (active && !rafId) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(tick);
+      }
       if (isPointInSidebar(ev.clientX, ev.clientY)) {
         if (!overSidebar) {
           enterSidebar(ev.clientX, ev.clientY);

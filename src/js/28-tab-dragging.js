@@ -4489,9 +4489,13 @@
         !essentialDropped &&
         !finishNow &&
         !moved.size &&
+        !thumb &&
+        !dragScope.sections.length &&
+        !dragScope.workspaces.length &&
         !activeCompanions.length &&
         !activeCountTab &&
-        !document.documentElement.hasAttribute("zia-dragging-tab")
+        !document.documentElement.hasAttribute("zia-dragging-tab") &&
+        !document.getElementById("zia-drag-thumb")
       ) {
         return;
       }
@@ -4593,6 +4597,7 @@
       }
       dropProxy();
       hideThumb(true);
+      document.getElementById("zia-drag-thumb")?.remove();
       if (hadAway) {
         scope.querySelectorAll("[zia-drag-away]").forEach((node) => node.removeAttribute("zia-drag-away"));
       }
@@ -4817,10 +4822,14 @@
       dragGen++;
       blockAnimUntil = 0;
     }, true);
-    window.addEventListener("dragend", () => {
-      settle();
-      setTimeout(settle, 0);
-    });
+    window.addEventListener(
+      "dragend",
+      () => {
+        settle();
+        setTimeout(settle, 0);
+      },
+      true
+    );
 
     // A drag that ends where this window can't see (another window, the desktop, its tab
     // closed) never sends dragend, leaving every tab's x hidden until a restart. No mouse

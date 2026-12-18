@@ -130,9 +130,20 @@
         left: pct.left,
       };
     });
-    panes.sort((a, b) => a.left - b.left || a.top - b.top);
-    const isRowLayout = group.layoutTree?.direction === "row";
-    const state = { panels, group, panes, isRowLayout, pushed: false };
+    const dir = group.layoutTree?.direction;
+    const isRowLayout = dir === "row";
+    const isColLayout = dir === "column";
+    // Nested mixed grids (e.g. a column nested inside a row) use the standard
+    // drop zone rather than distorting the grid with a 1D push preview.
+    const flatLeaves =
+      (isRowLayout || isColLayout) &&
+      Array.isArray(group.layoutTree?.children) &&
+      group.layoutTree.children.every((c) => !c.children?.length);
+    if (!flatLeaves) {
+      return null;
+    }
+    panes.sort(isColLayout ? (a, b) => a.top - b.top || a.left - b.left : (a, b) => a.left - b.left || a.top - b.top);
+    const state = { panels, group, panes, isRowLayout, isColLayout, pushed: false };
     splitDrop.joinState = state;
     return state;
   }
@@ -143,6 +154,21 @@
     const total = n + 1;
     const slotPct = 100 / total;
     const reduce = n / total;
+    if (joinState?.isColLayout) {
+      let slotTopPct;
+      if (insertIdx <= 0) {
+        slotTopPct = 0;
+      } else if (insertIdx >= n) {
+        slotTopPct = 100 - slotPct;
+      } else {
+        const prevPane = joinState.panes[insertIdx - 1];
+        const prevB = 100 - prevPane.bottom;
+        slotTopPct = prevB * reduce;
+      }
+      const top = box.top + (slotTopPct / 100) * (box.height + gap);
+      const height = Math.max(120, (slotPct / 100) * (box.height + gap) - gap);
+      return { left: box.left, top, width: Math.max(120, box.width), height };
+    }
     let slotLeftPct;
     if (insertIdx <= 0) {
       slotLeftPct = 0;
@@ -251,12 +277,21 @@
     flipJoinPanes(js, () => {
       for (let i = 0; i < n; i++) {
         const p = js.panes[i];
-        const l = p.left;
-        const r = 100 - p.right;
-        const shiftRight = js.isRowLayout ? i >= insertIdx : insertIdx === 0;
-        const newL = (shiftRight ? slotPct : 0) + l * reduce;
-        const newR = (shiftRight ? slotPct : 0) + r * reduce;
-        p.container.style.inset = `${p.top}% ${(100 - newR).toFixed(4)}% ${p.bottom}% ${newL.toFixed(4)}%`;
+        if (js.isColLayout) {
+          const t = p.top;
+          const b = 100 - p.bottom;
+          const shiftDown = i >= insertIdx;
+          const newT = (shiftDown ? slotPct : 0) + t * reduce;
+          const newB = (shiftDown ? slotPct : 0) + b * reduce;
+          p.container.style.inset = `${newT.toFixed(4)}% ${p.right}% ${(100 - newB).toFixed(4)}% ${p.left}%`;
+        } else {
+          const l = p.left;
+          const r = 100 - p.right;
+          const shiftRight = js.isRowLayout ? i >= insertIdx : insertIdx === 0;
+          const newL = (shiftRight ? slotPct : 0) + l * reduce;
+          const newR = (shiftRight ? slotPct : 0) + r * reduce;
+          p.container.style.inset = `${p.top}% ${(100 - newR).toFixed(4)}% ${p.bottom}% ${newL.toFixed(4)}%`;
+        }
       }
     });
   }
@@ -316,6 +351,10 @@
       return null;
     }
     const n = js.panes.length;
+    if (js.isColLayout) {
+      const ratioY = (event.clientY - box.top) / Math.max(1, box.height);
+      return Math.min(n, Math.max(0, Math.floor(ratioY * (n + 1))));
+    }
     const ratio = (event.clientX - box.left) / Math.max(1, box.width);
     if (js.isRowLayout) {
       return Math.min(n, Math.max(0, Math.floor(ratio * (n + 1))));
@@ -394,14 +433,15 @@
     return bar;
   }
 
-  function startDiaSplitCard(tab, box, cursorX, cursorY, colCount = 2) {
+  function startDiaSplitCard(tab, box, cursorX, cursorY, colCount = 2, isColLayout = false) {
     const initX = cursorX || box.left + box.width / 2;
     const initY = cursorY || box.top + box.height / 2;
+    const layoutKey = `${isColLayout ? "col" : "row"}:${colCount}`;
 
     // Fast path: reuse the already-built, already-snapshotted card if the user
     // dragged back into the sidebar and back out onto the page in the same drag.
     const cached = splitDrop.diaCache;
-    if (cached && cached.tab === tab && cached.colCount === colCount && cached.card?.isConnected) {
+    if (cached && cached.tab === tab && cached.layoutKey === layoutKey && cached.card?.isConnected) {
       splitDrop.dia = cached;
       cached.box = box;
       cached.targetX = initX;
@@ -428,8 +468,8 @@
     destroyDiaSplitCache();
     const gap = splitCardGap();
     const cols = Math.max(2, colCount || 2);
-    const paneW = Math.max(180, (box.width - gap * (cols - 1)) / cols);
-    const paneH = Math.max(180, box.height);
+    const paneW = isColLayout ? Math.max(180, box.width) : Math.max(180, (box.width - gap * (cols - 1)) / cols);
+    const paneH = isColLayout ? Math.max(140, (box.height - gap * (cols - 1)) / cols) : Math.max(180, box.height);
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
 
@@ -477,6 +517,7 @@
     const state = {
       tab,
       colCount: cols,
+      layoutKey,
       card,
       bar,
       body,
@@ -539,6 +580,26 @@
       const wantScale = splitDrop.joinState ? 0.62 : splitDrop.side ? 0.58 : 0.5;
       state.scale += (wantScale - state.scale) * (1 - Math.exp(-18 * dt));
 
+      const settled =
+        Math.abs(state.targetX - state.smoothX) < 0.15 &&
+        Math.abs(state.targetY - state.smoothY) < 0.15 &&
+        Math.abs(state.frameDx) < 0.01 &&
+        Math.abs(state.smoothVx) < 0.5 &&
+        Math.abs(state.angle) < 0.03 &&
+        Math.abs(state.angVel) < 0.05 &&
+        Math.abs(wantScale - state.scale) < 0.001;
+
+      if (settled) {
+        state.smoothX = state.targetX;
+        state.smoothY = state.targetY;
+        state.smoothVx = 0;
+        state.angle = 0;
+        state.angVel = 0;
+        state.scale = wantScale;
+        state.applyTransform();
+        return;
+      }
+
       state.applyTransform();
       state.rafId = requestAnimationFrame(state.tick);
     };
@@ -586,6 +647,14 @@
     return shotPromise;
   }
 
+  function wakeDiaSplitCard() {
+    const state = splitDrop.dia;
+    if (state?.active && !state.rafId) {
+      state.lastTime = performance.now();
+      state.rafId = requestAnimationFrame(state.tick);
+    }
+  }
+
   function updateDiaSplitCard(x, y) {
     const state = splitDrop.dia;
     if (!state?.active) {
@@ -594,10 +663,16 @@
     if (!x && !y) {
       return;
     }
-    state.frameDx += x - state.lastX;
+    const dx = x - state.lastX;
+    const dy = y - state.targetY;
+    if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) {
+      return;
+    }
+    state.frameDx += dx;
     state.lastX = x;
     state.targetX = x;
     state.targetY = y;
+    wakeDiaSplitCard();
   }
 
   function pauseDiaSplitCard() {
@@ -935,6 +1010,8 @@
       hideSystemDragImage(event.dataTransfer);
       const joinState = initJoinSplitState(target);
       const colCount = joinState ? joinState.panes.length + 1 : 2;
+      const isColLayout = !!joinState?.isColLayout;
+      const layoutKey = `${isColLayout ? "col" : "row"}:${colCount}`;
       if (joinState) {
         overlay.setAttribute("joining-split", "true");
       } else {
@@ -943,10 +1020,10 @@
       const reusing = !!(
         splitDrop.diaCache &&
         splitDrop.diaCache.tab === tab &&
-        splitDrop.diaCache.colCount === colCount &&
+        splitDrop.diaCache.layoutKey === layoutKey &&
         splitDrop.diaCache.card?.isConnected
       );
-      const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y, colCount);
+      const shot = startDiaSplitCard(tab, box, event.clientX || lastCursor.x, event.clientY || lastCursor.y, colCount, isColLayout);
       overlay.setAttribute("open", "true");
       if (target && gBrowser.selectedTab !== target) {
         if (reusing) {
@@ -1045,7 +1122,11 @@
   }
 
   function setDropSide(side, cursorX = 0, cursorY = 0) {
+    const changed = splitDrop.side !== side;
     splitDrop.side = side;
+    if (changed && splitDrop.mode === "dia") {
+      wakeDiaSplitCard();
+    }
     const overlay = splitDrop.overlay;
     if (!overlay) {
       return;
@@ -1144,24 +1225,27 @@
     const isDia = splitDrop.mode === "dia";
     const js = splitDrop.joinState;
     const joinIndex = js && splitDrop.joinIndex != null ? splitDrop.joinIndex : null;
+    const joinIsCol = !!js?.isColLayout;
     const box = splitDrop.pageBox || splitHostBox();
     const settleRect = isDia && js && joinIndex != null ? joinSlotRect(box, joinIndex, js) : null;
     event.preventDefault();
     event.stopPropagation();
     hideSplitDrop(event, isDia && tab && side ? side : null, false, settleRect);
+    splitDrop.pageBox = null;
+    splitDrop.diaGap = null;
     if (!tab || !side) {
       return;
     }
     setTimeout(() => {
       try {
-        splitTabToSide(tab, side, target, joinIndex);
+        splitTabToSide(tab, side, target, joinIndex, joinIsCol);
       } catch (err) {
         console.error("[Zia] Split on drop failed:", err);
       }
     }, 0);
   }
 
-  function splitTabToSide(tab, side, onTab = gBrowser.selectedTab, joinIndex = null) {
+  function splitTabToSide(tab, side, onTab = gBrowser.selectedTab, joinIndex = null, joinIsCol = false) {
     const splitter = window.gZenViewSplitter;
     const glance = window.gZenGlanceManager;
     const base = onTab && !onTab.closing ? onTab : gBrowser.selectedTab;
@@ -1186,7 +1270,8 @@
     }
 
     const left = side === "left";
-    splitter.splitTabs(left ? [dragged, target] : [target, dragged], "vsep", left ? 0 : 1);
+    const gridType = joinIsCol ? "hsep" : "vsep";
+    splitter.splitTabs(left ? [dragged, target] : [target, dragged], gridType, left ? 0 : 1);
 
     // If joining an existing split view at a specific column slot (left, middle,
     // or right), place the new pane at that exact column index in layoutTree.
@@ -1381,8 +1466,8 @@
             if (event.dataTransfer) {
               event.dataTransfer.dropEffect = "move";
             }
-          } else if (splitDrop.mode === "dia") {
-            hideSplitDrop(event, null, true);
+          } else {
+            hideSplitDrop(event, null, splitDrop.mode === "dia");
             return;
           }
           followDrag(event);
@@ -1418,10 +1503,6 @@
       hideSplitDrop(event);
       clearDragState();
     }, true);
-    window.addEventListener("drop", () => {
-      splitDrop.pageBox = null;
-      splitDrop.diaGap = null;
-    }, true);
 
     gBrowser.tabContainer.addEventListener("TabSelect", (event) => {
       splitDrop.lastSelect = { tab: event.target, previous: event.detail?.previousTab || null, time: Date.now() };
@@ -1440,6 +1521,8 @@
       (event) => {
         if (!event.target?.closest?.("#zia-split-drop")) {
           hideSplitDrop(event);
+          splitDrop.pageBox = null;
+          splitDrop.diaGap = null;
         }
       },
       true
