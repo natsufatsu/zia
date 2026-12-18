@@ -144,6 +144,10 @@
     & > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
       box-shadow: var(--zia-card-shadow) !important;
 
+      & browser[type="content"]:not([transparent="true"]) {
+        background: var(--zia-pane-bg, var(--zia-page-loading-bg)) !important;
+      }
+
       &[zia-pane-drag-placeholder="true"] {
         visibility: hidden !important;
         opacity: 0 !important;

@@ -9094,7 +9094,9 @@
     if (!reading?.rgb) {
       return;
     }
-    bar.style.setProperty("--zia-pane-bg", cssColor(reading.rgb));
+    const bg = cssColor(reading.rgb);
+    bar.style.setProperty("--zia-pane-bg", bg);
+    container.style.setProperty("--zia-pane-bg", bg);
     bar.toggleAttribute("light", wantsDarkInk(reading.rgb));
   }
 
@@ -9122,6 +9124,7 @@
       const container = bar.closest(".browserSidebarContainer");
       if (!containers.includes(container)) {
         bar.remove();
+        container?.style.removeProperty("--zia-pane-bg");
       }
     }
     if (containers.length < 2) {
