@@ -7533,12 +7533,22 @@
     const barBg = (bar && getComputedStyle(bar).backgroundColor) || "rgb(28, 28, 30)";
 
     // Kick off page snapshot immediately on pointerdown so it is already ready
-    // when the pointer crosses the 4px drag threshold.
+    // when the pointer crosses the 4px drag threshold; if the user flicks fast
+    // before drawSnapshot resolves, hold the live-pane -> snapshot-card swap
+    // atomically until the canvas is painted (capped at 80ms) to avoid a 1-2
+    // frame blank flash.
     const shotCanvas = document.createElementNS(XHTML_NS, "canvas");
     shotCanvas.className = "zia-drag-card-shot";
     shotCanvas.__ziaPending = true;
     shotCanvas.style.backgroundColor = barBg;
-    paintPaneSnapshot(browser, shotCanvas, barBg);
+    let shotReady = false;
+    let cardRevealed = false;
+    let revealTimer = 0;
+    let onShotReady = null;
+    paintPaneSnapshot(browser, shotCanvas, barBg).finally(() => {
+      shotReady = true;
+      onShotReady?.();
+    });
 
     let active = false;
     let rafId = 0;
@@ -8597,14 +8607,36 @@
       }
       card.appendChild(shotCanvas);
 
-      root.appendChild(shield);
-      root.appendChild(card);
-      container.setAttribute("zia-pane-drag-placeholder", "true");
-      root.setAttribute("zia-split-dragging", "true");
+      const revealCard = () => {
+        if (cardRevealed || !active || !card) {
+          return;
+        }
+        cardRevealed = true;
+        onShotReady = null;
+        if (revealTimer) {
+          clearTimeout(revealTimer);
+          revealTimer = 0;
+        }
+        card.style.visibility = "";
+        container.setAttribute("zia-pane-drag-placeholder", "true");
+        lastTime = performance.now();
+        applyTransform();
+        if (!rafId) {
+          rafId = requestAnimationFrame(tick);
+        }
+      };
 
-      lastTime = performance.now();
-      applyTransform();
-      rafId = requestAnimationFrame(tick);
+      root.appendChild(shield);
+      root.setAttribute("zia-split-dragging", "true");
+      if (shotReady) {
+        root.appendChild(card);
+        revealCard();
+      } else {
+        card.style.visibility = "hidden";
+        root.appendChild(card);
+        onShotReady = revealCard;
+        revealTimer = setTimeout(revealCard, 80);
+      }
     };
 
     const finish = (cancelled) => {
@@ -8614,6 +8646,11 @@
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur, false);
       shotCanvas.__ziaPending = false;
+      onShotReady = null;
+      if (revealTimer) {
+        clearTimeout(revealTimer);
+        revealTimer = 0;
+      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -8625,6 +8662,15 @@
         return;
       }
       active = false;
+
+      if (!cardRevealed) {
+        card?.remove();
+        card = null;
+        gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
+        container.removeAttribute("zia-pane-drag-placeholder");
+        root.removeAttribute("zia-split-dragging");
+        return;
+      }
 
       if (!cancelled && overSidebar) {
         finishSidebarDrop();
@@ -8735,7 +8781,7 @@
         begin();
       }
       frameDx += stepDx;
-      if (active && !rafId) {
+      if (active && cardRevealed && !rafId) {
         lastTime = performance.now();
         rafId = requestAnimationFrame(tick);
       }
