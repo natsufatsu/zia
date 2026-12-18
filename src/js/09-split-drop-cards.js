@@ -780,22 +780,24 @@
 
   function splitTargetFor(tab) {
     const initial = splitDrop.dragInitialSelected;
-    if (initial && initial !== tab && !initial.closing && initial.isConnected && !initial.hidden) {
+    if (initial && !initial.closing && initial.isConnected && !initial.hidden) {
       return initial;
     }
     if (gBrowser.selectedTab && gBrowser.selectedTab !== tab) {
       return gBrowser.selectedTab;
     }
-    const last = splitDrop.lastSelect;
-    const selectedByThisDrag =
-      last &&
-      last.tab === tab &&
-      gBrowser.selectedTab === tab &&
-      splitDrop.dragStartedAt - last.time < PRESS_SELECT_MS &&
-      splitDrop.dragStartedAt >= last.time;
-    const previous = last?.previous;
-    if (selectedByThisDrag && previous && !previous.closing && previous.isConnected && !previous.hidden) {
-      return previous;
+    if (!window.__ziaDeferredTabSelectInstalled) {
+      const last = splitDrop.lastSelect;
+      const selectedByThisDrag =
+        last &&
+        last.tab === tab &&
+        gBrowser.selectedTab === tab &&
+        splitDrop.dragStartedAt - last.time < PRESS_SELECT_MS &&
+        splitDrop.dragStartedAt >= last.time;
+      const previous = last?.previous;
+      if (selectedByThisDrag && previous && !previous.closing && previous.isConnected && !previous.hidden) {
+        return previous;
+      }
     }
     return gBrowser.selectedTab;
   }
@@ -1077,6 +1079,9 @@
         if (splitDrop.joinState) {
           restoreJoinSplitPush(false, false);
         }
+        splitDrop.tab = null;
+        splitDrop.target = null;
+        splitDrop.side = null;
       }
       return;
     }
@@ -1497,6 +1502,10 @@
       splitDrop.diaGap = null;
       splitDrop.diaFallbackBg = null;
       splitDrop.dragInitialSelected = null;
+      splitDrop.tab = null;
+      splitDrop.target = null;
+      splitDrop.side = null;
+      restoreJoinSplitPush(false, false);
       destroyDiaSplitCache(true);
     };
     window.addEventListener("dragend", (event) => {
