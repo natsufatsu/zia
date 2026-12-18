@@ -9633,6 +9633,44 @@
         return origUnsplit(...args);
       };
     }
+    if (splitter && typeof splitter.splitTabs === "function" && !splitter.__ziaSplitWrapped) {
+      splitter.__ziaSplitWrapped = true;
+      const origSplitTabs = splitter.splitTabs.bind(splitter);
+      splitter.splitTabs = function (tabs, ...rest) {
+        if (inAnimatedUnsplit || splitter._sessionRestoring || !Array.isArray(tabs) || tabs.length < 2) {
+          return origSplitTabs(tabs, ...rest);
+        }
+        inAnimatedUnsplit = true;
+        try {
+          const ws =
+            window.gZenWorkspaces?.activeWorkspaceElement ||
+            document.querySelector("zen-workspace[active]") ||
+            document.getElementById("tabbrowser-tabs");
+          const visibleBefore = visibleSidebarRowsIn(ws);
+          const fromMap = new Map();
+          for (const el of visibleBefore) {
+            fromMap.set(el, el.getBoundingClientRect().top);
+          }
+          const anchorTab = tabs.find((t) => t?.isConnected && !t.hasAttribute?.("zen-essential"));
+          const anchorNode = anchorTab?.group?.hasAttribute?.("split-view-group") ? anchorTab.group : anchorTab;
+          const anchorTop = anchorNode ? fromMap.get(anchorNode) ?? anchorNode.getBoundingClientRect().top : null;
+
+          const result = origSplitTabs(tabs, ...rest);
+
+          const groupTab = (result?.tabs || tabs).find((t) => t?.group?.hasAttribute?.("split-view-group"));
+          const newGroup = groupTab?.group || null;
+          if (newGroup && !fromMap.has(newGroup) && anchorTop != null) {
+            fromMap.set(newGroup, anchorTop);
+          }
+          if (fromMap.size) {
+            flipSidebarRowNodes(fromMap, newGroup ? [newGroup] : []);
+          }
+          return result;
+        } finally {
+          inAnimatedUnsplit = false;
+        }
+      };
+    }
 
     schedulePanes();
   }
