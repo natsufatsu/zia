@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.132] — 2026-12-19
+
+### Fixed
+- **Instant preloaded new tabs on container-backed workspaces** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Fell back to `Number(gZenWorkspaces.getActiveWorkspaceFromCache()?.containerTabId || 0)` when `options?.userContextId` is omitted in `gBrowser.addTab()` (while still honoring explicit `0`), and passed `userContextId: ctx` into `origAddTab(..., { skipLoad: true })` so `Ctrl+T` and `#tabs-newtab-button` actually hit the warm `containerPreload` on non-`Sol` workspaces.
+  - Called `autoFocusZiaNewTab(doc)` right after `swapBrowsers()` when the new tab is selected, and triggered `onConsumed()` (`schedulePreload(120)`) directly from the swap path so `#search-input` receives focus synchronously and the next container-matched preload is always replenished.
+  - Pre-warmed `ZIA_NEWTAB_SHORTCUTS_CACHE` on workspace switches (`onWsUiUpdate`).
+
 ## [2.122.131] — 2026-12-19
 
 ### Added

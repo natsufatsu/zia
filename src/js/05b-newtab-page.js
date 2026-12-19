@@ -1897,10 +1897,13 @@
           dropContainerPreload();
         }
       };
+      let onConsumed = null;
       if (!gBrowser.__ziaPreloadContainerPatched && typeof gBrowser.addTab === "function") {
         const origAddTab = gBrowser.addTab.bind(gBrowser);
         gBrowser.addTab = function (uriString, options) {
-          const ctx = options?.userContextId;
+          const rawCtx = options?.userContextId;
+          const activeWsCtx = Number(window.gZenWorkspaces?.getActiveWorkspaceFromCache?.()?.containerTabId || 0);
+          const ctx = rawCtx !== undefined && rawCtx !== null ? Number(rawCtx) : activeWsCtx;
           if (
             ctx > 0 &&
             containerPreload?.userContextId === ctx &&
@@ -1913,7 +1916,7 @@
           ) {
             const pre = containerPreload.browser;
             containerPreload = null;
-            const tab = origAddTab(ZIA_NEWTAB_URL, { ...options, skipLoad: true });
+            const tab = origAddTab(ZIA_NEWTAB_URL, { ...options, userContextId: ctx, skipLoad: true });
             if (tab?.linkedBrowser) {
               try {
                 pre.removeAttribute("preloadedState");
@@ -1932,7 +1935,11 @@
                       st.urlbarFocused = false;
                     }
                   }
+                  if (gBrowser.selectedTab === tab) {
+                    autoFocusZiaNewTab(doc);
+                  }
                 }
+                onConsumed?.();
                 return tab;
               } catch (err) {
                 noteError("newtab: swap container preload", err);
@@ -1942,19 +1949,29 @@
                 tab.linkedBrowser.loadURI(Services.io.newURI(ZIA_NEWTAB_URL), {
                   triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
                 });
+                onConsumed?.();
                 return tab;
               }
             }
             try {
               gBrowser.getPanel(pre)?.remove();
             } catch {}
+            onConsumed?.();
             return tab;
           }
           return origAddTab(uriString, options);
         };
         gBrowser.__ziaPreloadContainerPatched = true;
       }
-      return { NewTabPagePreloading, PrivateBrowsingUtils, ensureContainerPreload, dropContainerPreload };
+      return {
+        NewTabPagePreloading,
+        PrivateBrowsingUtils,
+        ensureContainerPreload,
+        dropContainerPreload,
+        setOnConsumed(fn) {
+          onConsumed = fn;
+        },
+      };
     } catch (err) {
       noteError("newtab: preloading", err);
       return null;
@@ -2005,6 +2022,7 @@
         } catch {}
       }, delay);
     };
+    preload?.setOnConsumed?.(() => schedulePreload(120));
 
     const onDocument = (doc) => {
       if (
@@ -2097,6 +2115,12 @@
     const onWsUiUpdate = () => {
       scheduleTheme();
       schedulePreload(120);
+      if (newTabDiaPageEnabled()) {
+        const activeSpace = newTabSpaceId(null);
+        if (!ZIA_NEWTAB_SHORTCUTS_CACHE.has(activeSpace)) {
+          loadNewTabShortcuts(activeSpace).catch(() => {});
+        }
+      }
     };
     window.addEventListener("ZenWorkspacesUIUpdate", onWsUiUpdate);
     watchPrefs("zen.workspaces.active", onWsUiUpdate);
