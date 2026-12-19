@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.129] — 2026-12-19
+
+### Changed
+- **Cap new tab search box dropdown at 5 rows with fixed priority hierarchy** ([`newtab/newtab.js`](newtab/newtab.js)):
+  - Added `MAX_RESULT_ROWS = 5` across zero-prefix, URL, and typed suggestion lists.
+  - Updated `mergeSuggestionLists()` to order results strictly as: explicit `@engine` matches (when prefixed with `@`) → open tabs → bookmarks/history/shortcuts → other matching engines → search suggestions (primary search row → remote suggestions → recent searches, deduplicated), overriding `browser.urlbar.showSearchSuggestionsFirst`.
+
 ## [2.122.128] — 2026-12-19
 
 ### Added

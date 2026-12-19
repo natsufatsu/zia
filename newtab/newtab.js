@@ -7,6 +7,7 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const DEFAULT_PLACEHOLDER = "Search or enter address...";
   const MAX_SHORTCUTS = 8;
+  const MAX_RESULT_ROWS = 5;
   const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
   const root = document.documentElement;
@@ -649,7 +650,7 @@
         hideResults();
         return;
       }
-      renderResults(list.slice(0, 6), "", false, true);
+      renderResults(list.slice(0, MAX_RESULT_ROWS), "", false, true);
     };
     run();
   }
@@ -669,7 +670,6 @@
 
   function mergeSuggestionLists(typed, localList, remoteList, searchPrefs) {
     const showSearchRow = searchPrefs.searchSuggestions !== false;
-    const searchFirst = searchPrefs.searchSuggestionsFirst !== false;
     const hasStrongUrlMatch =
       typed.length >= 2 &&
       localList.some((it) => {
@@ -682,32 +682,36 @@
         return [
           { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` },
           ...localList,
-        ].slice(0, 6);
+        ].slice(0, MAX_RESULT_ROWS);
       }
-      return localList.slice(0, 6);
+      return localList.slice(0, MAX_RESULT_ROWS);
     }
+
+    // Strict hierarchy: (@engine if prefixed) -> open tabs -> shortcuts/bookmarks/history -> search suggestions
+    const explicitEngines = typed.startsWith("@") ? localList.filter((it) => it.kind === "engine") : [];
+    const tabs = localList.filter((it) => it.kind === "tab");
+    const savedAndHistory = localList.filter(
+      (it) => it.kind === "bookmark" || it.kind === "history" || it.kind === "shortcut"
+    );
+    const otherEngines = typed.startsWith("@") ? [] : localList.filter((it) => it.kind === "engine");
+    const recentSearches = localList.filter((it) => it.kind === "recent-search");
+    const rankedLocal = [...explicitEngines, ...tabs, ...savedAndHistory, ...otherEngines];
+
     const existingQueries = new Set(
-      localList
-        .filter((it) => it.kind === "recent-search" && it.query)
+      recentSearches
+        .filter((it) => it.query)
         .map((it) => it.query.toLowerCase())
     );
     const remotes = showSearchRow
-      ? remoteList.filter((it) => it?.query && !existingQueries.has(it.query.toLowerCase())).slice(0, 5)
+      ? remoteList.filter((it) => it?.query && !existingQueries.has(it.query.toLowerCase()))
       : [];
-    const wantPrimary = (!localList.length || !hasStrongUrlMatch || remotes.length > 0) && (showSearchRow || !localList.length);
+    const wantPrimary = (!rankedLocal.length && !recentSearches.length) || (showSearchRow && (!hasStrongUrlMatch || remotes.length > 0));
     const primary = wantPrimary
       ? [{ kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed }]
       : [];
-    const searchBlock = [...primary, ...remotes];
-    if (!searchBlock.length) {
-      return localList.slice(0, 6);
-    }
-    if (searchFirst || !localList.length) {
-      const localCap = remotes.length ? 4 : 5;
-      return [...searchBlock, ...localList.slice(0, localCap)].slice(0, 10);
-    }
-    const localCap = remotes.length ? 4 : 5;
-    return [...localList.slice(0, localCap), ...searchBlock].slice(0, 10);
+    const searchBlock = [...primary, ...remotes, ...recentSearches];
+
+    return [...rankedLocal, ...searchBlock].slice(0, MAX_RESULT_ROWS);
   }
 
   function scheduleQuery() {
