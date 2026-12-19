@@ -1174,6 +1174,15 @@
         selectedIndex = selectedIndex <= 0 ? items.length - 1 : selectedIndex - 1;
         updateSelectedRow();
       }
+    } else if (event.key === "Tab") {
+      if (!resultsWrap.hidden && items.length) {
+        event.preventDefault();
+        userMovedSelection = true;
+        selectedIndex = event.shiftKey
+          ? (selectedIndex <= 0 ? items.length - 1 : selectedIndex - 1)
+          : (selectedIndex + 1) % items.length;
+        updateSelectedRow();
+      }
     } else if (event.key === "Enter") {
       event.preventDefault();
       submitCurrent(event.ctrlKey || event.metaKey);

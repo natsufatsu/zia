@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.131] — 2026-12-19
+
+### Added
+- **Cycle new tab search options with `Tab` / `Shift+Tab`** ([`newtab/newtab.js`](newtab/newtab.js)):
+  - Handled `Tab` and `Shift+Tab` in `#search-input`'s `keydown` listener when the results dropdown is visible, highlighting each option (wrapping around both ways) while keeping focus in `#search-input` and preserving `userMovedSelection`. Leaves `Tab` untouched when the dropdown is closed.
+
 ## [2.122.130] — 2026-12-19
 
 ### Changed
