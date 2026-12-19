@@ -221,12 +221,22 @@
   }
 
   let newTabPlacesPromise = null;
+  let newTabQueryDbPromise = null;
   function getNewTabPlaces() {
     newTabPlacesPromise ??= Promise.resolve().then(() => {
       const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
       return PlacesUtils;
     });
     return newTabPlacesPromise;
+  }
+
+  function getNewTabQueryDB() {
+    newTabQueryDbPromise ??= getNewTabPlaces().then((PlacesUtils) =>
+      typeof PlacesUtils.promiseLargeCacheDBConnection === "function"
+        ? PlacesUtils.promiseLargeCacheDBConnection()
+        : PlacesUtils.promiseDBConnection()
+    );
+    return newTabQueryDbPromise;
   }
 
   const newTabFaviconCache = new Map();
@@ -603,26 +613,27 @@
   async function queryBookmarks(q, limit = 10) {
     const out = [];
     try {
-      const PlacesUtils = await getNewTabPlaces();
-      const db = await PlacesUtils.promiseDBConnection();
+      const db = await getNewTabQueryDB();
       const needle = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
-      const rows = await db.execute(
-        q
-          ? `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
-             FROM moz_bookmarks b
-             JOIN moz_places h ON h.id = b.fk
-             WHERE b.type = 1
-               AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
-               AND (LOWER(COALESCE(b.title, '')) LIKE :q ESCAPE '\\' OR LOWER(COALESCE(h.title, '')) LIKE :q ESCAPE '\\' OR LOWER(h.url) LIKE :q ESCAPE '\\')
-             ORDER BY h.frecency DESC
-             LIMIT :lim`
-          : `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
-             FROM moz_bookmarks b
-             JOIN moz_places h ON h.id = b.fk
-             WHERE b.type = 1
-               AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
-             ORDER BY b.lastModified DESC, h.frecency DESC
-             LIMIT :lim`,
+      const sql = q
+        ? `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
+           FROM moz_bookmarks b
+           JOIN moz_places h ON h.id = b.fk
+           WHERE b.type = 1
+             AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
+             AND (b.title LIKE :q ESCAPE '\\' OR h.title LIKE :q ESCAPE '\\' OR h.url LIKE :q ESCAPE '\\')
+           ORDER BY h.frecency DESC
+           LIMIT :lim`
+        : `SELECT h.url, COALESCE(NULLIF(b.title, ''), h.title) AS title
+           FROM moz_bookmarks b
+           JOIN moz_places h ON h.id = b.fk
+           WHERE b.type = 1
+             AND (substr(h.url, 1, 8) = 'https://' OR substr(h.url, 1, 7) = 'http://')
+           ORDER BY b.lastModified DESC, h.frecency DESC
+           LIMIT :lim`;
+      const rows = await (typeof db.executeCached === "function" ? db.executeCached : db.execute).call(
+        db,
+        sql,
         q ? { q: needle, lim: limit } : { lim: limit }
       );
       for (const row of rows) {
@@ -635,14 +646,9 @@
           title: row.getResultByName("title") || url,
           subtitle: url.replace(/^https?:\/\/(www\.)?/i, ""),
           url,
-          icon: null,
+          icon: newTabFaviconCache.get(url) || `page-icon:${url}`,
         });
       }
-      await Promise.all(
-        out.map(async (item) => {
-          item.icon = await newTabFaviconFor(item.url);
-        })
-      );
     } catch (err) {
       noteError("newtab: query bookmarks", err);
     }
@@ -652,26 +658,27 @@
   async function queryHistory(q, limit = 10) {
     const out = [];
     try {
-      const PlacesUtils = await getNewTabPlaces();
-      const db = await PlacesUtils.promiseDBConnection();
+      const db = await getNewTabQueryDB();
       const needle = `%${q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
-      const rows = await db.execute(
-        q
-          ? `SELECT url, title
-             FROM moz_places
-             WHERE hidden = 0
-               AND visit_count > 0
-               AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
-               AND (LOWER(COALESCE(title, '')) LIKE :q ESCAPE '\\' OR LOWER(url) LIKE :q ESCAPE '\\')
-             ORDER BY frecency DESC, last_visit_date DESC
-             LIMIT :lim`
-          : `SELECT url, title
-             FROM moz_places
-             WHERE hidden = 0
-               AND visit_count > 0
-               AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
-             ORDER BY last_visit_date DESC
-             LIMIT :lim`,
+      const sql = q
+        ? `SELECT url, title
+           FROM moz_places INDEXED BY moz_places_frecencyindex
+           WHERE hidden = 0
+             AND visit_count > 0
+             AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
+             AND (title LIKE :q ESCAPE '\\' OR url LIKE :q ESCAPE '\\')
+           ORDER BY frecency DESC
+           LIMIT :lim`
+        : `SELECT url, title
+           FROM moz_places INDEXED BY moz_places_lastvisitdateindex
+           WHERE hidden = 0
+             AND visit_count > 0
+             AND (substr(url, 1, 8) = 'https://' OR substr(url, 1, 7) = 'http://')
+           ORDER BY last_visit_date DESC
+           LIMIT :lim`;
+      const rows = await (typeof db.executeCached === "function" ? db.executeCached : db.execute).call(
+        db,
+        sql,
         q ? { q: needle, lim: limit } : { lim: limit }
       );
       for (const row of rows) {
@@ -684,14 +691,9 @@
           title: row.getResultByName("title") || url,
           subtitle: url.replace(/^https?:\/\/(www\.)?/i, ""),
           url,
-          icon: null,
+          icon: newTabFaviconCache.get(url) || `page-icon:${url}`,
         });
       }
-      await Promise.all(
-        out.map(async (item) => {
-          item.icon = await newTabFaviconFor(item.url);
-        })
-      );
     } catch (err) {
       noteError("newtab: query history", err);
     }
@@ -1278,6 +1280,7 @@
       }
       if (type === "getState") {
         autoFocusZiaNewTab(doc);
+        getNewTabQueryDB().catch(() => {});
         const spaceId = newTabSpaceId(doc);
         ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
         const [shortcuts, engineName] = await Promise.all([

@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.126] — 2026-12-19
+
+### Changed
+- **Make new tab search suggestions near-instant** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Added `getNewTabQueryDB()` using `PlacesUtils.promiseLargeCacheDBConnection()` (warmed on `getState`) and switched `queryHistory()` / `queryBookmarks()` to `db.executeCached(...)`.
+  - Updated `queryHistory()` to walk `moz_places_frecencyindex` / `moz_places_lastvisitdateindex` without `LOWER(...)` or a secondary sort key so SQLite stops early at `LIMIT :lim`, and dropped `LOWER(...)` in `queryBookmarks()`.
+  - Stopped awaiting `PlacesUtils.favicons.getFaviconForPage()` before returning suggestion rows, using `newTabFaviconCache.get(url) || "page-icon:<url>"` instead.
+  - Removed the `65 ms` debounce in `newtab/newtab.js` (`querySeq` already invalidates stale in-flight replies).
+
 ## [2.122.125] — 2026-12-19
 
 ### Fixed

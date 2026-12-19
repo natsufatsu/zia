@@ -38,7 +38,6 @@
   let shortcutsSig = "";
   let searchEngineName = "";
   let querySeq = 0;
-  let queryTimer = 0;
   let dragIndex = -1;
   let ctxIndex = -1;
   let editingIndex = -1;
@@ -432,7 +431,6 @@
 
   function hideResults() {
     querySeq++;
-    clearTimeout(queryTimer);
     items = [];
     selectedIndex = -1;
     resultsEl.replaceChildren();
@@ -580,10 +578,9 @@
     updateSendState();
   }
 
-  function scheduleQuery(immediate = false) {
+  function scheduleQuery() {
     // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
     const seq = ++querySeq;
-    clearTimeout(queryTimer);
     const typed = input.value.trim();
     if (attachedImage || !typed) {
       hideResults();
@@ -612,11 +609,7 @@
       }
       renderResults(merged.slice(0, 6), typed);
     };
-    if (immediate) {
-      run();
-    } else {
-      queryTimer = setTimeout(run, 65);
-    }
+    run();
   }
 
   function activateItem(item, newTab = false) {
