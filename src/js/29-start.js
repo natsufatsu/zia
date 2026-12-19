@@ -1000,6 +1000,42 @@
     motion.__ziaWsAccelerated = true;
   }
 
+  // Zen's switchTabIfNeeded checks parseInt(tab.parentNode.getAttribute("container"))
+  // even for non-essential tabs (folders and tab strips lack that attribute, yielding NaN),
+  // which forces a bogus async changeWorkspace(activeWorkspace) on same-space switches.
+  // That calls _cancelSwipeAnimation() -> #animateTabs(ws, true, null) and lets
+  // UrlbarParentController.switchToTab remove the empty new tab before selecting the target,
+  // or bail out entirely if _workspaceChangeInProgress is set.
+  function fixSameSpaceTabSwitch() {
+    const wsManager = window.gZenWorkspaces;
+    if (!wsManager || typeof wsManager.switchTabIfNeeded !== "function" || wsManager.__ziaSameSpaceSwitchFixed) {
+      return;
+    }
+    const origSwitchTabIfNeeded = wsManager.switchTabIfNeeded.bind(wsManager);
+    wsManager.switchTabIfNeeded = async function (tab) {
+      if (
+        this.workspaceEnabled &&
+        tab &&
+        !window.closed &&
+        !tab.closing &&
+        tab.documentGlobal &&
+        !tab.documentGlobal.closed &&
+        tab.linkedBrowser &&
+        !tab.hasAttribute("zen-essential") &&
+        tab.getAttribute("zen-workspace-id") === this.activeWorkspace
+      ) {
+        try {
+          gBrowser.selectedTab = tab;
+        } catch (err) {
+          noteError("start: same-space switchTabIfNeeded", err);
+        }
+        return;
+      }
+      return origSwitchTabIfNeeded(tab);
+    };
+    wsManager.__ziaSameSpaceSwitchFixed = true;
+  }
+
   function start() {
     if (isLittleZenWindow()) {
       return;
@@ -1223,6 +1259,7 @@
     safely("springReloadHover", springReloadHover);
     afterStartup("watchEdgeGlow", watchEdgeGlow);
     safely("accelerateWorkspaceSwitches", accelerateWorkspaceSwitches);
+    safely("fixSameSpaceTabSwitch", fixSameSpaceTabSwitch);
     afterStartup("watchExtensionIcons", watchExtensionIcons);
     safely("keepSidebarUnscrolledSideways", keepSidebarUnscrolledSideways);
     safely("watchColorDrift", watchColorDrift);

@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.122] — 2026-12-19
+
+### Fixed
+- **Filter new tab search box open tabs to the current workspace** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Added a side-effect-free `tabBelongsToSpace(tab, spaceId)` helper and scoped `queryOpenTabs(q, limit, doc)` to the current window and the new tab's workspace (`newTabSpaceId(doc)`), matching Zen's `containerSpecificEssentials` rules without mutating tabs missing `zen-workspace-id`.
+  - Passed `doc` from both `scope === "tabs"` and `scope === "all"` handlers in `onRequest`.
+- **Prevent bogus workspace switches on same-space `Switch to tab →`** ([`src/js/29-start.js`](src/js/29-start.js)):
+  - Added `fixSameSpaceTabSwitch()` to wrap `gZenWorkspaces.switchTabIfNeeded(tab)` so valid non-essential tabs already in `this.activeWorkspace` call `gBrowser.selectedTab = tab` synchronously instead of tripping Zen's `parseInt(tab.parentNode.getAttribute("container"))` (`NaN`) check and launching a redundant async `changeWorkspace(activeWorkspace)` race alongside `UrlbarParentController.switchToTab`'s synchronous `removeTab(prevTab)`.
+
 ## [2.122.121] — 2026-12-19
 
 ### Added

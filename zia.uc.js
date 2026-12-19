@@ -3449,34 +3449,62 @@
     return decorated;
   }
 
-  async function queryOpenTabs(q, limit = 10) {
+  function tabBelongsToSpace(tab, spaceId) {
+    const wsMgr = window.gZenWorkspaces;
+    if (!wsMgr?.workspaceEnabled || !spaceId || spaceId === "default") {
+      return true;
+    }
+    if (tab.hasAttribute("zen-glance-tab")) {
+      return true;
+    }
+    if (tab.getAttribute("zen-essential") === "true") {
+      if (!wsMgr.containerSpecificEssentials) {
+        return true;
+      }
+      const workspaces = wsMgr.getWorkspaces?.() || [];
+      const ws = wsMgr.getWorkspaceFromId?.(spaceId) || workspaces.find((w) => w.uuid === spaceId);
+      const containerId = ws?.containerTabId;
+      const tabContextId = tab.getAttribute("usercontextid") ?? "0";
+      if (containerId) {
+        return tabContextId == containerId;
+      }
+      return (
+        !tabContextId ||
+        tabContextId === "0" ||
+        !workspaces.some((w) => w.containerTabId === parseInt(tabContextId, 10))
+      );
+    }
+    const tabWs = tab.getAttribute("zen-workspace-id");
+    return tabWs === spaceId;
+  }
+
+  async function queryOpenTabs(q, limit = 10, doc = null) {
     const needle = q.toLowerCase();
+    const spaceId = newTabSpaceId(doc);
     const out = [];
-    for (const win of Services.wm.getEnumerator("navigator:browser")) {
-      for (const tab of win.gBrowser?.tabs || []) {
-        if (tab.closing || tab.hasAttribute("zen-empty-tab")) {
-          continue;
-        }
-        const browser = tab.linkedBrowser;
-        const spec = browser?.currentURI?.spec || "";
-        if (!spec || spec === "about:blank" || spec === "about:newtab" || isZiaNewTab(spec)) {
-          continue;
-        }
-        const title = (tab.label || browser?.contentTitle || "").trim();
-        if (needle && !title.toLowerCase().includes(needle) && !spec.toLowerCase().includes(needle)) {
-          continue;
-        }
-        out.push({
-          kind: "tab",
-          title: title || spec,
-          subtitle: spec.replace(/^https?:\/\/(www\.)?/i, ""),
-          url: spec,
-          browserId: browser?.browserId ?? null,
-          icon: tab.getAttribute("image") || null,
-        });
-        if (out.length >= limit) {
-          return out;
-        }
+    for (const tab of window.gBrowser?.tabs || []) {
+      if (tab.closing || tab.hasAttribute("zen-empty-tab") || !tabBelongsToSpace(tab, spaceId)) {
+        continue;
+      }
+      const browser = tab.linkedBrowser;
+      const spec = browser?.currentURI?.spec || "";
+      if (!spec || spec === "about:blank" || spec === "about:newtab" || isZiaNewTab(spec)) {
+        continue;
+      }
+      const title = (tab.label || browser?.contentTitle || "").trim();
+      if (needle && !title.toLowerCase().includes(needle) && !spec.toLowerCase().includes(needle)) {
+        continue;
+      }
+      out.push({
+        kind: "tab",
+        title: title || spec,
+        subtitle: spec.replace(/^https?:\/\/(www\.)?/i, ""),
+        url: spec,
+        browserId: browser?.browserId ?? null,
+        icon: tab.getAttribute("image") || null,
+      });
+      if (out.length >= limit) {
+        return out;
       }
     }
     return out;
@@ -4172,14 +4200,14 @@
         const scope = payload.scope || "all";
         let items = [];
         if (scope === "tabs") {
-          items = await queryOpenTabs(q, 12);
+          items = await queryOpenTabs(q, 12, doc);
         } else if (scope === "bookmarks") {
           items = await queryBookmarks(q, 12);
         } else if (scope === "history") {
           items = await queryHistory(q, 12);
         } else if (q) {
           const [tabs, bookmarks, history] = await Promise.all([
-            queryOpenTabs(q, 3),
+            queryOpenTabs(q, 3, doc),
             queryBookmarks(q, 3),
             queryHistory(q, 4),
           ]);
@@ -33973,6 +34001,42 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     motion.__ziaWsAccelerated = true;
   }
 
+  // Zen's switchTabIfNeeded checks parseInt(tab.parentNode.getAttribute("container"))
+  // even for non-essential tabs (folders and tab strips lack that attribute, yielding NaN),
+  // which forces a bogus async changeWorkspace(activeWorkspace) on same-space switches.
+  // That calls _cancelSwipeAnimation() -> #animateTabs(ws, true, null) and lets
+  // UrlbarParentController.switchToTab remove the empty new tab before selecting the target,
+  // or bail out entirely if _workspaceChangeInProgress is set.
+  function fixSameSpaceTabSwitch() {
+    const wsManager = window.gZenWorkspaces;
+    if (!wsManager || typeof wsManager.switchTabIfNeeded !== "function" || wsManager.__ziaSameSpaceSwitchFixed) {
+      return;
+    }
+    const origSwitchTabIfNeeded = wsManager.switchTabIfNeeded.bind(wsManager);
+    wsManager.switchTabIfNeeded = async function (tab) {
+      if (
+        this.workspaceEnabled &&
+        tab &&
+        !window.closed &&
+        !tab.closing &&
+        tab.documentGlobal &&
+        !tab.documentGlobal.closed &&
+        tab.linkedBrowser &&
+        !tab.hasAttribute("zen-essential") &&
+        tab.getAttribute("zen-workspace-id") === this.activeWorkspace
+      ) {
+        try {
+          gBrowser.selectedTab = tab;
+        } catch (err) {
+          noteError("start: same-space switchTabIfNeeded", err);
+        }
+        return;
+      }
+      return origSwitchTabIfNeeded(tab);
+    };
+    wsManager.__ziaSameSpaceSwitchFixed = true;
+  }
+
   function start() {
     if (isLittleZenWindow()) {
       return;
@@ -34196,6 +34260,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     safely("springReloadHover", springReloadHover);
     afterStartup("watchEdgeGlow", watchEdgeGlow);
     safely("accelerateWorkspaceSwitches", accelerateWorkspaceSwitches);
+    safely("fixSameSpaceTabSwitch", fixSameSpaceTabSwitch);
     afterStartup("watchExtensionIcons", watchExtensionIcons);
     safely("keepSidebarUnscrolledSideways", keepSidebarUnscrolledSideways);
     safely("watchColorDrift", watchColorDrift);
