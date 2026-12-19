@@ -170,7 +170,7 @@
         sendGoLabel.textContent = "Lens";
       } else if (active?.kind === "tab") {
         sendGoLabel.textContent = "Switch";
-      } else if (active?.kind === "search") {
+      } else if (active?.kind === "search" || active?.kind === "recent-search" || active?.kind === "engine") {
         sendGoLabel.textContent = "Search";
       } else {
         sendGoLabel.textContent = "Go";
@@ -353,6 +353,10 @@
       add("rect", { x: "3", y: "5", width: "18", height: "14", rx: "2.5" });
       add("path", { d: "M3 10h18" });
       add("path", { d: "M9 5v5" });
+    } else if (kind === "clipboard") {
+      add("rect", { x: "6", y: "5", width: "12", height: "16", rx: "2" });
+      add("path", { d: "M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2" });
+      add("path", { d: "M9 11h6M9 15h4" });
     } else if (kind === "url") {
       add("circle", { cx: "12", cy: "12", r: "9" });
       add("path", { d: "M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18" });
@@ -451,12 +455,12 @@
     updateSendState();
   }
 
-  function renderResults(list, typed = "") {
+  function renderResults(list, typed = "", enableAutofill = true, allowEmptyQuery = false) {
     items = list;
     selectedIndex = -1;
     resultsEl.replaceChildren();
     const raw = input.value.trim();
-    if (!raw) {
+    if (!raw && !allowEmptyQuery) {
       hideResults();
       return;
     }
@@ -471,6 +475,7 @@
     // Autofill top matching URL tail (selected) on forward typing, just like Dia.
     // Never mutate input.value unless it still matches the exact query and caret position.
     if (
+      enableAutofill &&
       allowAutofill &&
       !isComposing &&
       typed &&
@@ -479,14 +484,18 @@
       input.selectionStart === typed.length &&
       input.selectionEnd === typed.length
     ) {
-      const fill = findAutofill(typed, list);
+      const fill = findAutofill(typed, list.filter((it) => it.kind !== "clipboard"));
       if (fill) {
         input.value = fill.text;
         input.setSelectionRange(typed.length, fill.text.length);
         setLeadingIcon(fill.icon);
         autofilled = true;
       } else {
-        setLeadingIcon(list[0]?.kind === "search" ? null : list[0]?.icon || null);
+        setLeadingIcon(
+          list[0]?.kind === "search" || list[0]?.kind === "recent-search" || list[0]?.kind === "engine"
+            ? null
+            : list[0]?.icon || null
+        );
       }
       allowAutofill = false;
     } else if (typed) {
@@ -495,12 +504,27 @@
           ? list.find((it) => it.icon && it.url?.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase().startsWith(typed.toLowerCase()))
           : null;
       setLeadingIcon(top?.icon || null);
+    } else {
+      setLeadingIcon(null);
     }
 
     // Highlight the first row by default when it's a search query (like Dia's "y — Google")
     if (!autofilled && list[0]?.kind === "search") {
       selectedIndex = 0;
     }
+
+    const fallbackIconKind = (kind) =>
+      kind === "bookmark"
+        ? "bookmarks"
+        : kind === "history" || kind === "recent-search"
+          ? "history"
+          : kind === "tab"
+            ? "tabs"
+            : kind === "clipboard"
+              ? "clipboard"
+              : kind === "shortcut" || kind === "url"
+                ? "url"
+                : "search";
 
     list.forEach((item, index) => {
       const row = document.createElement("button");
@@ -517,11 +541,11 @@
         img.decoding = "async";
         img.src = item.icon;
         img.addEventListener("error", () => {
-          img.replaceWith(svgIcon(item.kind === "bookmark" ? "bookmarks" : item.kind === "history" ? "history" : item.kind === "tab" ? "tabs" : "url"));
+          img.replaceWith(svgIcon(fallbackIconKind(item.kind)));
         }, { once: true });
         iconBox.append(img);
       } else {
-        iconBox.append(svgIcon(item.kind === "bookmark" ? "bookmarks" : item.kind === "history" ? "history" : item.kind === "tab" ? "tabs" : item.kind === "url" ? "url" : "search"));
+        iconBox.append(svgIcon(fallbackIconKind(item.kind)));
       }
 
       const line = document.createElement("span");
@@ -534,11 +558,15 @@
       const suffix =
         item.kind === "tab"
           ? "Tab"
-          : item.kind === "search"
-            ? item.subtitle || ""
-            : item.url
-              ? stripUrlForDisplay(item.url)
-              : "";
+          : item.kind === "clipboard"
+            ? item.subtitle || "From clipboard"
+            : item.kind === "shortcut"
+              ? "Shortcut"
+              : item.kind === "search" || item.kind === "recent-search" || item.kind === "engine"
+                ? item.subtitle || ""
+                : item.url
+                  ? stripUrlForDisplay(item.url)
+                  : "";
       if (suffix && suffix !== title.textContent) {
         const sep = document.createElement("span");
         sep.className = "result-sep";
@@ -551,10 +579,24 @@
 
       row.append(iconBox, line);
 
-      if (item.kind === "tab" || item.kind === "url" || item.kind === "bookmark" || item.kind === "history") {
+      if (
+        item.kind === "tab" ||
+        item.kind === "url" ||
+        item.kind === "bookmark" ||
+        item.kind === "history" ||
+        item.kind === "clipboard" ||
+        item.kind === "shortcut" ||
+        item.kind === "engine" ||
+        item.kind === "recent-search"
+      ) {
         const action = document.createElement("span");
         action.className = "result-action";
-        action.textContent = item.kind === "tab" ? "Switch to tab \u2192" : "Go \u2192";
+        action.textContent =
+          item.kind === "tab"
+            ? "Switch to tab \u2192"
+            : item.kind === "engine" || item.kind === "recent-search"
+              ? "Search \u2192"
+              : "Go \u2192";
         row.append(action);
       }
 
@@ -578,6 +620,26 @@
     updateSendState();
   }
 
+  function scheduleZeroPrefixQuery() {
+    if (attachedImage || input.value.trim()) {
+      return;
+    }
+    const seq = ++querySeq;
+    const run = async () => {
+      const data = await request("query", { q: "", scope: "all" });
+      if (seq !== querySeq || input.value.trim()) {
+        return;
+      }
+      const list = Array.isArray(data?.items) ? data.items : [];
+      if (!list.length) {
+        hideResults();
+        return;
+      }
+      renderResults(list.slice(0, 6), "", false, true);
+    };
+    run();
+  }
+
   function scheduleQuery() {
     // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
     const seq = ++querySeq;
@@ -592,8 +654,11 @@
         return;
       }
       const list = Array.isArray(data?.items) ? data.items : [];
+      const sp = data?.searchPrefs || {};
+      const showSearchRow = sp.searchSuggestions !== false;
+      const searchFirst = sp.searchSuggestionsFirst !== false;
       // Show a search row whenever the query isn't a strong 2+ char URL match
-      // (so typing "y" puts "y — Google" first, just like Dia).
+      // (so typing "y" puts "y — Google" first, just like Dia), obeying Zen's search prefs.
       const hasStrongUrlMatch =
         typed.length >= 2 &&
         list.some((it) => {
@@ -601,13 +666,18 @@
           return bare.startsWith(typed.toLowerCase());
         });
       let merged = list;
-      if (!list.length || (!hasStrongUrlMatch && !looksLikeUrl(typed))) {
-        const primary = looksLikeUrl(typed)
-          ? { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` }
-          : { kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed };
-        merged = [primary, ...list];
+      if (looksLikeUrl(typed)) {
+        if (!list.length || !hasStrongUrlMatch) {
+          merged = [
+            { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` },
+            ...list,
+          ];
+        }
+      } else if ((!list.length || !hasStrongUrlMatch) && (showSearchRow || !list.length)) {
+        const primary = { kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed };
+        merged = searchFirst || !list.length ? [primary, ...list] : [...list.slice(0, 5), primary];
       }
-      renderResults(merged.slice(0, 6), typed);
+      renderResults(merged.slice(0, 6), typed, sp.autoFill !== false, false);
     };
     run();
   }
@@ -620,8 +690,18 @@
       request("switchToTab", { tabKey: item.tabKey ?? null, browserId: item.browserId ?? null });
       return;
     }
-    if (item.kind === "search") {
-      request("search", { query: item.query, newTab });
+    if (item.kind === "engine" && !item.query) {
+      const prefix = `@${(item.engineName || "").toLowerCase().replace(/\s+/g, "")} `;
+      input.value = prefix;
+      lastTyped = prefix;
+      input.focus();
+      input.setSelectionRange(prefix.length, prefix.length);
+      updateSendState();
+      scheduleQuery();
+      return;
+    }
+    if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine") {
+      request("search", { query: item.query, engineName: item.engineName || null, newTab });
       return;
     }
     if (item.url) {
@@ -960,12 +1040,21 @@
     scheduleQuery(false);
   });
 
+  input.addEventListener("click", () => {
+    if (!attachedImage && !input.value.trim() && resultsWrap.hidden) {
+      scheduleZeroPrefixQuery();
+    }
+  });
+
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown") {
       if (items.length) {
         event.preventDefault();
         selectedIndex = (selectedIndex + 1) % items.length;
         updateSelectedRow();
+      } else if (!attachedImage && !input.value.trim()) {
+        event.preventDefault();
+        scheduleZeroPrefixQuery();
       }
     } else if (event.key === "ArrowUp") {
       if (items.length) {

@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.127] — 2026-12-19
+
+### Added
+- **Obey all Zen/Firefox search & address bar suggestion settings in the new tab search box** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Added `readNewTabSearchPrefs()` gating history (`browser.urlbar.suggest.history`), bookmarks (`browser.urlbar.suggest.bookmark`), open tabs (`browser.urlbar.suggest.openpage`), search suggestions (`browser.search.suggest.enabled` + `browser.urlbar.suggest.searches` + private-mode pref), search-suggestion ordering (`browser.urlbar.showSearchSuggestionsFirst`), and inline autofill (`browser.urlbar.autoFill`).
+  - Added **Clipboard** (`browser.urlbar.suggest.clipboard` + `clipboard.featureGate`), **Shortcuts** (`browser.urlbar.suggest.topsites`), **Recent searches** (`browser.urlbar.suggest.recentsearches` + `recentsearches.featureGate` via `FormHistory`, also recording non-private new tab searches when `FormHistory.enabled` is true), and **Suggest search engines to use** (`browser.urlbar.suggest.engines` via `SearchService`, supporting name and `@alias` matching).
+  - Triggered zero-prefix suggestions (Clipboard, Recent searches, Shortcuts) only when explicitly clicking or pressing `ArrowDown` on an empty search box so fresh auto-focused new tabs leave the shortcuts grid unobstructed.
+
 ## [2.122.126] — 2026-12-19
 
 ### Changed

@@ -13,12 +13,44 @@
   const ZIA_NEWTAB_SHORTCUTS_CACHE = new Map();
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
-  async function refreshSearchEngineName() {
-    try {
-      const search =
+  let cachedSearchService = null;
+  let cachedFormHistory = null;
+  let cachedFormHistoryField = "searchbar-history";
+
+  async function getNewTabSearchService() {
+    if (!cachedSearchService) {
+      cachedSearchService =
         Services.search ||
         ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
-      await search.init();
+    }
+    await cachedSearchService.init();
+    return cachedSearchService;
+  }
+
+  function getNewTabFormHistory() {
+    if (!cachedFormHistory) {
+      try {
+        cachedFormHistory = ChromeUtils.importESModule("resource://gre/modules/FormHistory.sys.mjs").FormHistory;
+      } catch {
+        return null;
+      }
+      try {
+        const mod = ChromeUtils.importESModule(
+          "moz-src:///toolkit/components/search/SearchSuggestionController.sys.mjs"
+        );
+        if (typeof mod.DEFAULT_FORM_HISTORY_PARAM === "string" && mod.DEFAULT_FORM_HISTORY_PARAM) {
+          cachedFormHistoryField = mod.DEFAULT_FORM_HISTORY_PARAM;
+        }
+      } catch {
+        // fallback to "searchbar-history"
+      }
+    }
+    return cachedFormHistory;
+  }
+
+  async function refreshSearchEngineName() {
+    try {
+      const search = await getNewTabSearchService();
       const engine = await search.getDefault();
       cachedSearchEngineName = engine?.name || "";
     } catch {
@@ -610,6 +642,227 @@
     return out;
   }
 
+  let cachedPrivateWindow = null;
+  function readNewTabSearchPrefs() {
+    if (cachedPrivateWindow === null) {
+      try {
+        const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
+        cachedPrivateWindow = PrivateBrowsingUtils.isWindowPrivate(window);
+      } catch {
+        cachedPrivateWindow = false;
+      }
+    }
+    const searchSuggestions =
+      Services.prefs.getBoolPref("browser.search.suggest.enabled", false) &&
+      Services.prefs.getBoolPref("browser.urlbar.suggest.searches", true) &&
+      (!cachedPrivateWindow || Services.prefs.getBoolPref("browser.search.suggest.enabled.private", false));
+    return {
+      history: Services.prefs.getBoolPref("browser.urlbar.suggest.history", true),
+      bookmarks: Services.prefs.getBoolPref("browser.urlbar.suggest.bookmark", true),
+      openTabs: Services.prefs.getBoolPref("browser.urlbar.suggest.openpage", true),
+      searchSuggestions,
+      searchSuggestionsFirst: Services.prefs.getBoolPref("browser.urlbar.showSearchSuggestionsFirst", true),
+      autoFill: Services.prefs.getBoolPref("browser.urlbar.autoFill", true),
+      clipboard:
+        Services.prefs.getBoolPref("browser.urlbar.clipboard.featureGate", true) &&
+        Services.prefs.getBoolPref("browser.urlbar.suggest.clipboard", true),
+      shortcuts: Services.prefs.getBoolPref("browser.urlbar.suggest.topsites", true),
+      recentSearches:
+        Services.prefs.getBoolPref("browser.urlbar.recentsearches.featureGate", true) &&
+        Services.prefs.getBoolPref("browser.urlbar.suggest.recentsearches", true),
+      searchEngines: Services.prefs.getBoolPref("browser.urlbar.suggest.engines", true),
+    };
+  }
+
+  function queryClipboardUrl() {
+    try {
+      if (!Services.clipboard?.hasDataMatchingFlavors(["text/plain"], Services.clipboard.kGlobalClipboard)) {
+        return [];
+      }
+      const trans = Cc["@mozilla.org/widget/transferable;1"].createInstance(Ci.nsITransferable);
+      trans.init(null);
+      trans.addDataFlavor("text/plain");
+      Services.clipboard.getData(trans, Services.clipboard.kGlobalClipboard);
+      const data = {};
+      trans.getTransferData("text/plain", data);
+      const raw = data.value?.QueryInterface(Ci.nsISupportsString)?.data?.trim();
+      if (!raw || /\s/.test(raw) || raw.length > 2048) {
+        return [];
+      }
+      const url = normalizeHttpUrl(raw);
+      if (!url) {
+        return [];
+      }
+      return [
+        {
+          kind: "clipboard",
+          title: url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""),
+          subtitle: "From clipboard",
+          url,
+          icon: newTabFaviconCache.get(url) || `page-icon:${url}`,
+        },
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  async function queryShortcuts(q, limit = 6, doc = null) {
+    const spaceId = newTabSpaceId(doc);
+    let list = ZIA_NEWTAB_SHORTCUTS_CACHE.get(spaceId);
+    if (!Array.isArray(list)) {
+      list = await loadNewTabShortcuts(spaceId);
+    }
+    const needle = q.toLowerCase();
+    const out = [];
+    for (const entry of list || []) {
+      const url = normalizeHttpUrl(entry?.url);
+      if (!url) {
+        continue;
+      }
+      const title = (entry.title || "").trim();
+      if (needle && !title.toLowerCase().includes(needle) && !url.toLowerCase().includes(needle)) {
+        continue;
+      }
+      out.push({
+        kind: "shortcut",
+        title: title || url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""),
+        subtitle: "Shortcut",
+        url,
+        icon: entry.icon || newTabFaviconCache.get(url) || `page-icon:${url}`,
+      });
+      if (out.length >= limit) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  async function queryRecentSearches(q, limit = 4) {
+    const out = [];
+    try {
+      const formHistory = getNewTabFormHistory();
+      if (!formHistory?.enabled) {
+        return out;
+      }
+      const search = await getNewTabSearchService();
+      const engine = await search.getDefault();
+      if (!engine?.name) {
+        return out;
+      }
+      const rows = await formHistory.search(["value", "lastUsed"], {
+        fieldname: cachedFormHistoryField,
+        source: engine.name,
+      });
+      const now = Date.now();
+      let expiration = Services.prefs.getIntPref("browser.urlbar.recentsearches.expirationMs", 259200000);
+      const lastDefaultChanged = Services.prefs.getIntPref("browser.urlbar.recentsearches.lastDefaultChanged", -1);
+      if (lastDefaultChanged !== -1) {
+        expiration = Math.min(expiration, Math.max(0, now - lastDefaultChanged));
+      }
+      const maxResults = Math.max(1, Services.prefs.getIntPref("browser.urlbar.recentsearches.maxResults", 5));
+      const needle = q.toLowerCase();
+      const filtered = [];
+      for (const row of rows || []) {
+        const val = typeof row?.value === "string" ? row.value.trim() : "";
+        if (!val) {
+          continue;
+        }
+        if (now - Math.floor((row.lastUsed || 0) / 1000) >= expiration) {
+          continue;
+        }
+        if (needle && !val.toLowerCase().includes(needle)) {
+          continue;
+        }
+        filtered.push(row);
+      }
+      filtered.sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0));
+      const seen = new Set();
+      const cap = Math.min(limit, maxResults);
+      for (const row of filtered) {
+        const val = row.value.trim();
+        const key = val.toLowerCase();
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        out.push({
+          kind: "recent-search",
+          title: val,
+          subtitle: `Recent \u00b7 ${engine.name}`,
+          query: val,
+          engineName: engine.name,
+        });
+        if (out.length >= cap) {
+          break;
+        }
+      }
+    } catch (err) {
+      noteError("newtab: query recent searches", err);
+    }
+    return out;
+  }
+
+  async function querySearchEngines(q, limit = 3) {
+    const out = [];
+    if (!q || (q.length < 2 && !q.startsWith("@"))) {
+      return out;
+    }
+    try {
+      const search = await getNewTabSearchService();
+      const [defaultEngine, engines] = await Promise.all([
+        search.getDefault(),
+        search.getVisibleEngines(),
+      ]);
+      const defaultName = defaultEngine?.name || "";
+      const lower = q.toLowerCase();
+      const spaceIdx = q.indexOf(" ");
+      const head = (spaceIdx > 0 ? q.slice(0, spaceIdx) : q).toLowerCase();
+      const tail = spaceIdx > 0 ? q.slice(spaceIdx + 1).trim() : "";
+      for (const engine of engines || []) {
+        if (!engine?.name || engine.hidden) {
+          continue;
+        }
+        const nameLower = engine.name.toLowerCase();
+        const aliases = [
+          ...(Array.isArray(engine.aliases) ? engine.aliases : []),
+          ...(engine.alias ? [engine.alias] : []),
+        ]
+          .filter((a) => typeof a === "string" && a.trim())
+          .map((a) => a.trim().toLowerCase());
+        const aliasMatch = aliases.find((a) => (q.startsWith("@") ? a.startsWith(head) || a === head : a === head));
+        const nameMatch = !q.startsWith("@") && nameLower.includes(lower);
+        if (!aliasMatch && !nameMatch) {
+          continue;
+        }
+        if (!aliasMatch && engine.name === defaultName) {
+          continue;
+        }
+        const searchTerms = aliasMatch && spaceIdx > 0 ? tail : aliasMatch && q.startsWith("@") ? "" : q;
+        let icon = null;
+        try {
+          icon = (await engine.getIconURL?.()) || null;
+        } catch {
+          icon = null;
+        }
+        out.push({
+          kind: "engine",
+          title: searchTerms || `Search with ${engine.name}`,
+          subtitle: searchTerms ? engine.name : "Search engine",
+          query: searchTerms || "",
+          engineName: engine.name,
+          icon,
+        });
+        if (out.length >= limit) {
+          break;
+        }
+      }
+    } catch (err) {
+      noteError("newtab: query search engines", err);
+    }
+    return out;
+  }
+
   async function queryBookmarks(q, limit = 10) {
     const out = [];
     try {
@@ -717,19 +970,41 @@
     browser?.loadURI(Services.io.newURI(safe), { triggeringPrincipal });
   }
 
-  async function searchFromNewTab(doc, query, newTab = false) {
+  async function searchFromNewTab(doc, query, newTab = false, engineName = null) {
     const text = typeof query === "string" ? query.trim() : "";
     if (!text) {
       return;
     }
     try {
-      const search =
-        Services.search ||
-        ChromeUtils.importESModule("moz-src:///toolkit/components/search/SearchService.sys.mjs").SearchService;
-      await search.init();
-      const engine = await search.getDefault();
+      const search = await getNewTabSearchService();
+      let engine = null;
+      if (typeof engineName === "string" && engineName.trim()) {
+        engine =
+          (typeof search.getEngineByName === "function" ? search.getEngineByName(engineName.trim()) : null) ||
+          ((await search.getVisibleEngines()).find((e) => e.name === engineName.trim()) || null);
+      }
+      if (!engine) {
+        engine = await search.getDefault();
+      }
       const url = engine?.getSubmission(text)?.uri?.spec;
       if (url) {
+        if (!cachedPrivateWindow && engine?.name) {
+          try {
+            const formHistory = getNewTabFormHistory();
+            if (formHistory?.enabled) {
+              formHistory
+                .update({
+                  op: "bump",
+                  fieldname: cachedFormHistoryField,
+                  value: text,
+                  source: engine.name,
+                })
+                ?.catch?.(() => {});
+            }
+          } catch {
+            // ignore disabled or unavailable form history
+          }
+        }
         navigateFromNewTab(doc, url, newTab);
       }
     } catch (err) {
@@ -1303,22 +1578,47 @@
       } else if (type === "query") {
         const q = typeof payload.q === "string" ? payload.q.trim() : "";
         const scope = payload.scope || "all";
+        const searchPrefs = readNewTabSearchPrefs();
         let items = [];
         if (scope === "tabs") {
-          items = await queryOpenTabs(q, 12, doc);
+          items = searchPrefs.openTabs ? await queryOpenTabs(q, 12, doc) : [];
         } else if (scope === "bookmarks") {
-          items = await queryBookmarks(q, 12);
+          items = searchPrefs.bookmarks ? await queryBookmarks(q, 12) : [];
         } else if (scope === "history") {
-          items = await queryHistory(q, 12);
-        } else if (q) {
-          const [tabs, bookmarks, history] = await Promise.all([
-            queryOpenTabs(q, 3, doc),
-            queryBookmarks(q, 3),
-            queryHistory(q, 4),
+          items = searchPrefs.history ? await queryHistory(q, 12) : [];
+        } else if (!q) {
+          // Zero-prefix suggestions when the user explicitly clicks / ArrowDowns on an empty box.
+          const clip = searchPrefs.clipboard ? queryClipboardUrl() : [];
+          const [recent, shortcutItems] = await Promise.all([
+            searchPrefs.recentSearches ? queryRecentSearches("", 4) : Promise.resolve([]),
+            searchPrefs.shortcuts ? queryShortcuts("", 4, doc) : Promise.resolve([]),
           ]);
           const seen = new Set();
-          for (const entry of [...tabs, ...bookmarks, ...history]) {
-            const key = entry.url || entry.title;
+          for (const entry of [...clip, ...recent, ...shortcutItems]) {
+            const key = entry.kind === "recent-search" ? `rs:${entry.query.toLowerCase()}` : entry.url || entry.title;
+            if (!seen.has(key)) {
+              seen.add(key);
+              items.push(entry);
+            }
+          }
+          items = items.slice(0, 6);
+        } else {
+          const [tabs, shortcutItems, bookmarks, history, recent, engines] = await Promise.all([
+            searchPrefs.openTabs ? queryOpenTabs(q, 3, doc) : Promise.resolve([]),
+            searchPrefs.shortcuts ? queryShortcuts(q, 3, doc) : Promise.resolve([]),
+            searchPrefs.bookmarks ? queryBookmarks(q, 3) : Promise.resolve([]),
+            searchPrefs.history ? queryHistory(q, 4) : Promise.resolve([]),
+            searchPrefs.recentSearches ? queryRecentSearches(q, 3) : Promise.resolve([]),
+            searchPrefs.searchEngines ? querySearchEngines(q, 2) : Promise.resolve([]),
+          ]);
+          const seen = new Set();
+          for (const entry of [...engines, ...tabs, ...shortcutItems, ...bookmarks, ...history, ...recent]) {
+            const key =
+              entry.kind === "recent-search"
+                ? `rs:${entry.query.toLowerCase()}`
+                : entry.kind === "engine"
+                  ? `eng:${entry.engineName}:${entry.query}`
+                  : entry.url || entry.title;
             if (!seen.has(key)) {
               seen.add(key);
               items.push(entry);
@@ -1326,12 +1626,12 @@
           }
           items = items.slice(0, 8);
         }
-        respondToNewTab(doc, id, { items });
+        respondToNewTab(doc, id, { items, searchPrefs });
       } else if (type === "navigate") {
         navigateFromNewTab(doc, payload.url, !!payload.newTab);
         respondToNewTab(doc, id, { ok: true });
       } else if (type === "search") {
-        await searchFromNewTab(doc, payload.query, !!payload.newTab);
+        await searchFromNewTab(doc, payload.query, !!payload.newTab, payload.engineName || null);
         respondToNewTab(doc, id, { ok: true });
       } else if (type === "imageSearch") {
         respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
