@@ -45,12 +45,12 @@
   --zia-shot-card: var(--zia-site-bg, var(--zia-tab-card-bg));
 }
 
-:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper[zia-site-light="true"] screenshots-buttons {
   color: var(--zia-light-ink, rgb(28, 28, 32)) !important;
   color-scheme: light;
 }
 
-:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper:is([zia-site-dark="true"], [zia-site-mid="true"]) screenshots-buttons {
   color: rgb(255, 255, 255) !important;
   color-scheme: dark;
 }

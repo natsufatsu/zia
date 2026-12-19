@@ -65,7 +65,7 @@
     border-bottom-color: transparent !important;
   }
 
-  &[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {
+  & #zen-appcontent-wrapper[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {
     transition: none !important;
   }
 

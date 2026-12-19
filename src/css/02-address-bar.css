@@ -598,7 +598,7 @@
   --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.1) !important;
 }
 
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-dark="true"] #zen-appcontent-navbar-wrapper {
   color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbox-textcolor: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbar-color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
@@ -615,13 +615,13 @@
   }
 }
 
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-dark="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.36;
 }
 
 /* Strong mid colours (a bright red): the toolbar's text and buttons are
    full white, and the dimmed end of the address a lot less dim. */
-:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-mid="true"] #zen-appcontent-navbar-wrapper {
   color: rgb(255, 255, 255) !important;
   --toolbox-textcolor: rgb(255, 255, 255) !important;
   --toolbar-color: rgb(255, 255, 255) !important;
@@ -641,11 +641,11 @@
   }
 }
 
-:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-mid="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.78;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] #zen-appcontent-navbar-wrapper {
   color-scheme: light !important;
   color: var(--zia-light-ink) !important;
   --toolbox-textcolor: var(--zia-light-ink) !important;
@@ -658,12 +658,12 @@
   --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.1) !important;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   /* (the ink is already the softer brown-grey, so less dim than on dark) */
   opacity: 0.7;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
   color: var(--zia-light-ink) !important;
   fill: var(--zia-light-ink) !important;
   /* full strength, or the thin strokes read lighter than the address */

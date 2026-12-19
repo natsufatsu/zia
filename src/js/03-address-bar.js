@@ -667,13 +667,21 @@
     setTimeout(alignOpenedUrlbar, 200);
   }
 
-  // Restarts a CSS animation keyed on an attribute, then clears it.
+  // Restarts a CSS animation keyed on an attribute, then clears it (without forcing a sync layout reflow).
   function replayAttribute(el, name, ms, value = "true") {
-    el.removeAttribute(name);
-    el.getBoundingClientRect();
-    el.setAttribute(name, value);
     clearTimeout(el.ziaReplayTimers?.[name]);
-    el.ziaReplayTimers = { ...el.ziaReplayTimers, [name]: setTimeout(() => el.removeAttribute(name), ms) };
+    if (el.ziaReplayFrames?.[name]) {
+      cancelAnimationFrame(el.ziaReplayFrames[name]);
+    }
+    el.removeAttribute(name);
+    const frame = requestAnimationFrame(() => {
+      if (el.ziaReplayFrames) {
+        delete el.ziaReplayFrames[name];
+      }
+      el.setAttribute(name, value);
+      el.ziaReplayTimers = { ...el.ziaReplayTimers, [name]: setTimeout(() => el.removeAttribute(name), ms) };
+    });
+    el.ziaReplayFrames = { ...el.ziaReplayFrames, [name]: frame };
   }
 
   // Back and forward slide through when clicked; reload and stop turn into

@@ -4,11 +4,11 @@
   :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: rgb(255, 255, 255) !important;
   }
-  :root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar[zia-site-dark="true"]:not([breakout-extend]) .urlbar-input {
     color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   }
 
-  :root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar[zia-site-light="true"]:not([breakout-extend]) .urlbar-input {
     color: var(--zia-light-ink) !important;
   }
 }

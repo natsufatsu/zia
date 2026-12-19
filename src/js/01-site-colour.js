@@ -60,6 +60,44 @@
     return hosts.length ? hosts : [root];
   }
 
+  function siteInkHosts() {
+    const hosts = [];
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    const sidebar = document.getElementById("sidebar-box");
+    const urlbar = document.getElementById("urlbar");
+    if (wrapper) {
+      hosts.push(wrapper);
+    }
+    if (sidebar) {
+      hosts.push(sidebar);
+    }
+    if (urlbar) {
+      hosts.push(urlbar);
+    }
+    return hosts.length ? hosts : [root];
+  }
+
+  function setHostFlag(hosts, name, on) {
+    for (const host of hosts) {
+      if (on) {
+        if (host.getAttribute(name) !== "true") {
+          host.setAttribute(name, "true");
+        }
+      } else if (host.hasAttribute(name)) {
+        host.removeAttribute(name);
+      }
+    }
+  }
+
+  function setSiteInkFlag(name, on) {
+    setHostFlag(siteInkHosts(), name, on);
+  }
+
+  function setColorSnap(on) {
+    const wrapper = document.getElementById("zen-appcontent-wrapper");
+    setHostFlag(wrapper ? [wrapper] : [root], "zia-color-snap", on);
+  }
+
   function setSiteColorVar(name, value) {
     for (const host of siteColorHosts()) {
       if (value === null || value === "") {
@@ -98,9 +136,9 @@
       updateInkTint(null);
       updateLightInk(null);
       const lightFallback = wantsDarkInk(fallback);
-      setFlag("zia-site-light", lightFallback);
-      setFlag("zia-site-dark", !lightFallback);
-      setFlag("zia-site-mid", false);
+      setSiteInkFlag("zia-site-light", lightFallback);
+      setSiteInkFlag("zia-site-dark", !lightFallback);
+      setSiteInkFlag("zia-site-mid", false);
       if (!lightFallback) {
         updateDarkSiteInk(fallback, brightnessOf(fallback), true);
       }
@@ -116,9 +154,9 @@
     const vivid = !light && brightness >= 40 && Math.max(...rgb.slice(0, 3)) - Math.min(...rgb.slice(0, 3)) >= 110;
     const mid = !light && (brightness >= INK_MAX || vivid);
     updateLightInk(light ? rgb : null);
-    setFlag("zia-site-light", light);
-    setFlag("zia-site-dark", brightness < INK_MAX && !vivid);
-    setFlag("zia-site-mid", mid);
+    setSiteInkFlag("zia-site-light", light);
+    setSiteInkFlag("zia-site-dark", brightness < INK_MAX && !vivid);
+    setSiteInkFlag("zia-site-mid", mid);
     updateDarkSiteInk(rgb, mid ? INK_MAX : brightness);
   }
 
@@ -705,9 +743,9 @@
 
   function snapColorForTab(browser) {
     pendingColor = null;
-    setFlag("zia-color-snap", true);
+    setColorSnap(true);
     if (typeof applyNewTabToolbarColor === "function" && applyNewTabToolbarColor()) {
-      requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
+      requestAnimationFrame(() => requestAnimationFrame(() => setColorSnap(false)));
       return;
     }
     const manual = siteColorOn() && !isErrorPage(browser) ? manualSiteColor(browser) : null;
@@ -721,7 +759,7 @@
     } else {
       showColor(colorCache.get(browser));
     }
-    requestAnimationFrame(() => requestAnimationFrame(() => setFlag("zia-color-snap", false)));
+    requestAnimationFrame(() => requestAnimationFrame(() => setColorSnap(false)));
   }
 
   function scheduleColor(delay) {

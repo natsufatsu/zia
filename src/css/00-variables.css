@@ -239,13 +239,13 @@
   }
 }
 
-:root[zia-site-dark="true"] #zen-appcontent-wrapper,
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar {
+#zen-appcontent-wrapper[zia-site-dark="true"],
+:root:not([zen-single-toolbar="true"]) #urlbar[zia-site-dark="true"] {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #sidebar-box),
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar {
+:is(#zen-appcontent-wrapper, #sidebar-box)[zia-site-light="true"],
+:root:not([zen-single-toolbar="true"]) #urlbar[zia-site-light="true"] {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }

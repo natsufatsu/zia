@@ -35,6 +35,7 @@
   let items = [];
   let selectedIndex = -1;
   let shortcuts = [];
+  let shortcutsSig = "";
   let searchEngineName = "";
   let querySeq = 0;
   let queryTimer = 0;
@@ -86,8 +87,12 @@
     try {
       const data = JSON.parse(event.detail);
       if (Array.isArray(data?.shortcuts)) {
-        shortcuts = data.shortcuts;
-        renderShortcuts();
+        const nextSig = JSON.stringify(data.shortcuts);
+        if (nextSig !== shortcutsSig) {
+          shortcuts = data.shortcuts;
+          shortcutsSig = nextSig;
+          renderShortcuts();
+        }
       }
     } catch {
       // ignore malformed shortcut payloads
@@ -1003,9 +1008,15 @@
       applyTheme(state.theme);
     }
     if (Array.isArray(state?.shortcuts)) {
-      shortcuts = state.shortcuts;
+      const nextSig = JSON.stringify(state.shortcuts);
+      if (nextSig !== shortcutsSig) {
+        shortcuts = state.shortcuts;
+        shortcutsSig = nextSig;
+        renderShortcuts();
+      }
+    } else if (!shortcutsSig) {
+      renderShortcuts();
     }
-    renderShortcuts();
   }
 
   init();

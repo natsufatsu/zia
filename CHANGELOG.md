@@ -4,6 +4,18 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.124] — 2026-12-19
+
+### Changed
+- **Instant preloaded new tab page across all workspaces** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Re-enabled `NewTabPagePreloading.enabled` for `chrome://sine/content/zia/newtab/index.html`, cleared stale preloaded `about:newtab` browsers, and cleared `urlbarFocused` on preloaded Zia browsers so `#urlbar` never steals focus.
+  - Added a 1-slot container-matched preload (`swapBrowsers` into a `skipLoad: true` tab) for container-backed workspaces (`userContextId > 0`) while keeping `originAttributes.userContextId` intact.
+  - Cached decorated shortcuts per space in memory (`ZIA_NEWTAB_SHORTCUTS_CACHE`), pushed theme + shortcuts synchronously on attach and `TabSelect`, deduplicated shortcut renders via `shortcutsSig`, and focused `#search-input` synchronously in `TabSelect`.
+  - Removed the `360 ms` `stage-in` opacity fade on `.center` and replaced full-viewport `filter: blur(56px)`, `mask-image`, and SVG `feTurbulence` backdrop layers with lightweight gradients.
+- **Reduced tab-open/switch main-thread stalls** ([`src/js/01-site-colour.js`](src/js/01-site-colour.js), [`src/css/00-variables.css`](src/css/00-variables.css), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/css/02-address-bar.css`](src/css/02-address-bar.css), [`src/css/08-sidebar-details.css`](src/css/08-sidebar-details.css), [`src/css/25c-screenshots.css`](src/css/25c-screenshots.css), [`src/js/03-address-bar.js`](src/js/03-address-bar.js)):
+  - Moved `zia-color-snap`, `zia-site-light`, `zia-site-dark`, and `zia-site-mid` off `:root` onto `#zen-appcontent-wrapper`, `#sidebar-box`, and `#urlbar` to avoid Stylo scanning all tabs on open/switch.
+  - Replaced `getBoundingClientRect()` forced layout reflow in `replayAttribute()` with `requestAnimationFrame`.
+
 ## [2.122.123] — 2026-12-19
 
 ### Fixed

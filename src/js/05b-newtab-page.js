@@ -10,6 +10,7 @@
   const ZIA_NEWTAB_DOCS = new Set();
   const ZIA_NEWTAB_DOC_SPACE = new WeakMap();
   const ZIA_NEWTAB_AUTOFOCUSED = new WeakSet();
+  const ZIA_NEWTAB_SHORTCUTS_CACHE = new Map();
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
   async function refreshSearchEngineName() {
@@ -447,7 +448,9 @@
     return queueShortcutsOp(async () => {
       const store = await readShortcutsStore();
       if (Object.prototype.hasOwnProperty.call(store.spaces, spaceId)) {
-        return decorateShortcuts(store.spaces[spaceId]);
+        const decorated = decorateShortcuts(store.spaces[spaceId]);
+        ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, decorated);
+        return decorated;
       }
       if (store.legacy) {
         store.spaces[spaceId] = store.legacy;
@@ -456,7 +459,9 @@
         } catch (err) {
           noteError("newtab: migrate shortcuts", err);
         }
-        return decorateShortcuts(store.legacy);
+        const decorated = decorateShortcuts(store.legacy);
+        ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, decorated);
+        return decorated;
       }
       if (store.isFresh) {
         const seeded = cleanShortcutList(await seedTopSiteShortcuts());
@@ -468,9 +473,12 @@
             noteError("newtab: seed shortcuts", err);
           }
         }
-        return decorateShortcuts(seeded);
+        const decorated = decorateShortcuts(seeded);
+        ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, decorated);
+        return decorated;
       }
       // Existing store for other spaces: keep uncustomized spaces cleanly empty instead of copying another space's sites
+      ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, []);
       return [];
     });
   }
@@ -493,6 +501,7 @@
       }
       return decorateShortcuts(clean);
     });
+    ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, decorated);
     broadcastShortcutsForSpace(spaceId, decorated, excludeDoc);
     return decorated;
   }
@@ -509,6 +518,7 @@
       }
       return decorateShortcuts(seeded);
     });
+    ZIA_NEWTAB_SHORTCUTS_CACHE.set(spaceId, decorated);
     broadcastShortcutsForSpace(spaceId, decorated, excludeDoc);
     return decorated;
   }
@@ -1335,7 +1345,16 @@
     };
     doc.addEventListener("ZiaNewTab:Request", onRequest);
     doc.defaultView?.addEventListener("pagehide", detach, { once: true });
-    pushThemeToNewTab(doc);
+    const initialTheme = currentNewTabTheme();
+    if (cachedSearchEngineName) {
+      initialTheme.searchEngineName = cachedSearchEngineName;
+    }
+    pushThemeToNewTab(doc, initialTheme);
+    const spaceId = newTabSpaceId(doc);
+    ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+    if (ZIA_NEWTAB_SHORTCUTS_CACHE.has(spaceId)) {
+      pushShortcutsToNewTab(doc, ZIA_NEWTAB_SHORTCUTS_CACHE.get(spaceId));
+    }
   }
 
   function focusZiaNewTabInput(browser) {
@@ -1374,6 +1393,180 @@
     }
   }
 
+  function installZiaNewTabPreloading() {
+    try {
+      const { NewTabPagePreloading } = ChromeUtils.importESModule(
+        "moz-src:///browser/components/tabbrowser/NewTabPagePreloading.sys.mjs"
+      );
+      const { AboutNewTab } = ChromeUtils.importESModule("resource:///modules/AboutNewTab.sys.mjs");
+      const { PrivateBrowsingUtils } = ChromeUtils.importESModule("resource://gre/modules/PrivateBrowsingUtils.sys.mjs");
+      if (!NewTabPagePreloading.__ziaEnabledPatched) {
+        const desc = Object.getOwnPropertyDescriptor(NewTabPagePreloading, "enabled");
+        if (desc?.configurable && typeof desc.get === "function") {
+          const origGet = desc.get;
+          Object.defineProperty(NewTabPagePreloading, "enabled", {
+            configurable: true,
+            enumerable: desc.enumerable ?? true,
+            get() {
+              if (origGet.call(this)) {
+                return true;
+              }
+              return !!(
+                this.prefEnabled &&
+                this.newTabEnabled &&
+                newTabDiaPageEnabled() &&
+                AboutNewTab.newTabURL === ZIA_NEWTAB_URL
+              );
+            },
+          });
+          NewTabPagePreloading.__ziaEnabledPatched = true;
+        }
+      }
+      if (!NewTabPagePreloading.__ziaCreatePatched && typeof NewTabPagePreloading.maybeCreatePreloadedBrowser === "function") {
+        const origCreate = NewTabPagePreloading.maybeCreatePreloadedBrowser.bind(NewTabPagePreloading);
+        NewTabPagePreloading.maybeCreatePreloadedBrowser = function (win) {
+          const res = origCreate(win);
+          try {
+            const pre = win?.gBrowser?.preloadedBrowser;
+            if (
+              pre &&
+              !PrivateBrowsingUtils.isWindowPrivate(win) &&
+              newTabDiaPageEnabled() &&
+              !focusAddressBarOnNewTab() &&
+              isZiaNewTab(win.BROWSER_NEW_TAB_URL)
+            ) {
+              const st = win.gURLBar?.getBrowserState?.(pre);
+              if (st) {
+                st.urlbarFocused = false;
+              }
+            }
+          } catch {}
+          return res;
+        };
+        NewTabPagePreloading.__ziaCreatePatched = true;
+      }
+      // Tabbrowser.#createBrowserForTab skips preloading when userContextId > 0, which
+      // would disable preloading on container-backed workspaces. Keep one warm
+      // container-matched preloaded browser and swap its docShell into the new tab's
+      // browser (created with skipLoad: true) so originAttributes.userContextId stays exact.
+      let containerPreload = null;
+      const dropContainerPreload = () => {
+        if (!containerPreload) {
+          return;
+        }
+        const { browser } = containerPreload;
+        containerPreload = null;
+        try {
+          gBrowser.getPanel(browser)?.remove();
+        } catch {}
+      };
+      const ensureContainerPreload = (ctx) => {
+        if (
+          !(ctx > 0) ||
+          window.closed ||
+          !newTabDiaPageEnabled() ||
+          PrivateBrowsingUtils.isWindowPrivate(window)
+        ) {
+          dropContainerPreload();
+          return;
+        }
+        if (containerPreload?.userContextId === ctx && containerPreload.browser?.isConnected) {
+          return;
+        }
+        dropContainerPreload();
+        try {
+          const remoteType = ChromeUtils.predictRemoteTypeForURI(ZIA_NEWTAB_URL, {
+            window,
+            userContextId: ctx,
+          });
+          const browser = gBrowser.createBrowser({
+            isPreloadBrowser: true,
+            remoteType,
+            userContextId: ctx,
+          });
+          const panel = gBrowser.getPanel(browser);
+          gBrowser.tabpanels.appendChild(panel);
+          const uri = Services.io.newURI(ZIA_NEWTAB_URL);
+          browser.loadURI(uri, {
+            triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          });
+          browser.docShellIsActive = false;
+          if (!focusAddressBarOnNewTab()) {
+            const st = window.gURLBar?.getBrowserState?.(browser);
+            if (st) {
+              st.urlbarFocused = false;
+            }
+          }
+          containerPreload = { browser, userContextId: ctx };
+        } catch (err) {
+          noteError("newtab: container preload", err);
+          dropContainerPreload();
+        }
+      };
+      if (!gBrowser.__ziaPreloadContainerPatched && typeof gBrowser.addTab === "function") {
+        const origAddTab = gBrowser.addTab.bind(gBrowser);
+        gBrowser.addTab = function (uriString, options) {
+          const ctx = options?.userContextId;
+          if (
+            ctx > 0 &&
+            containerPreload?.userContextId === ctx &&
+            containerPreload.browser?.isConnected &&
+            isZiaNewTab(containerPreload.browser.currentURI?.spec) &&
+            newTabDiaPageEnabled() &&
+            !PrivateBrowsingUtils.isWindowPrivate(window) &&
+            (uriString === ZIA_NEWTAB_URL || uriString === window.BROWSER_NEW_TAB_URL) &&
+            !options?.skipLoad
+          ) {
+            const pre = containerPreload.browser;
+            containerPreload = null;
+            const tab = origAddTab(ZIA_NEWTAB_URL, { ...options, skipLoad: true });
+            if (tab?.linkedBrowser) {
+              try {
+                pre.removeAttribute("preloadedState");
+                pre.setAttribute("autocompletepopup", "PopupAutoComplete");
+                pre.swapBrowsers(tab.linkedBrowser);
+                tab.linkedBrowser.permanentKey = pre.permanentKey;
+                try {
+                  gBrowser.getPanel(pre)?.remove();
+                } catch {}
+                const doc = tab.linkedBrowser.contentDocument;
+                if (doc && isZiaNewTab(doc.documentURI)) {
+                  attachZiaNewTabDoc(doc);
+                  if (!focusAddressBarOnNewTab()) {
+                    const st = window.gURLBar?.getBrowserState?.(tab.linkedBrowser);
+                    if (st) {
+                      st.urlbarFocused = false;
+                    }
+                  }
+                }
+                return tab;
+              } catch (err) {
+                noteError("newtab: swap container preload", err);
+                try {
+                  gBrowser.getPanel(pre)?.remove();
+                } catch {}
+                tab.linkedBrowser.loadURI(Services.io.newURI(ZIA_NEWTAB_URL), {
+                  triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+                });
+                return tab;
+              }
+            }
+            try {
+              gBrowser.getPanel(pre)?.remove();
+            } catch {}
+            return tab;
+          }
+          return origAddTab(uriString, options);
+        };
+        gBrowser.__ziaPreloadContainerPatched = true;
+      }
+      return { NewTabPagePreloading, PrivateBrowsingUtils, ensureContainerPreload, dropContainerPreload };
+    } catch (err) {
+      noteError("newtab: preloading", err);
+      return null;
+    }
+  }
+
   function watchZiaNewTabPage() {
     // Register with Firefox's initial pages so the address bar natively stays
     // blank on Zia's new tab page (including switching back to it).
@@ -1391,6 +1584,34 @@
       noteError("newtab: gInitialPages", err);
     }
 
+    const preload = installZiaNewTabPreloading();
+    let replenishTimer = 0;
+    const schedulePreload = (delay = 120) => {
+      if (!preload || window.closed || !newTabDiaPageEnabled() || preload.PrivateBrowsingUtils.isWindowPrivate(window)) {
+        return;
+      }
+      clearTimeout(replenishTimer);
+      replenishTimer = setTimeout(() => {
+        replenishTimer = 0;
+        if (window.closed || !newTabDiaPageEnabled()) {
+          return;
+        }
+        try {
+          const wsCtx = Number(window.gZenWorkspaces?.getActiveWorkspaceFromCache?.()?.containerTabId || 0);
+          if (wsCtx > 0) {
+            preload.ensureContainerPreload(wsCtx);
+          } else {
+            preload.dropContainerPreload();
+            const existing = gBrowser.preloadedBrowser;
+            if (existing && !isZiaNewTab(existing.currentURI?.spec)) {
+              preload.NewTabPagePreloading.removePreloadedBrowser(window);
+            }
+            preload.NewTabPagePreloading.maybeCreatePreloadedBrowser(window);
+          }
+        } catch {}
+      }, delay);
+    };
+
     const onDocument = (doc) => {
       if (
         !doc ||
@@ -1402,6 +1623,36 @@
       attachZiaNewTabDoc(doc);
     };
     Services.obs.addObserver(onDocument, "document-element-inserted");
+
+    const onTabSelect = (event) => {
+      const tab = event?.target;
+      const doc = tab?.linkedBrowser?.contentDocument;
+      if (!doc || !isZiaNewTab(doc.documentURI)) {
+        return;
+      }
+      attachZiaNewTabDoc(doc);
+      const spaceId = newTabSpaceId(doc);
+      if (ZIA_NEWTAB_DOC_SPACE.get(doc) !== spaceId) {
+        ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
+        const theme = currentNewTabTheme();
+        if (cachedSearchEngineName) {
+          theme.searchEngineName = cachedSearchEngineName;
+        }
+        pushThemeToNewTab(doc, theme);
+        if (ZIA_NEWTAB_SHORTCUTS_CACHE.has(spaceId)) {
+          pushShortcutsToNewTab(doc, ZIA_NEWTAB_SHORTCUTS_CACHE.get(spaceId));
+        } else {
+          loadNewTabShortcuts(spaceId).then((shortcuts) => {
+            if (ZIA_NEWTAB_DOCS.has(doc) && ZIA_NEWTAB_DOC_SPACE.get(doc) === spaceId) {
+              pushShortcutsToNewTab(doc, shortcuts);
+            }
+          });
+        }
+      }
+      autoFocusZiaNewTab(doc);
+      schedulePreload(120);
+    };
+    gBrowser.tabContainer.addEventListener("TabSelect", onTabSelect);
 
     let themeFrame = 0;
     const scheduleTheme = () => {
@@ -1449,8 +1700,12 @@
       attributes: true,
       attributeFilter: ["zen-workspace-id"],
     });
-    window.addEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
-    watchPrefs("zen.workspaces.active", scheduleTheme);
+    const onWsUiUpdate = () => {
+      scheduleTheme();
+      schedulePreload(120);
+    };
+    window.addEventListener("ZenWorkspacesUIUpdate", onWsUiUpdate);
+    watchPrefs("zen.workspaces.active", onWsUiUpdate);
     watchPrefs(ZIA_NEWTAB_PREF, () => {
       scheduleTheme();
       applyNewTabPage();
@@ -1467,13 +1722,22 @@
         attachZiaNewTabDoc(doc);
       }
     }
+    if (newTabDiaPageEnabled()) {
+      const activeSpace = newTabSpaceId(null);
+      loadNewTabShortcuts(activeSpace).catch(() => {});
+      refreshSearchEngineName().catch(() => {});
+      schedulePreload(0);
+    }
 
     window.addEventListener(
       "unload",
       () => {
+        clearTimeout(replenishTimer);
+        preload?.dropContainerPreload?.();
+        gBrowser.tabContainer.removeEventListener("TabSelect", onTabSelect);
         Services.obs.removeObserver(onDocument, "document-element-inserted");
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
-        window.removeEventListener("ZenWorkspacesUIUpdate", scheduleTheme);
+        window.removeEventListener("ZenWorkspacesUIUpdate", onWsUiUpdate);
         wsTabObserver.disconnect();
         rootObserver.disconnect();
         bgObserver?.disconnect();

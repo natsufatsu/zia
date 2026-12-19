@@ -239,13 +239,13 @@
   }
 }
 
-:root[zia-site-dark="true"] #zen-appcontent-wrapper,
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar {
+#zen-appcontent-wrapper[zia-site-dark="true"],
+:root:not([zen-single-toolbar="true"]) #urlbar[zia-site-dark="true"] {
   --zia-urlbar-hover-bg: rgba(255, 255, 255, 0.09);
 }
 
-:root[zia-site-light="true"] :is(#zen-appcontent-wrapper, #sidebar-box),
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar {
+:is(#zen-appcontent-wrapper, #sidebar-box)[zia-site-light="true"],
+:root:not([zen-single-toolbar="true"]) #urlbar[zia-site-light="true"] {
   --zia-separator: rgba(0, 0, 0, 0.12);
   --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
 }
@@ -337,7 +337,7 @@
     border-bottom-color: transparent !important;
   }
 
-  &[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {
+  & #zen-appcontent-wrapper[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {
     transition: none !important;
   }
 
@@ -1157,7 +1157,7 @@
   --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.1) !important;
 }
 
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-dark="true"] #zen-appcontent-navbar-wrapper {
   color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbox-textcolor: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   --toolbar-color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
@@ -1174,13 +1174,13 @@
   }
 }
 
-:root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-dark="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.36;
 }
 
 /* Strong mid colours (a bright red): the toolbar's text and buttons are
    full white, and the dimmed end of the address a lot less dim. */
-:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-mid="true"] #zen-appcontent-navbar-wrapper {
   color: rgb(255, 255, 255) !important;
   --toolbox-textcolor: rgb(255, 255, 255) !important;
   --toolbar-color: rgb(255, 255, 255) !important;
@@ -1200,11 +1200,11 @@
   }
 }
 
-:root[zia-site-mid="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-mid="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   opacity: 0.78;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] #zen-appcontent-navbar-wrapper {
   color-scheme: light !important;
   color: var(--zia-light-ink) !important;
   --toolbox-textcolor: var(--zia-light-ink) !important;
@@ -1217,12 +1217,12 @@
   --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.1) !important;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] :is(#zia-url-title, #zia-url-plain) .zia-url-title-rest {
   /* (the ink is already the softer brown-grey, so less dim than on dark) */
   opacity: 0.7;
 }
 
-:root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
+:root:not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-site-light="true"] #zen-appcontent-navbar-wrapper toolbarbutton:not(.webextension-browser-action, [id$="-browser-action"], [id$="-BAP"]) {
   color: var(--zia-light-ink) !important;
   fill: var(--zia-light-ink) !important;
   /* full strength, or the thin strokes read lighter than the address */
@@ -5205,11 +5205,11 @@ zen-split-fake-tab {
   :root:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
     color: rgb(255, 255, 255) !important;
   }
-  :root[zia-site-dark="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar[zia-site-dark="true"]:not([breakout-extend]) .urlbar-input {
     color: var(--zia-dark-ink, rgb(251, 251, 254)) !important;
   }
 
-  :root[zia-site-light="true"]:not([zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) .urlbar-input {
+  :root:not([zen-single-toolbar="true"]) #urlbar[zia-site-light="true"]:not([breakout-extend]) .urlbar-input {
     color: var(--zia-light-ink) !important;
   }
 }
@@ -11594,12 +11594,12 @@ zen-workspace-creation {
   --zia-shot-card: var(--zia-site-bg, var(--zia-tab-card-bg));
 }
 
-:root[zia-site-light="true"]:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper[zia-site-light="true"] screenshots-buttons {
   color: var(--zia-light-ink, rgb(28, 28, 32)) !important;
   color-scheme: light;
 }
 
-:root:is([zia-site-dark="true"], [zia-site-mid="true"]):not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper screenshots-buttons {
+:root:not([zia-theme-toolbar]):not(#zia-none) #zen-appcontent-wrapper:is([zia-site-dark="true"], [zia-site-mid="true"]) screenshots-buttons {
   color: rgb(255, 255, 255) !important;
   color-scheme: dark;
 }
