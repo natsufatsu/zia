@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.128] — 2026-12-19
+
+### Added
+- **Live search engine suggestions in the new tab search box** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js), [`newtab/newtab.css`](newtab/newtab.css)):
+  - Added `queryRemoteSearchSuggestions()` using Firefox/Zen's native `SearchSuggestionController.fetch(...)` (per-doc instance with `.stop()` cancellation on new input, clear/Escape, and `pagehide`), respecting `browser.search.suggest.enabled`, `browser.urlbar.suggest.searches`, private-mode prefs, and `browser.urlbar.showSearchSuggestionsFirst`.
+  - Fetches remote suggestions in parallel with local `query` results so tabs/bookmarks/history/shortcuts/recent searches/engines still render immediately without waiting on the network.
+  - Preserves active keyboard/hover selection across the merge, skips autofill re-runs when remote rows arrive, skips remote fetches for URLs and `@engine` prefixes, and raises `.results` `max-height` to `min(370px, 48vh)` so up to 10 rows fit cleanly.
+
 ## [2.122.127] — 2026-12-19
 
 ### Added

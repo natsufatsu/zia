@@ -34,9 +34,11 @@
   const pending = new Map();
   let items = [];
   let selectedIndex = -1;
+  let userMovedSelection = false;
   let shortcuts = [];
   let shortcutsSig = "";
   let searchEngineName = "";
+  let searchSuggestionsEnabled = true;
   let querySeq = 0;
   let dragIndex = -1;
   let ctxIndex = -1;
@@ -148,6 +150,9 @@
     if (typeof theme.searchEngineName === "string") {
       searchEngineName = theme.searchEngineName;
       updatePlaceholder();
+    }
+    if (typeof theme.searchSuggestions === "boolean") {
+      searchSuggestionsEnabled = theme.searchSuggestions;
     }
   }
 
@@ -437,11 +442,13 @@
     querySeq++;
     items = [];
     selectedIndex = -1;
+    userMovedSelection = false;
     resultsEl.replaceChildren();
     resultsWrap.hidden = true;
     input.setAttribute("aria-expanded", "false");
     setLeadingIcon(null);
     updateSendState();
+    request("stopSearchSuggestions");
   }
 
   function updateSelectedRow() {
@@ -455,7 +462,7 @@
     updateSendState();
   }
 
-  function renderResults(list, typed = "", enableAutofill = true, allowEmptyQuery = false) {
+  function renderResults(list, typed = "", enableAutofill = true, allowEmptyQuery = false, preserveSelectionKey = null) {
     items = list;
     selectedIndex = -1;
     resultsEl.replaceChildren();
@@ -498,18 +505,24 @@
         );
       }
       allowAutofill = false;
-    } else if (typed) {
+    } else if (typed && enableAutofill) {
       const top =
         typed.length >= 2
           ? list.find((it) => it.icon && it.url?.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase().startsWith(typed.toLowerCase()))
           : null;
       setLeadingIcon(top?.icon || null);
-    } else {
+    } else if (!typed) {
       setLeadingIcon(null);
     }
 
+    if (preserveSelectionKey) {
+      const kept = list.findIndex((it) => itemSelectionKey(it) === preserveSelectionKey);
+      if (kept >= 0) {
+        selectedIndex = kept;
+      }
+    }
     // Highlight the first row by default when it's a search query (like Dia's "y — Google")
-    if (!autofilled && list[0]?.kind === "search") {
+    if (selectedIndex < 0 && !autofilled && list[0]?.kind === "search") {
       selectedIndex = 0;
     }
 
@@ -601,6 +614,7 @@
       }
 
       row.addEventListener("mouseenter", () => {
+        userMovedSelection = true;
         selectedIndex = index;
         updateSelectedRow();
       });
@@ -640,46 +654,115 @@
     run();
   }
 
+  function itemSelectionKey(item) {
+    if (!item) {
+      return null;
+    }
+    if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine") {
+      return `${item.kind}:${item.engineName || ""}:${(item.query || item.title || "").toLowerCase()}`;
+    }
+    if (item.kind === "tab") {
+      return `tab:${item.tabKey || item.browserId || item.url}`;
+    }
+    return `${item.kind}:${item.url || item.title}`;
+  }
+
+  function mergeSuggestionLists(typed, localList, remoteList, searchPrefs) {
+    const showSearchRow = searchPrefs.searchSuggestions !== false;
+    const searchFirst = searchPrefs.searchSuggestionsFirst !== false;
+    const hasStrongUrlMatch =
+      typed.length >= 2 &&
+      localList.some((it) => {
+        const bare = (it.url || "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
+        return bare.startsWith(typed.toLowerCase());
+      });
+    const isUrl = looksLikeUrl(typed);
+    if (isUrl) {
+      if (!localList.length || !hasStrongUrlMatch) {
+        return [
+          { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` },
+          ...localList,
+        ].slice(0, 6);
+      }
+      return localList.slice(0, 6);
+    }
+    const existingQueries = new Set(
+      localList
+        .filter((it) => it.kind === "recent-search" && it.query)
+        .map((it) => it.query.toLowerCase())
+    );
+    const remotes = showSearchRow
+      ? remoteList.filter((it) => it?.query && !existingQueries.has(it.query.toLowerCase())).slice(0, 5)
+      : [];
+    const wantPrimary = (!localList.length || !hasStrongUrlMatch || remotes.length > 0) && (showSearchRow || !localList.length);
+    const primary = wantPrimary
+      ? [{ kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed }]
+      : [];
+    const searchBlock = [...primary, ...remotes];
+    if (!searchBlock.length) {
+      return localList.slice(0, 6);
+    }
+    if (searchFirst || !localList.length) {
+      const localCap = remotes.length ? 4 : 5;
+      return [...searchBlock, ...localList.slice(0, localCap)].slice(0, 10);
+    }
+    const localCap = remotes.length ? 4 : 5;
+    return [...localList.slice(0, localCap), ...searchBlock].slice(0, 10);
+  }
+
   function scheduleQuery() {
     // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
     const seq = ++querySeq;
+    userMovedSelection = false;
     const typed = input.value.trim();
     if (attachedImage || !typed) {
       hideResults();
       return;
     }
-    const run = async () => {
-      const data = await request("query", { q: typed, scope: "all" });
+    let localList = [];
+    let searchPrefs = { searchSuggestions: searchSuggestionsEnabled };
+    let remoteList = [];
+    let localReady = false;
+
+    const localPromise = request("query", { q: typed, scope: "all" });
+    // Fetch remote search suggestions in parallel when not typing a URL,
+    // without delaying the instant local results render.
+    const shouldFetchRemote = searchSuggestionsEnabled && !looksLikeUrl(typed) && !typed.startsWith("@");
+    const remotePromise = shouldFetchRemote
+      ? request("searchSuggestions", { q: typed, limit: 6 })
+      : null;
+    if (!shouldFetchRemote) {
+      request("stopSearchSuggestions");
+    }
+
+    localPromise.then((data) => {
       if (seq !== querySeq) {
         return;
       }
-      const list = Array.isArray(data?.items) ? data.items : [];
-      const sp = data?.searchPrefs || {};
-      const showSearchRow = sp.searchSuggestions !== false;
-      const searchFirst = sp.searchSuggestionsFirst !== false;
-      // Show a search row whenever the query isn't a strong 2+ char URL match
-      // (so typing "y" puts "y — Google" first, just like Dia), obeying Zen's search prefs.
-      const hasStrongUrlMatch =
-        typed.length >= 2 &&
-        list.some((it) => {
-          const bare = (it.url || "").replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
-          return bare.startsWith(typed.toLowerCase());
-        });
-      let merged = list;
-      if (looksLikeUrl(typed)) {
-        if (!list.length || !hasStrongUrlMatch) {
-          merged = [
-            { kind: "url", title: typed, url: /^https?:\/\//i.test(typed) ? typed : `https://${typed}` },
-            ...list,
-          ];
-        }
-      } else if ((!list.length || !hasStrongUrlMatch) && (showSearchRow || !list.length)) {
-        const primary = { kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed };
-        merged = searchFirst || !list.length ? [primary, ...list] : [...list.slice(0, 5), primary];
+      localReady = true;
+      localList = Array.isArray(data?.items) ? data.items : [];
+      searchPrefs = data?.searchPrefs || {};
+      if (typeof searchPrefs.searchSuggestions === "boolean") {
+        searchSuggestionsEnabled = searchPrefs.searchSuggestions;
       }
-      renderResults(merged.slice(0, 6), typed, sp.autoFill !== false, false);
-    };
-    run();
+      const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs);
+      renderResults(merged, typed, searchPrefs.autoFill !== false, false);
+    });
+
+    if (remotePromise) {
+      remotePromise.then((data) => {
+        if (seq !== querySeq) {
+          return;
+        }
+        remoteList = Array.isArray(data?.items) ? data.items : [];
+        if (!remoteList.length || !localReady || !searchPrefs.searchSuggestions) {
+          return;
+        }
+        const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
+        const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs);
+        renderResults(merged, typed, false, false, prevKey);
+      });
+    }
   }
 
   function activateItem(item, newTab = false) {
@@ -1050,6 +1133,7 @@
     if (event.key === "ArrowDown") {
       if (items.length) {
         event.preventDefault();
+        userMovedSelection = true;
         selectedIndex = (selectedIndex + 1) % items.length;
         updateSelectedRow();
       } else if (!attachedImage && !input.value.trim()) {
@@ -1059,6 +1143,7 @@
     } else if (event.key === "ArrowUp") {
       if (items.length) {
         event.preventDefault();
+        userMovedSelection = true;
         selectedIndex = selectedIndex <= 0 ? items.length - 1 : selectedIndex - 1;
         updateSelectedRow();
       }

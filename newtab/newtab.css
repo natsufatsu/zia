@@ -501,7 +501,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(290px, 42vh);
+  max-height: min(370px, 48vh);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 128, 140, 0.25) transparent;

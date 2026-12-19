@@ -14,8 +14,88 @@
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
   let cachedSearchService = null;
+  let cachedSearchSuggestionControllerCtor = null;
   let cachedFormHistory = null;
   let cachedFormHistoryField = "searchbar-history";
+  const ZIA_NEWTAB_SUGGEST_CTRLS = new WeakMap();
+
+  function getNewTabSuggestController(doc) {
+    let ctrl = ZIA_NEWTAB_SUGGEST_CTRLS.get(doc);
+    if (!ctrl) {
+      if (!cachedSearchSuggestionControllerCtor) {
+        const mod = ChromeUtils.importESModule(
+          "moz-src:///toolkit/components/search/SearchSuggestionController.sys.mjs"
+        );
+        cachedSearchSuggestionControllerCtor = mod.SearchSuggestionController;
+      }
+      ctrl = new cachedSearchSuggestionControllerCtor();
+      ZIA_NEWTAB_SUGGEST_CTRLS.set(doc, ctrl);
+    }
+    return ctrl;
+  }
+
+  function stopNewTabSearchSuggestions(doc) {
+    try {
+      ZIA_NEWTAB_SUGGEST_CTRLS.get(doc)?.stop?.();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function queryRemoteSearchSuggestions(doc, q, limit = 6) {
+    const text = typeof q === "string" ? q.trim() : "";
+    if (!text || text.length > 255) {
+      return [];
+    }
+    const prefs = readNewTabSearchPrefs();
+    if (!prefs.searchSuggestions) {
+      stopNewTabSearchSuggestions(doc);
+      return [];
+    }
+    try {
+      const search = await getNewTabSearchService();
+      const engine = await search.getDefault();
+      if (!engine?.getSubmission) {
+        return [];
+      }
+      const ctrl = getNewTabSuggestController(doc);
+      const res = await ctrl.fetch({
+        searchString: text,
+        inPrivateBrowsing: !!cachedPrivateWindow,
+        engine,
+        maxLocalResults: 0,
+        maxRemoteResults: limit + 1,
+      });
+      const lower = text.toLowerCase();
+      const out = [];
+      const seen = new Set([lower]);
+      for (const entry of res?.remote || []) {
+        const val = typeof entry?.value === "string" ? entry.value.trim() : typeof entry === "string" ? entry.trim() : "";
+        if (!val) {
+          continue;
+        }
+        const key = val.toLowerCase();
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        out.push({
+          kind: "search",
+          title: val,
+          subtitle: "",
+          query: val,
+          remote: true,
+        });
+        if (out.length >= limit) {
+          break;
+        }
+      }
+      return out;
+    } catch {
+      // Aborted by newer keystroke or network unavailable.
+      return [];
+    }
+  }
 
   async function getNewTabSearchService() {
     if (!cachedSearchService) {
@@ -1564,6 +1644,7 @@
         ]);
         const theme = currentNewTabTheme();
         theme.searchEngineName = engineName;
+        theme.searchSuggestions = readNewTabSearchPrefs().searchSuggestions;
         respondToNewTab(doc, id, { theme, shortcuts });
       } else if (type === "saveShortcuts") {
         const spaceId = newTabSpaceId(doc);
@@ -1627,6 +1708,14 @@
           items = items.slice(0, 8);
         }
         respondToNewTab(doc, id, { items, searchPrefs });
+      } else if (type === "searchSuggestions") {
+        const q = typeof payload.q === "string" ? payload.q.trim() : "";
+        const limit = typeof payload.limit === "number" && payload.limit > 0 ? Math.min(payload.limit, 10) : 6;
+        const items = q ? await queryRemoteSearchSuggestions(doc, q, limit) : [];
+        respondToNewTab(doc, id, { items });
+      } else if (type === "stopSearchSuggestions") {
+        stopNewTabSearchSuggestions(doc);
+        respondToNewTab(doc, id, { ok: true });
       } else if (type === "navigate") {
         navigateFromNewTab(doc, payload.url, !!payload.newTab);
         respondToNewTab(doc, id, { ok: true });
@@ -1642,6 +1731,8 @@
 
     const detachWindowDrag = attachNewTabWindowDrag(doc);
     const detach = () => {
+      stopNewTabSearchSuggestions(doc);
+      ZIA_NEWTAB_SUGGEST_CTRLS.delete(doc);
       ZIA_NEWTAB_DOCS.delete(doc);
       doc.removeEventListener("ZiaNewTab:Request", onRequest);
       detachWindowDrag();
