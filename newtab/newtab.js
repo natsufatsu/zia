@@ -605,8 +605,8 @@
     if (!item) {
       return;
     }
-    if (item.kind === "tab" && item.browserId != null) {
-      request("switchToTab", { browserId: item.browserId });
+    if (item.kind === "tab" && ((typeof item.tabKey === "number" && item.tabKey > 0) || (typeof item.browserId === "number" && item.browserId > 0))) {
+      request("switchToTab", { tabKey: item.tabKey ?? null, browserId: item.browserId ?? null });
       return;
     }
     if (item.kind === "search") {

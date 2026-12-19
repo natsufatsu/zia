@@ -4,6 +4,16 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.123] — 2026-12-19
+
+### Fixed
+- **Fix new tab search box `Switch to tab →` jumping to an essential tab** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Unloaded, lazy, and discarded tabs all share `linkedBrowser.browserId === 0`, so `switchToTabFromNewTab(0)` matched the first unloaded tab in `gBrowser.tabs` (an essential tab).
+  - Tracked tabs by a unique `WeakMap` key (`tabKey`), stopped sending `browserId: 0` (only `browserId > 0`), and matched by `tabKey` first before any `browserId > 0` fallback.
+
+### Reverted
+- Removed `fixSameSpaceTabSwitch()` from [`src/js/29-start.js`](src/js/29-start.js), restoring `switchTabIfNeeded` to Zen's default behavior (same as `v2.122.121`).
+
 ## [2.122.122] — 2026-12-19
 
 ### Fixed

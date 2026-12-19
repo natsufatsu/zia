@@ -542,6 +542,21 @@
     return tabWs === spaceId;
   }
 
+  // Unloaded/lazy/discarded tabs all share linkedBrowser.browserId === 0, so
+  // switching by browserId jumps to the first unloaded tab in the window (often
+  // an essential). Track each tab by a unique key instead.
+  const ZIA_NEWTAB_TAB_KEYS = new WeakMap();
+  let ziaNewTabNextTabKey = 1;
+
+  function keyForNewTab(tab) {
+    let key = ZIA_NEWTAB_TAB_KEYS.get(tab);
+    if (!key) {
+      key = ziaNewTabNextTabKey++;
+      ZIA_NEWTAB_TAB_KEYS.set(tab, key);
+    }
+    return key;
+  }
+
   async function queryOpenTabs(q, limit = 10, doc = null) {
     const needle = q.toLowerCase();
     const spaceId = newTabSpaceId(doc);
@@ -564,7 +579,8 @@
         title: title || spec,
         subtitle: spec.replace(/^https?:\/\/(www\.)?/i, ""),
         url: spec,
-        browserId: browser?.browserId ?? null,
+        tabKey: keyForNewTab(tab),
+        browserId: browser?.browserId > 0 ? browser.browserId : null,
         icon: tab.getAttribute("image") || null,
       });
       if (out.length >= limit) {
@@ -782,13 +798,25 @@
     return submitGoogleLensUpload(browser, rawBytes, mimeRaw, payload.name, payload.query, newTab);
   }
 
-  function switchToTabFromNewTab(browserId) {
-    for (const win of Services.wm.getEnumerator("navigator:browser")) {
-      for (const tab of win.gBrowser?.tabs || []) {
-        if (tab.linkedBrowser?.browserId === browserId) {
-          win.gBrowser.selectedTab = tab;
-          win.focus();
-          return true;
+  function switchToTabFromNewTab(tabKey, browserId) {
+    const select = (win, tab) => {
+      win.gBrowser.selectedTab = tab;
+      win.focus();
+      return true;
+    };
+    if (typeof tabKey === "number" && tabKey > 0) {
+      for (const tab of window.gBrowser?.tabs || []) {
+        if (!tab.closing && tab.isConnected && ZIA_NEWTAB_TAB_KEYS.get(tab) === tabKey) {
+          return select(window, tab);
+        }
+      }
+    }
+    if (typeof browserId === "number" && browserId > 0) {
+      for (const win of Services.wm.getEnumerator("navigator:browser")) {
+        for (const tab of win.gBrowser?.tabs || []) {
+          if (!tab.closing && tab.isConnected && tab.linkedBrowser?.browserId === browserId) {
+            return select(win, tab);
+          }
         }
       }
     }
@@ -1295,7 +1323,7 @@
       } else if (type === "imageSearch") {
         respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
       } else if (type === "switchToTab") {
-        respondToNewTab(doc, id, { ok: switchToTabFromNewTab(payload.browserId) });
+        respondToNewTab(doc, id, { ok: switchToTabFromNewTab(payload.tabKey, payload.browserId) });
       }
     };
 
