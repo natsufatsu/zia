@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.133] — 2026-12-19
+
+### Fixed
+- **Fix uncloseable preloaded new tabs on container-backed workspaces** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Removed `swapBrowsers()` from the container preload path — swapping docShells after `origAddTab()` stranded Firefox's `Tabbrowser.#tabFilters` progress listener on the discarded browser, causing `Tabbrowser.#beginRemoveTab` to throw `NS_ERROR_FAILURE` on close and leave zombie `New Tab` rows stuck open.
+  - Handed the warm `containerPreload` browser directly to `Tabbrowser.#createBrowserForTab` via a one-shot `gBrowser.createBrowser` override (matching Firefox's native `preloadedBrowser` path), restoring clean tab closing (`removeTab`, `Ctrl+W`, close button) and cutting container new tab open time nearly in half.
+
 ## [2.122.132] — 2026-12-19
 
 ### Fixed

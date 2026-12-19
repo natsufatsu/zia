@@ -4898,46 +4898,58 @@
           ) {
             const pre = containerPreload.browser;
             containerPreload = null;
-            const tab = origAddTab(ZIA_NEWTAB_URL, { ...options, userContextId: ctx, skipLoad: true });
-            if (tab?.linkedBrowser) {
-              try {
+            // Hand the preloaded browser straight to Tabbrowser.#createBrowserForTab
+            // so tab listeners, #tabForBrowser, permanentKey, and tabpanels stay
+            // natively wired (swapBrowsers strands the new tab's progress listener
+            // on the discarded browser, making the tab throw NS_ERROR_FAILURE on close).
+            const origCreateBrowser = gBrowser.createBrowser;
+            let usedPreload = false;
+            gBrowser.createBrowser = function (createOpts) {
+              gBrowser.createBrowser = origCreateBrowser;
+              if (
+                Number(createOpts?.userContextId || 0) === ctx &&
+                !createOpts?.uriIsAboutBlank &&
+                !createOpts?._forZenEmptyTab &&
+                pre?.isConnected
+              ) {
+                usedPreload = true;
                 pre.removeAttribute("preloadedState");
                 pre.setAttribute("autocompletepopup", "PopupAutoComplete");
-                pre.swapBrowsers(tab.linkedBrowser);
-                tab.linkedBrowser.permanentKey = pre.permanentKey;
-                try {
-                  gBrowser.getPanel(pre)?.remove();
-                } catch {}
-                const doc = tab.linkedBrowser.contentDocument;
-                if (doc && isZiaNewTab(doc.documentURI)) {
-                  attachZiaNewTabDoc(doc);
-                  if (!focusAddressBarOnNewTab()) {
-                    const st = window.gURLBar?.getBrowserState?.(tab.linkedBrowser);
-                    if (st) {
-                      st.urlbarFocused = false;
-                    }
-                  }
-                  if (gBrowser.selectedTab === tab) {
-                    autoFocusZiaNewTab(doc);
-                  }
-                }
-                onConsumed?.();
-                return tab;
-              } catch (err) {
-                noteError("newtab: swap container preload", err);
-                try {
-                  gBrowser.getPanel(pre)?.remove();
-                } catch {}
+                pre.setAttribute("usercontextid", String(ctx));
+                return pre;
+              }
+              return origCreateBrowser.call(this, createOpts);
+            };
+            let tab = null;
+            try {
+              tab = origAddTab(ZIA_NEWTAB_URL, { ...options, userContextId: ctx, skipLoad: true });
+            } finally {
+              gBrowser.createBrowser = origCreateBrowser;
+            }
+            if (!usedPreload) {
+              try {
+                gBrowser.getPanel(pre)?.remove();
+              } catch {}
+              if (tab?.linkedBrowser) {
                 tab.linkedBrowser.loadURI(Services.io.newURI(ZIA_NEWTAB_URL), {
                   triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
                 });
-                onConsumed?.();
-                return tab;
+              }
+            } else if (tab?.linkedBrowser) {
+              const doc = tab.linkedBrowser.contentDocument;
+              if (doc && isZiaNewTab(doc.documentURI)) {
+                attachZiaNewTabDoc(doc);
+                if (!focusAddressBarOnNewTab()) {
+                  const st = window.gURLBar?.getBrowserState?.(tab.linkedBrowser);
+                  if (st) {
+                    st.urlbarFocused = false;
+                  }
+                }
+                if (gBrowser.selectedTab === tab) {
+                  autoFocusZiaNewTab(doc);
+                }
               }
             }
-            try {
-              gBrowser.getPanel(pre)?.remove();
-            } catch {}
             onConsumed?.();
             return tab;
           }
