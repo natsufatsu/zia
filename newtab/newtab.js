@@ -46,6 +46,7 @@
   let editingIndex = -1;
   let lastTyped = "";
   let allowAutofill = false;
+  let queryAutofilled = false;
   let isComposing = false;
   let currentLeadingUrl = null;
   let attachedImage = null; // { name, mimeType, dataUrl, base64 }
@@ -498,6 +499,7 @@
         input.setSelectionRange(typed.length, fill.text.length);
         setLeadingIcon(fill.icon);
         autofilled = true;
+        queryAutofilled = true;
       } else {
         setLeadingIcon(
           list[0]?.kind === "search" || list[0]?.kind === "recent-search" || list[0]?.kind === "engine"
@@ -668,7 +670,7 @@
     return `${item.kind}:${item.url || item.title}`;
   }
 
-  function mergeSuggestionLists(typed, localList, remoteList, searchPrefs) {
+  function mergeSuggestionLists(typed, localList, remoteList, searchPrefs, isAutofilled = false) {
     const showSearchRow = searchPrefs.searchSuggestions !== false;
     const hasStrongUrlMatch =
       typed.length >= 2 &&
@@ -687,15 +689,21 @@
       return localList.slice(0, MAX_RESULT_ROWS);
     }
 
-    // Strict hierarchy: (@engine if prefixed) -> open tabs -> shortcuts/bookmarks/history -> search suggestions
-    const explicitEngines = typed.startsWith("@") ? localList.filter((it) => it.kind === "engine") : [];
-    const tabs = localList.filter((it) => it.kind === "tab");
-    const savedAndHistory = localList.filter(
-      (it) => it.kind === "bookmark" || it.kind === "history" || it.kind === "shortcut"
-    );
-    const otherEngines = typed.startsWith("@") ? [] : localList.filter((it) => it.kind === "engine");
+    // Strict hierarchy with per-type caps (max 2 tabs, 1 bookmark, 1 history,
+    // search suggestions fill the remaining slots up to MAX_RESULT_ROWS).
+    // The primary "<query> — <Engine>" row sits at the very top unless autofilled.
+    const explicitEngines = typed.startsWith("@") ? localList.filter((it) => it.kind === "engine").slice(0, 1) : [];
+    const tabs = localList.filter((it) => it.kind === "tab").slice(0, 2);
+    const bookmarks = localList.filter((it) => it.kind === "bookmark").slice(0, 1);
+    const history = localList.filter((it) => it.kind === "history").slice(0, 1);
+    const shortcuts = localList.filter((it) => it.kind === "shortcut").slice(0, 1);
+    const otherEngines = typed.startsWith("@") ? [] : localList.filter((it) => it.kind === "engine").slice(0, 1);
     const recentSearches = localList.filter((it) => it.kind === "recent-search");
-    const rankedLocal = [...explicitEngines, ...tabs, ...savedAndHistory, ...otherEngines];
+    const maxLocal = showSearchRow ? MAX_RESULT_ROWS - 1 : MAX_RESULT_ROWS;
+    const rankedLocal = [...explicitEngines, ...tabs, ...bookmarks, ...history, ...shortcuts, ...otherEngines].slice(
+      0,
+      maxLocal
+    );
 
     const existingQueries = new Set(
       recentSearches
@@ -705,19 +713,25 @@
     const remotes = showSearchRow
       ? remoteList.filter((it) => it?.query && !existingQueries.has(it.query.toLowerCase()))
       : [];
-    const wantPrimary = (!rankedLocal.length && !recentSearches.length) || (showSearchRow && (!hasStrongUrlMatch || remotes.length > 0));
+    const wantPrimary =
+      !explicitEngines.length &&
+      ((!rankedLocal.length && !recentSearches.length) ||
+        showSearchRow);
     const primary = wantPrimary
       ? [{ kind: "search", title: typed, subtitle: searchEngineName || "Search", query: typed }]
       : [];
-    const searchBlock = [...primary, ...remotes, ...recentSearches];
 
-    return [...rankedLocal, ...searchBlock].slice(0, MAX_RESULT_ROWS);
+    if (!isAutofilled && primary.length) {
+      return [...primary, ...rankedLocal, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
+    }
+    return [...rankedLocal, ...primary, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
   }
 
   function scheduleQuery() {
     // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
     const seq = ++querySeq;
     userMovedSelection = false;
+    queryAutofilled = false;
     const typed = input.value.trim();
     if (attachedImage || !typed) {
       hideResults();
@@ -749,7 +763,16 @@
       if (typeof searchPrefs.searchSuggestions === "boolean") {
         searchSuggestionsEnabled = searchPrefs.searchSuggestions;
       }
-      const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs);
+      const willAutofill =
+        searchPrefs.autoFill !== false &&
+        allowAutofill &&
+        !isComposing &&
+        document.activeElement === input &&
+        input.value === typed &&
+        input.selectionStart === typed.length &&
+        input.selectionEnd === typed.length &&
+        !!findAutofill(typed, localList.filter((it) => it.kind !== "clipboard"));
+      const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs, willAutofill);
       renderResults(merged, typed, searchPrefs.autoFill !== false, false);
     });
 
@@ -763,7 +786,7 @@
           return;
         }
         const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
-        const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs);
+        const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs, queryAutofilled);
         renderResults(merged, typed, false, false, prevKey);
       });
     }

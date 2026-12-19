@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.130] — 2026-12-19
+
+### Changed
+- **Per-type suggestion caps and top primary search row unless autofilled** ([`newtab/newtab.js`](newtab/newtab.js)):
+  - Capped local rows inside the 5-row dropdown to max `2` open tabs, max `1` bookmark, max `1` history, max `1` shortcut (when room), and max `1` engine match (with `maxLocal = 4` when search suggestions are enabled), letting search suggestions fill all remaining slots up to `5`.
+  - Placed the primary `<query> — <Engine>` search row at index `0` (highlighted by default) whenever the input doesn't autofill a URL; when autofilled, it moves below the local rows.
+  - Tracked `queryAutofilled` across Phase 1 and Phase 2 so remote suggestion merges don't reshuffle rows after autofill.
+
 ## [2.122.129] — 2026-12-19
 
 ### Changed
