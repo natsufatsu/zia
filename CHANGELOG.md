@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.125] — 2026-12-19
+
+### Fixed
+- **Stop new tab search box autofill from dropping letters while typing fast** ([`newtab/newtab.js`](newtab/newtab.js)):
+  - Incremented `querySeq` immediately inside `scheduleQuery()` (and `hideResults()` alongside `clearTimeout(queryTimer)`) so stale in-flight query replies can't overwrite newer keystrokes and highlight/swallow them.
+  - Guarded inline autofill in `renderResults()` to only apply when `!isComposing`, `input.value === typed`, and the caret is collapsed at the end, and added `compositionstart` / `compositionend` tracking for IME safety.
+
 ## [2.122.124] — 2026-12-19
 
 ### Changed

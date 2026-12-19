@@ -44,6 +44,7 @@
   let editingIndex = -1;
   let lastTyped = "";
   let allowAutofill = false;
+  let isComposing = false;
   let currentLeadingUrl = null;
   let attachedImage = null; // { name, mimeType, dataUrl, base64 }
 
@@ -430,6 +431,8 @@
   }
 
   function hideResults() {
+    querySeq++;
+    clearTimeout(queryTimer);
     items = [];
     selectedIndex = -1;
     resultsEl.replaceChildren();
@@ -467,8 +470,17 @@
       return;
     }
     let autofilled = false;
-    // Autofill top matching URL tail (selected) on forward typing, just like Dia
-    if (allowAutofill && typed && document.activeElement === input) {
+    // Autofill top matching URL tail (selected) on forward typing, just like Dia.
+    // Never mutate input.value unless it still matches the exact query and caret position.
+    if (
+      allowAutofill &&
+      !isComposing &&
+      typed &&
+      document.activeElement === input &&
+      input.value === typed &&
+      input.selectionStart === typed.length &&
+      input.selectionEnd === typed.length
+    ) {
       const fill = findAutofill(typed, list);
       if (fill) {
         input.value = fill.text;
@@ -569,6 +581,8 @@
   }
 
   function scheduleQuery(immediate = false) {
+    // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
+    const seq = ++querySeq;
     clearTimeout(queryTimer);
     const typed = input.value.trim();
     if (attachedImage || !typed) {
@@ -576,7 +590,6 @@
       return;
     }
     const run = async () => {
-      const seq = ++querySeq;
       const data = await request("query", { q: typed, scope: "all" });
       if (seq !== querySeq) {
         return;
@@ -932,10 +945,23 @@
     }
   });
 
+  input.addEventListener("compositionstart", () => {
+    isComposing = true;
+    allowAutofill = false;
+  });
+  input.addEventListener("compositionend", () => {
+    isComposing = false;
+  });
+
   input.addEventListener("input", (event) => {
     const type = event.inputType || "";
     const cur = input.value;
-    allowAutofill = !type.startsWith("delete") && cur.length > lastTyped.length && input.selectionStart === cur.length;
+    allowAutofill =
+      !isComposing &&
+      !type.startsWith("delete") &&
+      cur.length > lastTyped.length &&
+      input.selectionStart === cur.length &&
+      input.selectionEnd === cur.length;
     lastTyped = cur;
     updateSendState();
     scheduleQuery(false);
