@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.135] — 2026-12-22
+
+### Changed
+- **Upgrade new tab search box highlight sweep to continuous radial-gradient masks and faster timing** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Replaced the 3-layer dashed stroke animation (which had stepped tail cutoffs) with two mirrored tangent-aligned elliptical `<radialGradient>` spotlights masked onto the rounded `<rect>` border ring (`1.25px` specular rim + `5.5px` blurred bloom) for a smooth continuous falloff matching Dia.
+  - Sped up the animation from `840ms` to `560ms` using analytic rounded-rectangle perimeter sampling in `requestAnimationFrame`.
+
 ## [2.122.134] — 2026-12-22
 
 ### Added

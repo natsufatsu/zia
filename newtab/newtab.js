@@ -13,16 +13,14 @@
   const root = document.documentElement;
   const composer = document.getElementById("composer");
   const composerSweep = document.getElementById("composer-sweep");
-  const sweepPathsLeft = [
-    document.getElementById("sweep-bloom-l"),
-    document.getElementById("sweep-glow-l"),
-    document.getElementById("sweep-core-l"),
-  ];
-  const sweepPathsRight = [
-    document.getElementById("sweep-bloom-r"),
-    document.getElementById("sweep-glow-r"),
-    document.getElementById("sweep-core-r"),
-  ];
+  const sweepBloomRect = document.getElementById("sweep-bloom-rect");
+  const sweepRimRect = document.getElementById("sweep-rim-rect");
+  const sweepRimMask = document.getElementById("composer-sweep-rim-mask");
+  const sweepBloomMask = document.getElementById("composer-sweep-bloom-mask");
+  const sweepRimL = document.getElementById("sweep-rim-l");
+  const sweepRimR = document.getElementById("sweep-rim-r");
+  const sweepBloomL = document.getElementById("sweep-bloom-l");
+  const sweepBloomR = document.getElementById("sweep-bloom-r");
   const leadingIcon = document.getElementById("leading-icon");
   const input = document.getElementById("search-input");
   const addImageBtn = document.getElementById("add-image-btn");
@@ -62,15 +60,77 @@
   let currentLeadingUrl = null;
   let attachedImage = null; // { name, mimeType, dataUrl, base64 }
   let sweepPlayed = false;
-  let sweepEndTimer = 0;
+  let sweepRaf = 0;
+  let sweepGeom = null;
 
   function stopComposerSweep() {
+    if (sweepRaf) {
+      cancelAnimationFrame(sweepRaf);
+      sweepRaf = 0;
+    }
     if (!composerSweep) {
       return;
     }
-    clearTimeout(sweepEndTimer);
-    sweepEndTimer = 0;
     composerSweep.classList.remove("sweeping");
+    composerSweep.style.opacity = "";
+  }
+
+  // Exact point + tangent angle along the left half-perimeter of the rounded
+  // composer border, from bottom-center (u = 0) up around the left side to top-center (u = 1).
+  function sampleSweepLeft(g, u) {
+    let s = Math.max(0, Math.min(1, u)) * g.halfLen;
+    if (s <= g.bot) {
+      return { x: g.cx - s, y: g.y1, deg: 0 };
+    }
+    s -= g.bot;
+    if (s <= g.arc) {
+      const a = s / g.r;
+      return {
+        x: g.x0 + g.r - g.r * Math.sin(a),
+        y: g.y1 - g.r + g.r * Math.cos(a),
+        deg: (a * 180) / Math.PI,
+      };
+    }
+    s -= g.arc;
+    if (s <= g.side) {
+      return { x: g.x0, y: g.y1 - g.r - s, deg: 90 };
+    }
+    s -= g.side;
+    if (s <= g.arc) {
+      const a = s / g.r;
+      return {
+        x: g.x0 + g.r - g.r * Math.cos(a),
+        y: g.y0 + g.r - g.r * Math.sin(a),
+        deg: 90 + (a * 180) / Math.PI,
+      };
+    }
+    s -= g.arc;
+    return { x: g.x0 + g.r + Math.min(s, g.top), y: g.y0, deg: 180 };
+  }
+
+  function renderComposerSweepAt(progress) {
+    if (!sweepGeom || !composerSweep) {
+      return;
+    }
+    const p = Math.max(0, Math.min(1, progress));
+    // Smooth ease-in-out curve along the perimeter
+    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const { x, y, deg } = sampleSweepLeft(sweepGeom, eased);
+    const rx = sweepGeom.w - x;
+    const leftTf = `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})`;
+    const rightTf = `translate(${rx.toFixed(1)} ${y.toFixed(1)}) rotate(${(-deg).toFixed(1)})`;
+    sweepRimL?.setAttribute("transform", leftTf);
+    sweepRimR?.setAttribute("transform", rightTf);
+    sweepBloomL?.setAttribute("transform", leftTf);
+    sweepBloomR?.setAttribute("transform", rightTf);
+    // Smooth fade-in at bottom-center and gentle fade-out as both sides converge at top-center
+    let alpha = 1;
+    if (p < 0.14) {
+      alpha = p / 0.14;
+    } else if (p > 0.78) {
+      alpha = (1 - p) / 0.22;
+    }
+    composerSweep.style.opacity = String(Math.max(0, Math.min(1, alpha)).toFixed(3));
   }
 
   function playComposerSweep() {
@@ -89,27 +149,55 @@
       return;
     }
     sweepPlayed = true;
-    const cx = w / 2;
     const x0 = 0.5;
     const y0 = 0.5;
-    const x1 = w - 0.5;
-    const y1 = h - 0.5;
     const r = Math.min(19.5, (h - 1) / 2, (w - 1) / 2);
-    const dLeft = `M ${cx} ${y1} L ${x0 + r} ${y1} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} L ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} L ${cx} ${y0}`;
-    const dRight = `M ${cx} ${y1} L ${x1 - r} ${y1} A ${r} ${r} 0 0 0 ${x1} ${y1 - r} L ${x1} ${y0 + r} A ${r} ${r} 0 0 0 ${x1 - r} ${y0} L ${cx} ${y0}`;
+    const bot = Math.max(0, w / 2 - (x0 + r));
+    const arc = (Math.PI / 2) * r;
+    const side = Math.max(0, h - 1 - 2 * r);
+    sweepGeom = {
+      w,
+      h,
+      cx: w / 2,
+      x0,
+      y0,
+      y1: h - 0.5,
+      r,
+      bot,
+      arc,
+      side,
+      top: bot,
+      halfLen: bot + arc + side + arc + bot,
+    };
     composerSweep.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    for (const p of sweepPathsLeft) {
-      p?.setAttribute("d", dLeft);
+    for (const mask of [sweepRimMask, sweepBloomMask]) {
+      mask?.setAttribute("x", String(-40));
+      mask?.setAttribute("y", String(-40));
+      mask?.setAttribute("width", String(w + 80));
+      mask?.setAttribute("height", String(h + 80));
     }
-    for (const p of sweepPathsRight) {
-      p?.setAttribute("d", dRight);
+    for (const rect of [sweepBloomRect, sweepRimRect]) {
+      rect?.setAttribute("x", String(x0));
+      rect?.setAttribute("y", String(y0));
+      rect?.setAttribute("width", String(w - 1));
+      rect?.setAttribute("height", String(h - 1));
+      rect?.setAttribute("rx", String(r));
+      rect?.setAttribute("ry", String(r));
     }
-    composerSweep.classList.remove("sweeping");
-    requestAnimationFrame(() => {
-      composerSweep.classList.add("sweeping");
-      clearTimeout(sweepEndTimer);
-      sweepEndTimer = setTimeout(stopComposerSweep, 920);
-    });
+    composerSweep.classList.add("sweeping");
+    const DURATION_MS = 560;
+    const t0 = performance.now();
+    renderComposerSweepAt(0);
+    const tick = (now) => {
+      const p = (now - t0) / DURATION_MS;
+      if (p >= 1) {
+        stopComposerSweep();
+        return;
+      }
+      renderComposerSweepAt(p);
+      sweepRaf = requestAnimationFrame(tick);
+    };
+    sweepRaf = requestAnimationFrame(tick);
   }
 
   function request(type, payload = {}) {

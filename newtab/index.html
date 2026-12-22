@@ -128,24 +128,34 @@
         <section class="composer" id="composer" aria-label="Search or enter address">
         <svg class="composer-sweep" id="composer-sweep" aria-hidden="true">
           <defs>
-            <filter id="composer-sweep-bloom" x="-40%" y="-120%" width="180%" height="340%" color-interpolation-filters="sRGB">
-              <feGaussianBlur stdDeviation="7"/>
+            <radialGradient id="composer-sweep-rim-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="22%" stop-color="#ffffff" stop-opacity="0.72"/>
+              <stop offset="48%" stop-color="#ffffff" stop-opacity="0.28"/>
+              <stop offset="74%" stop-color="#ffffff" stop-opacity="0.06"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="composer-sweep-bloom-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="26%" stop-color="#ffffff" stop-opacity="0.64"/>
+              <stop offset="56%" stop-color="#ffffff" stop-opacity="0.22"/>
+              <stop offset="82%" stop-color="#ffffff" stop-opacity="0.04"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <filter id="composer-sweep-bloom-blur" x="-30%" y="-120%" width="160%" height="340%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="5.5"/>
             </filter>
-            <filter id="composer-sweep-glow" x="-25%" y="-70%" width="150%" height="240%" color-interpolation-filters="sRGB">
-              <feGaussianBlur stdDeviation="2.4"/>
-            </filter>
-            <filter id="composer-sweep-core" x="-15%" y="-40%" width="130%" height="180%" color-interpolation-filters="sRGB">
-              <feGaussianBlur stdDeviation="0.45"/>
-            </filter>
+            <mask id="composer-sweep-rim-mask" maskUnits="userSpaceOnUse">
+              <ellipse id="sweep-rim-l" cx="0" cy="0" rx="125" ry="30" fill="url(#composer-sweep-rim-grad)"/>
+              <ellipse id="sweep-rim-r" cx="0" cy="0" rx="125" ry="30" fill="url(#composer-sweep-rim-grad)"/>
+            </mask>
+            <mask id="composer-sweep-bloom-mask" maskUnits="userSpaceOnUse">
+              <ellipse id="sweep-bloom-l" cx="0" cy="0" rx="165" ry="36" fill="url(#composer-sweep-bloom-grad)"/>
+              <ellipse id="sweep-bloom-r" cx="0" cy="0" rx="165" ry="36" fill="url(#composer-sweep-bloom-grad)"/>
+            </mask>
           </defs>
-          <g class="sweep-group">
-            <path class="sweep-path sweep-bloom" id="sweep-bloom-l" pathLength="100"/>
-            <path class="sweep-path sweep-bloom" id="sweep-bloom-r" pathLength="100"/>
-            <path class="sweep-path sweep-glow" id="sweep-glow-l" pathLength="100"/>
-            <path class="sweep-path sweep-glow" id="sweep-glow-r" pathLength="100"/>
-            <path class="sweep-path sweep-core" id="sweep-core-l" pathLength="100"/>
-            <path class="sweep-path sweep-core" id="sweep-core-r" pathLength="100"/>
-          </g>
+          <rect class="sweep-bloom-rect" id="sweep-bloom-rect" mask="url(#composer-sweep-bloom-mask)"/>
+          <rect class="sweep-rim-rect" id="sweep-rim-rect" mask="url(#composer-sweep-rim-mask)"/>
         </svg>
         <div class="composer-main">
           <span class="leading-icon" id="leading-icon" aria-hidden="true">
