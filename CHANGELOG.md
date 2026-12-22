@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.153] — 2026-12-22
+
+### Added
+- **Dia-style `Ask` row (Google AI Mode) in both the new tab search box and normal URL bar** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js), [`src/js/14b-urlbar-actions.js`](src/js/14b-urlbar-actions.js), [`src/css/02-address-bar.css`](src/css/02-address-bar.css)):
+  - Shows a **`💬 <query> — Ask`** row immediately below the primary search row — strictly only when Row 0 is a plain default-engine search result (never when autofilling a website, visiting a URL, or in site/engine search mode).
+  - Selecting it updates the bottom-right button to **`Ask ↵`** (while keeping the typed query clean in `#urlbar`) and opens Google AI Mode (`https://www.google.com/search?udm=50&q=...`) via pure URL navigation.
+
 ## [2.122.152] — 2026-12-22
 
 ### Added

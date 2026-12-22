@@ -573,6 +573,34 @@
       }
     }
 
+    const firstNative = items[0]?.nativeId ? liveMap.get(items[0].nativeId)?.result : null;
+    if (
+      !searchMode &&
+      !autofill &&
+      typed.trim() &&
+      items.length > 0 &&
+      items[0].heuristic === true &&
+      items[0].kind === "search" &&
+      firstNative?.type === RT.SEARCH &&
+      !firstNative?.autofill &&
+      !firstNative?.payload?.keyword
+    ) {
+      const askQuery = (items[0].query || typed).trim();
+      if (askQuery) {
+        items.splice(1, 0, {
+          kind: "ask",
+          title: askQuery,
+          subtitle: "Ask",
+          query: askQuery,
+          url: `https://www.google.com/search?udm=50&q=${encodeURIComponent(askQuery)}`,
+          icon: null,
+        });
+        if (items.length > 6) {
+          items.length = 6;
+        }
+      }
+    }
+
     session.liveMap = liveMap;
     return { items, autofill, siteSearchHint };
   }

@@ -3555,6 +3555,34 @@
       }
     }
 
+    const firstNative = items[0]?.nativeId ? liveMap.get(items[0].nativeId)?.result : null;
+    if (
+      !searchMode &&
+      !autofill &&
+      typed.trim() &&
+      items.length > 0 &&
+      items[0].heuristic === true &&
+      items[0].kind === "search" &&
+      firstNative?.type === RT.SEARCH &&
+      !firstNative?.autofill &&
+      !firstNative?.payload?.keyword
+    ) {
+      const askQuery = (items[0].query || typed).trim();
+      if (askQuery) {
+        items.splice(1, 0, {
+          kind: "ask",
+          title: askQuery,
+          subtitle: "Ask",
+          query: askQuery,
+          url: `https://www.google.com/search?udm=50&q=${encodeURIComponent(askQuery)}`,
+          icon: null,
+        });
+        if (items.length > 6) {
+          items.length = 6;
+        }
+      }
+    }
+
     session.liveMap = liveMap;
     return { items, autofill, siteSearchHint };
   }
@@ -13861,7 +13889,105 @@
     let activeSiteKey = "";
     let activeSiteIconSrc = "";
     let cachedUrlbarZenSiteSearch = undefined;
+    let cachedUrlbarAskMods = undefined;
     const extractedSiteColors = new Map();
+
+    const ZIA_ASK_ICON_URI =
+      "data:image/svg+xml," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1b181c" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
+      );
+
+    const getUrlbarAskMods = () => {
+      if (cachedUrlbarAskMods !== undefined) {
+        return cachedUrlbarAskMods;
+      }
+      try {
+        const { UrlbarResult } = ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarResult.mjs");
+        const { UrlbarShared } = ChromeUtils.importESModule("chrome://browser/content/urlbar/UrlbarShared.mjs");
+        cachedUrlbarAskMods = UrlbarResult && UrlbarShared ? { UrlbarResult, UrlbarShared } : null;
+      } catch {
+        cachedUrlbarAskMods = null;
+      }
+      return cachedUrlbarAskMods;
+    };
+
+    const getRowResult = (row) => {
+      if (!row) {
+        return null;
+      }
+      try {
+        return row.result || gURLBar?.view?.getResultFromElement?.(row) || null;
+      } catch {
+        return null;
+      }
+    };
+
+    const markUrlbarAskRows = () => {
+      const container = document.getElementById("urlbar-results");
+      if (!container) {
+        return;
+      }
+      for (const row of container.children) {
+        const res = getRowResult(row);
+        const isAsk = !!res?._ziaAsk;
+        row.toggleAttribute("zia-ask", isAsk);
+        if (isAsk) {
+          const urlEl = row.querySelector(".urlbarView-url");
+          if (urlEl && urlEl.textContent !== "Ask") {
+            urlEl.textContent = "Ask";
+          }
+        }
+      }
+    };
+
+    const injectUrlbarAskResult = (queryContext) => {
+      if (!Array.isArray(queryContext?.results) || !queryContext.results.length) {
+        return;
+      }
+      // Strip any previously spliced Ask row before re-evaluating Row 0
+      for (let i = queryContext.results.length - 1; i >= 0; i--) {
+        if (queryContext.results[i]?._ziaAsk) {
+          queryContext.results.splice(i, 1);
+        }
+      }
+      if (attachedImage || queryContext.searchMode || urlbar.hasAttribute("zia-classic")) {
+        return;
+      }
+      const mods = getUrlbarAskMods();
+      if (!mods) {
+        return;
+      }
+      const RT = mods.UrlbarShared.RESULT_TYPE;
+      const RS = mods.UrlbarShared.RESULT_SOURCE;
+      const r0 = queryContext.results[0];
+      if (!r0 || !r0.heuristic || r0.type !== RT.SEARCH || r0.autofill || r0.payload?.keyword) {
+        return;
+      }
+      const askQuery = (r0.payload?.query || queryContext.searchString || "").trim();
+      if (!askQuery) {
+        return;
+      }
+      let askRes =
+        queryContext._ziaAskCache?.query === askQuery ? queryContext._ziaAskCache.result : null;
+      if (!askRes) {
+        askRes = new mods.UrlbarResult({
+          type: RT.URL,
+          source: RS.SEARCH,
+          payload: {
+            url: `https://www.google.com/search?udm=50&q=${encodeURIComponent(askQuery)}`,
+            title: askQuery,
+            icon: ZIA_ASK_ICON_URI,
+          },
+        });
+        askRes._ziaAsk = true;
+        queryContext._ziaAskCache = { query: askQuery, result: askRes };
+      }
+      queryContext.results.splice(1, 0, askRes);
+      if (typeof queryContext.maxResults === "number" && queryContext.results.length > queryContext.maxResults) {
+        queryContext.results.length = queryContext.maxResults;
+      }
+    };
 
     const getUrlbarZenSiteSearch = () => {
       if (cachedUrlbarZenSiteSearch !== undefined) {
@@ -14447,7 +14573,11 @@
         label = `Search ${siteMode.name}`.trim();
       } else if (hasRow) {
         const type = selectedRow.getAttribute("type") || "";
-        if (type === "switchtab") {
+        const isAskRow =
+          selectedRow.hasAttribute("zia-ask") || !!getRowResult(selectedRow)?._ziaAsk;
+        if (isAskRow) {
+          label = "Ask";
+        } else if (type === "switchtab") {
           label = "Switch";
         } else if (type === "search") {
           label = "Search";
@@ -14659,6 +14789,39 @@
       });
     }
 
+    const origOnQueryResults = gURLBar?.view?.onQueryResults;
+    if (typeof origOnQueryResults === "function" && !gURLBar.view._ziaAskWrapped) {
+      gURLBar.view._ziaAskWrapped = true;
+      gURLBar.view.onQueryResults = function ziaAskOnQueryResults(queryContext) {
+        try {
+          injectUrlbarAskResult(queryContext);
+        } catch (err) {
+          noteError("urlbar: ask inject", err);
+        }
+        const rv = origOnQueryResults.call(this, queryContext);
+        try {
+          markUrlbarAskRows();
+        } catch {}
+        return rv;
+      };
+    }
+
+    const origSetValueFromResult = gURLBar?.setValueFromResult;
+    if (typeof origSetValueFromResult === "function" && !gURLBar._ziaAskSetValueWrapped) {
+      gURLBar._ziaAskSetValueWrapped = true;
+      gURLBar.setValueFromResult = function ziaAskSetValueFromResult(options) {
+        if (options?.result?._ziaAsk) {
+          try {
+            this.setPageProxyState("invalid", true);
+            this.setValue(options.result.payload.title || "");
+            this.setResultForCurrentValue(options.result);
+            return false;
+          } catch {}
+        }
+        return origSetValueFromResult.call(this, options);
+      };
+    }
+
     input.addEventListener("input", scheduleState);
     urlbar.addEventListener("focus", scheduleState, true);
     urlbar.addEventListener("blur", scheduleState, true);
@@ -14674,6 +14837,14 @@
         cancelAnimationFrame(pendingState);
         urlbarObserver.disconnect();
         resultsObserver?.disconnect();
+        if (gURLBar?.view?._ziaAskWrapped && typeof origOnQueryResults === "function") {
+          gURLBar.view.onQueryResults = origOnQueryResults;
+          delete gURLBar.view._ziaAskWrapped;
+        }
+        if (gURLBar?._ziaAskSetValueWrapped && typeof origSetValueFromResult === "function") {
+          gURLBar.setValueFromResult = origSetValueFromResult;
+          delete gURLBar._ziaAskSetValueWrapped;
+        }
         urlbar.removeEventListener("keydown", onKeyDown, true);
         input.removeEventListener("paste", onPaste, true);
         if (attachedImage?.objectUrl) {

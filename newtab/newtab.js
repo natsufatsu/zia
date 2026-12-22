@@ -864,6 +864,8 @@
         } else {
           sendGoLabel.textContent = "Search";
         }
+      } else if (active?.kind === "ask") {
+        sendGoLabel.textContent = "Ask";
       } else if (active?.kind === "tab" || active?.kind === "space") {
         sendGoLabel.textContent = "Switch";
       } else if (active?.kind === "calculator") {
@@ -1418,6 +1420,8 @@
       add("rect", { x: "6", y: "5", width: "12", height: "16", rx: "2" });
       add("path", { d: "M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2" });
       add("path", { d: "M9 11h6M9 15h4" });
+    } else if (kind === "ask") {
+      add("path", { d: "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" });
     } else if (kind === "url") {
       add("circle", { cx: "12", cy: "12", r: "9" });
       add("path", { d: "M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18" });
@@ -1628,7 +1632,9 @@
     }
 
     const fallbackIconKind = (kind) =>
-      kind === "bookmark"
+      kind === "ask"
+        ? "ask"
+        : kind === "bookmark"
         ? "bookmarks"
         : kind === "history" || kind === "recent-search"
           ? "history"
@@ -1686,6 +1692,7 @@
                   item.kind === "action" ||
                   item.kind === "space" ||
                   item.kind === "site-search" ||
+                  item.kind === "ask" ||
                   item.kind === "search" ||
                   item.kind === "recent-search" ||
                   item.kind === "engine"
@@ -1896,7 +1903,10 @@
       : [];
 
     if (!isAutofilled && primary.length) {
-      return [...primary, ...rankedLocal, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
+      const askRow = typed
+        ? [{ kind: "ask", title: typed, subtitle: "Ask", query: typed, url: `https://www.google.com/search?udm=50&q=${encodeURIComponent(typed)}` }]
+        : [];
+      return [...primary, ...askRow, ...rankedLocal, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
     }
     return [...rankedLocal, ...primary, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
   }

@@ -1160,6 +1160,19 @@
     font-weight: 600;
   }
 
+  #urlbar:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-url {
+    color: color-mix(in srgb, currentColor 58%, transparent) !important;
+  }
+
+  :root:not([zia-light]) #urlbar:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
+    filter: invert(1);
+    opacity: 0.78;
+  }
+
+  :root[zia-light] #urlbar:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
+    opacity: 0.72;
+  }
+
   #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) .zia-urlbar-send-arrow {
     display: none;
   }
