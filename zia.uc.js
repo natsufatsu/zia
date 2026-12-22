@@ -5033,7 +5033,10 @@
     if (!safe) {
       return;
     }
-    const triggeringPrincipal = Services.scriptSecurityManager.createNullPrincipal({});
+    // Use system principal (matching Firefox's address bar / openTrustedLinkIn) so
+    // Gecko sends Sec-Fetch-Site: none instead of cross-site (which triggers Google AI Mode's
+    // external-query confirmation dialog). `normalizeHttpUrl` strictly restricts to http(s).
+    const triggeringPrincipal = Services.scriptSecurityManager.getSystemPrincipal();
     if (newTab) {
       gBrowser.selectedTab = gBrowser.addTrustedTab(safe, {
         triggeringPrincipal,

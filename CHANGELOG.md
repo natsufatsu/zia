@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.154] — 2026-12-22
+
+### Fixed
+- **Google AI Mode confirmation dialog when using `Ask` from the new tab search box** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Switched `navigateFromNewTab()` from `createNullPrincipal({})` (which made Gecko send `Sec-Fetch-Site: cross-site`, causing Google AI Mode to show *"Continue with this search?"*) to `getSystemPrincipal()` (matching Firefox's native address bar / `openTrustedLinkIn`, sending `Sec-Fetch-Site: none`) so Google AI Mode answers immediately just like `#urlbar`.
+
 ## [2.122.153] — 2026-12-22
 
 ### Added
