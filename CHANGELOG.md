@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.151] — 2026-12-22
+
+### Improved
+- **High-contrast readable site-search buttons in both the new tab composer and normal URL bar** ([`newtab/newtab.js`](newtab/newtab.js), [`newtab/newtab.css`](newtab/newtab.css), [`src/js/14b-urlbar-actions.js`](src/js/14b-urlbar-actions.js), [`src/css/02-address-bar.css`](src/css/02-address-bar.css)):
+  - Automatically deepens overly bright/saturated brand fills (such as YouTube `#ff0033` → deep crimson `rgb(172, 21, 52)` and Spotify `#1db954` → deep green `rgb(16, 100, 46)`) to guarantee WCAG AAA **≥ 7.2:1** contrast for white text while preserving each site's unmistakable hue and letting the bright favicon stand out cleanly against the button.
+  - Tuned site-mode button label weight to `500` to eliminate light-on-color text bloom while keeping the new tab border sweep animation in the site's original vibrant color.
+
 ## [2.122.150] — 2026-12-22
 
 ### Added

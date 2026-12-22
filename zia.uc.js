@@ -13863,18 +13863,21 @@
       return cachedUrlbarZenSiteSearch;
     };
 
-    const contrastInkForColor = (colorStr) => {
+    const resolveReadableSiteColors = (colorStr) => {
       if (!colorStr || typeof colorStr !== "string") {
         return null;
       }
       let r = 0;
       let g = 0;
       let b = 0;
-      const hex = colorStr.trim().match(/^#([0-9a-f]{6})$/i);
+      const hex = colorStr.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
       if (hex) {
-        r = parseInt(hex[1].slice(0, 2), 16);
-        g = parseInt(hex[1].slice(2, 4), 16);
-        b = parseInt(hex[1].slice(4, 6), 16);
+        const h = hex[1].length === 3
+          ? hex[1].split("").map((c) => c + c).join("")
+          : hex[1];
+        r = parseInt(h.slice(0, 2), 16);
+        g = parseInt(h.slice(2, 4), 16);
+        b = parseInt(h.slice(4, 6), 16);
       } else {
         const rgb = colorStr.trim().match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
         if (!rgb) {
@@ -13884,7 +13887,71 @@
         g = Number(rgb[2]);
         b = Number(rgb[3]);
       }
-      return 0.299 * r + 0.587 * g + 0.114 * b > 175 ? "#14151a" : "#ffffff";
+      const toLin = (c) => {
+        const v = c / 255;
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      };
+      const relLum = (rr, gg, bb) => 0.2126 * toLin(rr) + 0.7152 * toLin(gg) + 0.0722 * toLin(bb);
+      const lum = relLum(r, g, b);
+      if (lum >= 0.52) {
+        return { bg: colorStr, ink: "#14151a" };
+      }
+      if (1.05 / (lum + 0.05) >= 7.2) {
+        return { bg: colorStr, ink: "#ffffff" };
+      }
+      const rn = r / 255;
+      const gn = g / 255;
+      const bn = b / 255;
+      const max = Math.max(rn, gn, bn);
+      const min = Math.min(rn, gn, bn);
+      const d = max - min;
+      const l0 = (max + min) / 2;
+      let h = 0;
+      let s = 0;
+      if (d > 0) {
+        s = d / (1 - Math.abs(2 * l0 - 1));
+        if (max === rn) {
+          h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+        } else if (max === gn) {
+          h = ((bn - rn) / d + 2) / 6;
+        } else {
+          h = ((rn - gn) / d + 4) / 6;
+        }
+      }
+      const sAdj = Math.min(s, 0.78);
+      const hslToRgb = (hh, ss, ll) => {
+        const c = (1 - Math.abs(2 * ll - 1)) * ss;
+        const x = c * (1 - Math.abs(((hh * 6) % 2) - 1));
+        const m = ll - c / 2;
+        const sector = Math.floor(hh * 6) % 6;
+        let rr = 0;
+        let gg = 0;
+        let bb = 0;
+        if (sector === 0) [rr, gg, bb] = [c, x, 0];
+        else if (sector === 1) [rr, gg, bb] = [x, c, 0];
+        else if (sector === 2) [rr, gg, bb] = [0, c, x];
+        else if (sector === 3) [rr, gg, bb] = [0, x, c];
+        else if (sector === 4) [rr, gg, bb] = [x, 0, c];
+        else [rr, gg, bb] = [c, 0, x];
+        return [
+          Math.round((rr + m) * 255),
+          Math.round((gg + m) * 255),
+          Math.round((bb + m) * 255),
+        ];
+      };
+      let lo = 0;
+      let hi = l0;
+      for (let i = 0; i < 20; i++) {
+        const mid = (lo + hi) / 2;
+        const [rr, gg, bb] = hslToRgb(h, sAdj, mid);
+        if (1.05 / (relLum(rr, gg, bb) + 0.05) >= 7.2) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      const [rr, gg, bb] = hslToRgb(h, sAdj, lo);
+      return { bg: `rgb(${rr}, ${gg}, ${bb})`, ink: "#ffffff" };
     };
 
     const extractIconColor = (img) => {
@@ -13933,14 +14000,13 @@
     };
 
     const applyGoSiteColor = (colorStr) => {
-      if (colorStr) {
+      const resolved = resolveReadableSiteColors(colorStr);
+      if (resolved) {
+        goBtn.style.setProperty("--zia-sm-color", resolved.bg);
+        goBtn.style.setProperty("--zia-sm-ink", resolved.ink);
+      } else if (colorStr) {
         goBtn.style.setProperty("--zia-sm-color", colorStr);
-        const ink = contrastInkForColor(colorStr);
-        if (ink) {
-          goBtn.style.setProperty("--zia-sm-ink", ink);
-        } else {
-          goBtn.style.removeProperty("--zia-sm-ink");
-        }
+        goBtn.style.removeProperty("--zia-sm-ink");
       } else {
         goBtn.style.removeProperty("--zia-sm-color");
         goBtn.style.setProperty("--zia-sm-ink", "var(--zia-urlbar-action-ink)");

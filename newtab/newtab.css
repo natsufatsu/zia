@@ -803,6 +803,7 @@ body {
   padding: 0 13px 0 10px;
   background: var(--sm-color, var(--nt-send-ready-bg));
   color: var(--sm-ink, #ffffff);
+  font-weight: 500;
   box-shadow: none;
 }
 
