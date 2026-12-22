@@ -41,16 +41,18 @@
   const modalCancel = document.getElementById("modal-cancel");
   const emblemBtn = document.getElementById("emblem-btn");
   const emblemWrap = emblemBtn?.parentElement || null;
-  const emblemSweepLayer = document.getElementById("emblem-sweep-layer");
-  const emblemRimL = document.getElementById("emblem-rim-l");
-  const emblemRimR = document.getElementById("emblem-rim-r");
-  const emblemBloomL = document.getElementById("emblem-bloom-l");
-  const emblemBloomR = document.getElementById("emblem-bloom-r");
+  const emblemHoverLayer = document.getElementById("emblem-hover-layer");
+  const emblemHoverRim = document.getElementById("emblem-hover-rim");
+  const emblemHoverBloom = document.getElementById("emblem-hover-bloom");
   const settingsScrim = document.getElementById("settings-scrim");
   const settingsScrimBg = document.getElementById("settings-scrim-bg");
   const settingsCard3d = document.getElementById("settings-card-3d");
-  const settingsFrontShell = document.getElementById("settings-front-shell");
   const settingsFrontEmblem = document.getElementById("settings-front-emblem");
+  const morphEmblemGlow = document.getElementById("morph-emblem-glow");
+  const morphRimL = document.getElementById("morph-rim-l");
+  const morphRimR = document.getElementById("morph-rim-r");
+  const morphBloomL = document.getElementById("morph-bloom-l");
+  const morphBloomR = document.getElementById("morph-bloom-r");
   const settingsPanel = document.getElementById("settings-panel");
   const settingsPanelInner = document.getElementById("settings-panel-inner");
   const settingsCloseBtn = document.getElementById("settings-close");
@@ -83,10 +85,16 @@
   let sweepPlayed = false;
   let sweepRaf = 0;
   let sweepGeom = null;
-  let emblemSweepRaf = 0;
-  let emblemSweepLut = null;
-  let emblemSweepHovered = false;
-  let emblemSweepLeaveStart = 0;
+  let emblemLoopLut = null;
+  let emblemHoverRaf = 0;
+  let emblemHoverTarget = false;
+  let emblemHoverAlpha = 0;
+  let emblemHoverS = 0;
+  let emblemHoverTargetS = 0;
+  let emblemHoverLastTs = 0;
+  let morphArchSolid = null;
+  let clickSweepActive = false;
+  let clickSweepOriginS = 0;
   let settingsState = "closed"; // "closed" | "opening" | "open" | "closing"
   let settingsRaf = 0;
   let settingsProgress = 0;
@@ -232,18 +240,20 @@
     sweepRaf = requestAnimationFrame(tick);
   }
 
-  // Exact arc-length LUT along the left half of the Dia arch outline:
-  // bottom-center (60, 80.5) -> bottom-left lobe -> left waist -> top crest (60, 9).
-  function getEmblemSweepLut() {
-    if (emblemSweepLut) {
-      return emblemSweepLut;
+  // Closed-loop arc-length LUT around the full Dia arch perimeter (clockwise from top crest (60, 9)).
+  function getEmblemLoopLut() {
+    if (emblemLoopLut) {
+      return emblemLoopLut;
     }
     const segs = [
+      [60, 9, 87.6, 9, 110, 31.6, 110, 62],
+      [110, 62, 110, 77.5, 103.8, 86.5, 93, 86.5],
+      [93, 86.5, 84.5, 86.5, 76.5, 80.5, 60, 80.5],
       [60, 80.5, 43.5, 80.5, 35.5, 86.5, 27, 86.5],
       [27, 86.5, 16.2, 86.5, 10, 77.5, 10, 62],
       [10, 62, 10, 31.6, 32.4, 9, 60, 9],
     ];
-    const STEPS = 32;
+    const STEPS = 24;
     const pts = [];
     let total = 0;
     for (let si = 0; si < segs.length; si++) {
@@ -263,18 +273,18 @@
         pts.push({ s: total, x, y, dx, dy });
       }
     }
-    emblemSweepLut = { pts, total };
-    return emblemSweepLut;
+    emblemLoopLut = { pts, total };
+    return emblemLoopLut;
   }
 
-  function sampleEmblemLeft(u) {
-    const { pts, total } = getEmblemSweepLut();
-    const target = Math.max(0, Math.min(1, u)) * total;
+  function sampleEmblemLoop(s) {
+    const { pts, total } = getEmblemLoopLut();
+    const wrapped = ((s % total) + total) % total;
     let lo = 0;
     let hi = pts.length - 1;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >> 1;
-      if (pts[mid].s <= target) {
+      if (pts[mid].s <= wrapped) {
         lo = mid;
       } else {
         hi = mid;
@@ -283,7 +293,7 @@
     const a = pts[lo];
     const b = pts[hi];
     const span = b.s - a.s;
-    const f = span > 1e-6 ? (target - a.s) / span : 0;
+    const f = span > 1e-6 ? (wrapped - a.s) / span : 0;
     const x = a.x + (b.x - a.x) * f;
     const y = a.y + (b.y - a.y) * f;
     const dx = a.dx + (b.dx - a.dx) * f;
@@ -291,89 +301,130 @@
     return {
       x,
       y,
-      degL: (Math.atan2(dy, dx) * 180) / Math.PI,
-      degR: (Math.atan2(dy, -dx) * 180) / Math.PI,
+      deg: (Math.atan2(dy, dx) * 180) / Math.PI,
     };
   }
 
-  function stopEmblemSweep() {
-    if (emblemSweepRaf) {
-      cancelAnimationFrame(emblemSweepRaf);
-      emblemSweepRaf = 0;
+  function nearestEmblemS(clientX, clientY) {
+    const { pts, total } = getEmblemLoopLut();
+    const rect = emblemBtn?.getBoundingClientRect();
+    if (!rect || rect.width < 1 || rect.height < 1) {
+      return total * 0.5;
     }
-    emblemSweepLeaveStart = 0;
-    if (!emblemSweepLayer) {
-      return;
+    const vx = ((clientX - rect.left) / rect.width) * 120;
+    const vy = ((clientY - rect.top) / rect.height) * 96;
+    let bestD2 = Infinity;
+    let bestS = total * 0.5;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const pt = pts[i];
+      const ddx = vx - pt.x;
+      const ddy = vy - pt.y;
+      const d2 = ddx * ddx + ddy * ddy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestS = pt.s;
+      }
     }
-    emblemSweepLayer.classList.remove("sweeping");
-    emblemSweepLayer.style.opacity = "";
+    return bestS;
   }
 
-  function renderEmblemSweepAt(progress, opacityScale = 1) {
-    if (!emblemSweepLayer) {
-      return 0;
+  function hideEmblemHoverGlow() {
+    if (emblemHoverRaf) {
+      cancelAnimationFrame(emblemHoverRaf);
+      emblemHoverRaf = 0;
     }
-    const p = Math.max(0, Math.min(1, progress));
-    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-    const { x, y, degL, degR } = sampleEmblemLeft(eased);
-    const rx = 120 - x;
-    const leftTf = `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${degL.toFixed(1)})`;
-    const rightTf = `translate(${rx.toFixed(2)} ${y.toFixed(2)}) rotate(${degR.toFixed(1)})`;
-    emblemRimL?.setAttribute("transform", leftTf);
-    emblemBloomL?.setAttribute("transform", leftTf);
-    emblemRimR?.setAttribute("transform", rightTf);
-    emblemBloomR?.setAttribute("transform", rightTf);
-    let alpha = 1;
-    if (p < 0.14) {
-      alpha = p / 0.14;
-    } else if (p > 0.74) {
-      alpha = (1 - p) / 0.26;
+    emblemHoverTarget = false;
+    emblemHoverAlpha = 0;
+    emblemHoverLastTs = 0;
+    if (emblemHoverLayer) {
+      emblemHoverLayer.classList.remove("active");
+      emblemHoverLayer.style.opacity = "";
     }
-    const out = Math.max(0, Math.min(1, alpha * opacityScale));
-    emblemSweepLayer.style.opacity = out.toFixed(3);
-    return out;
   }
 
-  function playEmblemSweep() {
-    if (
-      !emblemSweepLayer ||
-      settingsState !== "closed" ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
-    ) {
+  function renderEmblemHoverSpot() {
+    if (!emblemHoverLayer) {
       return;
     }
-    if (emblemSweepRaf) {
-      cancelAnimationFrame(emblemSweepRaf);
-      emblemSweepRaf = 0;
+    const { x, y, deg } = sampleEmblemLoop(emblemHoverS);
+    const tf = `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${deg.toFixed(1)})`;
+    emblemHoverRim?.setAttribute("transform", tf);
+    emblemHoverBloom?.setAttribute("transform", tf);
+    emblemHoverLayer.style.opacity = Math.max(0, Math.min(1, emblemHoverAlpha)).toFixed(3);
+  }
+
+  function ensureEmblemHoverTick() {
+    if (emblemHoverRaf || !emblemHoverLayer) {
+      return;
     }
-    emblemSweepLeaveStart = 0;
-    emblemSweepLayer.classList.add("sweeping");
-    const DURATION_MS = 520;
-    const LEAVE_FADE_MS = 180;
-    const t0 = performance.now();
-    renderEmblemSweepAt(0, 1);
+    emblemHoverLayer.classList.add("active");
+    emblemHoverLastTs = performance.now();
     const tick = (now) => {
-      const p = (now - t0) / DURATION_MS;
-      if (p >= 1) {
-        stopEmblemSweep();
+      const dt = Math.min(0.05, Math.max(0.001, (now - emblemHoverLastTs) / 1000));
+      emblemHoverLastTs = now;
+      const { total } = getEmblemLoopLut();
+
+      // Shortest signed delta around the closed arch loop
+      let delta = ((emblemHoverTargetS - emblemHoverS) % total + total) % total;
+      if (delta > total / 2) {
+        delta -= total;
+      }
+      const posStep = 1 - Math.exp(-dt * 28);
+      if (Math.abs(delta) < 0.15) {
+        emblemHoverS = emblemHoverTargetS;
+      } else {
+        emblemHoverS = ((emblemHoverS + delta * posStep) % total + total) % total;
+      }
+
+      const targetAlpha = emblemHoverTarget ? 1 : 0;
+      const alphaRate = emblemHoverTarget ? 1 / 0.15 : 1 / 0.19;
+      if (emblemHoverAlpha < targetAlpha) {
+        emblemHoverAlpha = Math.min(targetAlpha, emblemHoverAlpha + dt * alphaRate);
+      } else if (emblemHoverAlpha > targetAlpha) {
+        emblemHoverAlpha = Math.max(targetAlpha, emblemHoverAlpha - dt * alphaRate);
+      }
+
+      renderEmblemHoverSpot();
+
+      const settledPos = Math.abs(delta) < 0.15;
+      const settledAlpha = Math.abs(emblemHoverAlpha - targetAlpha) < 0.002;
+      if (settledPos && settledAlpha) {
+        emblemHoverRaf = 0;
+        if (!emblemHoverTarget) {
+          emblemHoverLayer.classList.remove("active");
+          emblemHoverLayer.style.opacity = "";
+        }
         return;
       }
-      let scale = 1;
-      if (!emblemSweepHovered) {
-        if (!emblemSweepLeaveStart) {
-          emblemSweepLeaveStart = now;
-        }
-        const fade = 1 - (now - emblemSweepLeaveStart) / LEAVE_FADE_MS;
-        if (fade <= 0) {
-          stopEmblemSweep();
-          return;
-        }
-        scale = fade;
-      }
-      renderEmblemSweepAt(p, scale);
-      emblemSweepRaf = requestAnimationFrame(tick);
+      emblemHoverRaf = requestAnimationFrame(tick);
     };
-    emblemSweepRaf = requestAnimationFrame(tick);
+    emblemHoverRaf = requestAnimationFrame(tick);
+  }
+
+  function renderMorphClickSweep(sweepP) {
+    if (!morphEmblemGlow) {
+      return;
+    }
+    if (!clickSweepActive || sweepP >= 1) {
+      morphEmblemGlow.classList.remove("sweeping");
+      morphEmblemGlow.style.opacity = "";
+      return;
+    }
+    const { total } = getEmblemLoopLut();
+    const p = Math.max(0, Math.min(1, sweepP));
+    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const dist = eased * (total / 2);
+    const leftPt = sampleEmblemLoop(clickSweepOriginS - dist);
+    const rightPt = sampleEmblemLoop(clickSweepOriginS + dist);
+    const leftTf = `translate(${leftPt.x.toFixed(2)} ${leftPt.y.toFixed(2)}) rotate(${leftPt.deg.toFixed(1)})`;
+    const rightTf = `translate(${rightPt.x.toFixed(2)} ${rightPt.y.toFixed(2)}) rotate(${rightPt.deg.toFixed(1)})`;
+    morphRimL?.setAttribute("transform", leftTf);
+    morphBloomL?.setAttribute("transform", leftTf);
+    morphRimR?.setAttribute("transform", rightTf);
+    morphBloomR?.setAttribute("transform", rightTf);
+    const alpha = p > 0.78 ? (1 - p) / 0.22 : 1;
+    morphEmblemGlow.classList.add("sweeping");
+    morphEmblemGlow.style.opacity = Math.max(0, Math.min(1, alpha)).toFixed(3);
   }
 
   function request(type, payload = {}) {
@@ -1642,7 +1693,28 @@
         }
       }
     }
-    settingsFrontEmblem.replaceChildren(clone);
+    // Insert a solid arch-shaped silhouette behind the carved recess so the popping-out
+    // Dia emblem reads as a sculpted 3D arch object rather than a hollow hole (no rectangular card).
+    const archBack = document.createElementNS(SVG_NS, "path");
+    archBack.setAttribute(
+      "d",
+      "M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"
+    );
+    archBack.setAttribute("class", "morph-arch-solid");
+    archBack.style.opacity = "0";
+    const defsEl = clone.querySelector("defs");
+    if (defsEl && defsEl.nextSibling) {
+      clone.insertBefore(archBack, defsEl.nextSibling);
+    } else {
+      clone.appendChild(archBack);
+    }
+    morphArchSolid = archBack;
+
+    if (morphEmblemGlow && morphEmblemGlow.parentElement === settingsFrontEmblem) {
+      settingsFrontEmblem.insertBefore(clone, morphEmblemGlow);
+    } else {
+      settingsFrontEmblem.prepend(clone);
+    }
     frontEmblemReady = true;
   }
 
@@ -1704,30 +1776,63 @@
     const g = settingsMorphGeom;
     const curX = g.dx * (1 - clamped);
     const curY = g.dy * (1 - clamped);
-    const liftZ = Math.sin(clamped * Math.PI) * 52;
-    const sizeP = Math.pow(clamped, 1.15);
-    const curW = g.startW + (g.targetW - g.startW) * sizeP;
-    const curH = g.startH + (g.targetH - g.startH) * sizeP;
-    const rTop = 38 + (22 - 38) * clamped;
-    const rBot = 24 + (22 - 24) * clamped;
+    const liftZ = Math.sin(clamped * Math.PI) * 86;
     const deg = clamped * 180;
+
+    // Front half (0deg -> 90deg): ONLY the sculpted Dia arch pops out and rotates.
+    // Back half (90deg -> 180deg): transformation into the settings box begins at 90deg!
+    const frontP = Math.min(1, clamped / 0.5);
+    const backP = Math.max(0, (clamped - 0.5) / 0.5);
+    const popScale = 1 + frontP * 0.75; // 1.0x -> 1.75x at 90deg
+    const midW = g.startW * 1.75;
+    const midH = g.startH * 1.75;
+
+    let curW;
+    let curH;
+    let rTop;
+    let rBot;
+    if (clamped < 0.5) {
+      curW = g.startW;
+      curH = g.startH;
+      rTop = 38;
+      rBot = 24;
+    } else {
+      const boxE = 1 - Math.pow(1 - backP, 2.3);
+      curW = midW + (g.targetW - midW) * boxE;
+      curH = midH + (g.targetH - midH) * boxE;
+      rTop = 44 + (22 - 44) * boxE;
+      rBot = 32 + (22 - 32) * boxE;
+    }
 
     settingsCard3d.style.width = `${curW.toFixed(1)}px`;
     settingsCard3d.style.height = `${curH.toFixed(1)}px`;
     settingsCard3d.style.borderRadius = `${rTop.toFixed(1)}px ${rTop.toFixed(1)}px ${rBot.toFixed(1)}px ${rBot.toFixed(1)}px`;
     settingsCard3d.style.transform = `translate3d(calc(-50% + ${curX.toFixed(1)}px), calc(-50% + ${curY.toFixed(1)}px), ${liftZ.toFixed(1)}px) rotateY(${deg.toFixed(2)}deg)`;
 
-    if (settingsFrontShell) {
-      settingsFrontShell.style.opacity = String(Math.max(0, Math.min(1, clamped / 0.36)).toFixed(3));
-    }
     if (settingsFrontEmblem) {
-      const emblemScale = 1 + sizeP * 0.55;
-      const emblemAlpha = clamped < 0.36 ? 1 : Math.max(0, 1 - (clamped - 0.36) / 0.14);
-      settingsFrontEmblem.style.transform = `scale(${emblemScale.toFixed(3)})`;
-      settingsFrontEmblem.style.opacity = String(emblemAlpha.toFixed(3));
+      const shadowBlur = (frontP * 18).toFixed(1);
+      const shadowY = (frontP * 10).toFixed(1);
+      const shadowAlpha = (frontP * 0.34).toFixed(3);
+      settingsFrontEmblem.style.transform = `scale(${popScale.toFixed(3)})`;
+      settingsFrontEmblem.style.opacity = clamped < 0.5 ? "1" : "0";
+      settingsFrontEmblem.style.filter =
+        frontP > 0.02 ? `drop-shadow(0 ${shadowY}px ${shadowBlur}px rgba(0, 0, 0, ${shadowAlpha}))` : "";
+    }
+    if (morphArchSolid) {
+      morphArchSolid.style.opacity = String(Math.min(1, frontP * 2.2).toFixed(3));
+    }
+
+    if (clamped < 0.5 && clickSweepActive) {
+      renderMorphClickSweep(clamped / 0.46);
+    } else {
+      renderMorphClickSweep(1);
+    }
+
+    if (settingsPanel) {
+      settingsPanel.style.visibility = clamped < 0.5 ? "hidden" : "visible";
     }
     if (settingsPanelInner) {
-      const innerP = Math.max(0, Math.min(1, (clamped - 0.48) / 0.36));
+      const innerP = Math.max(0, Math.min(1, (backP - 0.06) / 0.58));
       const sx = curW / g.targetW;
       const sy = curH / g.targetH;
       settingsPanelInner.style.width = `${g.targetW}px`;
@@ -1735,13 +1840,18 @@
       settingsPanelInner.style.opacity = String(innerP.toFixed(3));
       settingsPanelInner.style.transform = `translate(-50%, -50%) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
     }
-    settingsScrimBg.style.opacity = String(Math.max(0, Math.min(1, clamped * 1.35)).toFixed(3));
+    settingsScrimBg.style.opacity = String(Math.max(0, Math.min(1, clamped * 1.25)).toFixed(3));
   }
 
   function finishSettingsOpen() {
     settingsRaf = 0;
     settingsProgress = 1;
     settingsState = "open";
+    clickSweepActive = false;
+    renderMorphClickSweep(1);
+    if (settingsPanel) {
+      settingsPanel.style.visibility = "visible";
+    }
     if (settingsMorphGeom && settingsCard3d) {
       settingsCard3d.style.width = `${settingsMorphGeom.targetW}px`;
       settingsCard3d.style.height = `${settingsMorphGeom.targetH}px`;
@@ -1758,6 +1868,8 @@
     settingsRaf = 0;
     settingsProgress = 0;
     settingsState = "closed";
+    clickSweepActive = false;
+    renderMorphClickSweep(1);
     settingsCard3d?.classList.remove("settled");
     if (settingsScrim) {
       settingsScrim.hidden = true;
@@ -1819,7 +1931,7 @@
     settingsRaf = requestAnimationFrame(tick);
   }
 
-  function openSettingsPanel() {
+  function openSettingsPanel(originS = null) {
     if (!settingsScrim || !emblemBtn || settingsState === "open" || settingsState === "opening") {
       return;
     }
@@ -1828,9 +1940,12 @@
       hideResults();
     }
     stopComposerSweep();
-    stopEmblemSweep();
-    emblemSweepHovered = false;
+    hideEmblemHoverGlow();
     ensureFrontEmblemClone();
+
+    const { total } = getEmblemLoopLut();
+    clickSweepOriginS = typeof originS === "number" && Number.isFinite(originS) ? originS : total * 0.5;
+    clickSweepActive = !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
     if (settingsState === "closed") {
       settingsMorphGeom = measureSettingsMorph(false);
@@ -1852,13 +1967,15 @@
         applySettings(res.settings);
       }
     });
-    animateSettingsMorph("open", 580);
+    animateSettingsMorph("open", 660);
   }
 
   function closeSettingsPanel(restoreFocus = true) {
     if (!settingsScrim || settingsState === "closed" || settingsState === "closing") {
       return;
     }
+    clickSweepActive = false;
+    renderMorphClickSweep(1);
     if (settingsState === "open") {
       settingsMorphGeom = measureSettingsMorph(true);
       settingsCard3d?.classList.remove("settled");
@@ -1866,7 +1983,7 @@
       renderSettingsMorph(1);
     }
     settingsState = "closing";
-    animateSettingsMorph("closed", 440, restoreFocus);
+    animateSettingsMorph("closed", 480, restoreFocus);
   }
 
   function toggleSettingsKey(key) {
@@ -1886,28 +2003,65 @@
     });
   }
 
-  emblemBtn?.addEventListener("pointerenter", () => {
-    emblemSweepHovered = true;
-    playEmblemSweep();
+  emblemBtn?.addEventListener("pointerenter", (event) => {
+    if (settingsState !== "closed") {
+      return;
+    }
+    const s = nearestEmblemS(event.clientX, event.clientY);
+    if (!emblemHoverTarget && emblemHoverAlpha < 0.02) {
+      emblemHoverS = s;
+    }
+    emblemHoverTargetS = s;
+    emblemHoverTarget = true;
+    renderEmblemHoverSpot();
+    ensureEmblemHoverTick();
+  });
+
+  emblemBtn?.addEventListener("pointermove", (event) => {
+    if (settingsState !== "closed") {
+      return;
+    }
+    emblemHoverTargetS = nearestEmblemS(event.clientX, event.clientY);
+    if (!emblemHoverTarget) {
+      emblemHoverS = emblemHoverTargetS;
+      emblemHoverTarget = true;
+    }
+    ensureEmblemHoverTick();
   });
 
   emblemBtn?.addEventListener("pointerleave", () => {
-    emblemSweepHovered = false;
+    emblemHoverTarget = false;
+    if (emblemHoverAlpha > 0.002) {
+      ensureEmblemHoverTick();
+    }
   });
 
   emblemBtn?.addEventListener("focus", () => {
-    if (emblemBtn.matches(":focus-visible")) {
-      emblemSweepHovered = true;
-      playEmblemSweep();
+    if (settingsState === "closed" && emblemBtn.matches(":focus-visible")) {
+      const { total } = getEmblemLoopLut();
+      emblemHoverS = total * 0.5;
+      emblemHoverTargetS = total * 0.5;
+      emblemHoverTarget = true;
+      renderEmblemHoverSpot();
+      ensureEmblemHoverTick();
     }
   });
 
   emblemBtn?.addEventListener("blur", () => {
-    emblemSweepHovered = false;
+    emblemHoverTarget = false;
+    if (emblemHoverAlpha > 0.002) {
+      ensureEmblemHoverTick();
+    }
   });
 
-  emblemBtn?.addEventListener("click", () => {
-    openSettingsPanel();
+  emblemBtn?.addEventListener("click", (event) => {
+    let originS = null;
+    if (event.detail > 0) {
+      originS = nearestEmblemS(event.clientX, event.clientY);
+    } else if (emblemHoverAlpha > 0.05) {
+      originS = emblemHoverS;
+    }
+    openSettingsPanel(originS);
   });
 
   settingsCloseBtn?.addEventListener("click", () => {

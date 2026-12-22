@@ -234,7 +234,7 @@ body {
   display: block;
 }
 
-/* Dia-inspired feathered rim glow around the arch emblem on hover/focus */
+/* Localized cursor-tracking feathered rim glow around the arch emblem */
 .emblem-glow {
   position: absolute;
   inset: 0;
@@ -249,96 +249,38 @@ body {
   mix-blend-mode: normal;
 }
 
-.emblem-ambient-layer {
-  opacity: 0;
-  transition: opacity 240ms var(--nt-ease);
-}
-
-.emblem-btn:hover .emblem-ambient-layer,
-.emblem-btn:focus-visible .emblem-ambient-layer {
-  opacity: 1;
-  transition: opacity 340ms var(--nt-ease) 180ms;
-}
-
-.emblem-ambient-bloom {
-  fill: none;
-  stroke: color-mix(in srgb, var(--nt-accent) 78%, white);
-  stroke-width: 6.2;
-  filter: url(#emblem-glow-bloom-blur);
-  opacity: 0.36;
-  transition: opacity 110ms var(--nt-ease);
-}
-
-.emblem-ambient-rim {
-  fill: none;
-  stroke: color-mix(in srgb, var(--nt-accent) 36%, white);
-  stroke-width: 1.55;
-  opacity: 0.64;
-  transition: opacity 110ms var(--nt-ease);
-}
-
-.emblem-btn:active .emblem-ambient-bloom {
-  opacity: 0.52;
-}
-
-.emblem-btn:active .emblem-ambient-rim,
-.emblem-btn:focus-visible .emblem-ambient-rim {
-  opacity: 0.88;
-}
-
-.emblem-sweep-layer {
+.emblem-hover-layer {
   display: none;
 }
 
-.emblem-sweep-layer.sweeping {
+.emblem-hover-layer.active {
   display: block;
 }
 
 .emblem-sweep-bloom {
   fill: none;
   stroke: color-mix(in srgb, var(--nt-accent) 78%, white);
-  stroke-width: 7.5;
+  stroke-width: 7.2;
   filter: url(#emblem-glow-bloom-blur);
-  opacity: 0.64;
+  opacity: 0.66;
 }
 
 .emblem-sweep-rim {
   fill: none;
-  stroke: color-mix(in srgb, var(--nt-accent) 34%, white);
+  stroke: color-mix(in srgb, var(--nt-accent) 32%, white);
   stroke-width: 2.1;
-  opacity: 0.95;
-}
-
-:root[data-theme="light"] .emblem-ambient-bloom {
-  stroke: var(--nt-accent);
-  stroke-width: 5.2;
-  opacity: 0.28;
-}
-
-:root[data-theme="light"] .emblem-ambient-rim {
-  stroke: color-mix(in srgb, var(--nt-accent) 70%, white);
-  opacity: 0.62;
+  opacity: 0.96;
 }
 
 :root[data-theme="light"] .emblem-sweep-bloom {
   stroke: var(--nt-accent);
-  stroke-width: 6;
-  opacity: 0.46;
+  stroke-width: 5.8;
+  opacity: 0.48;
 }
 
 :root[data-theme="light"] .emblem-sweep-rim {
   stroke: color-mix(in srgb, var(--nt-accent) 70%, white);
-  opacity: 0.88;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .emblem-sweep-layer {
-    display: none !important;
-  }
-  .emblem-btn:hover .emblem-ambient-layer,
-  .emblem-btn:focus-visible .emblem-ambient-layer {
-    transition-delay: 0ms;
-  }
+  opacity: 0.9;
 }
 
 /* ---------- Dia-style flat matte translucent composer ---------- */
@@ -1199,30 +1141,58 @@ body {
   display: none;
 }
 
-.settings-front-shell {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--nt-panel-bg);
-  border: 1px solid var(--nt-card-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 20px 54px rgba(0, 0, 0, 0.36);
-  opacity: 0;
-}
-
-:root[data-theme="light"] .settings-front-shell {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    0 20px 54px rgba(16, 20, 30, 0.14);
-}
-
 .settings-front-emblem {
   position: relative;
   z-index: 1;
   display: grid;
   place-items: center;
   transform-origin: center center;
+}
+
+.morph-emblem-glow {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.morph-emblem-glow.sweeping {
+  display: block;
+}
+
+.morph-sweep-bloom {
+  fill: none;
+  stroke: color-mix(in srgb, var(--nt-accent) 78%, white);
+  stroke-width: 7.8;
+  filter: url(#morph-glow-bloom-blur);
+  opacity: 0.72;
+}
+
+.morph-sweep-rim {
+  fill: none;
+  stroke: color-mix(in srgb, var(--nt-accent) 30%, white);
+  stroke-width: 2.25;
+  opacity: 0.98;
+}
+
+:root[data-theme="light"] .morph-sweep-bloom {
+  stroke: var(--nt-accent);
+  stroke-width: 6;
+  opacity: 0.52;
+}
+
+:root[data-theme="light"] .morph-sweep-rim {
+  stroke: color-mix(in srgb, var(--nt-accent) 70%, white);
+  opacity: 0.92;
+}
+
+.morph-arch-solid {
+  fill: var(--nt-panel-bg);
+  stroke: var(--nt-card-border-focus);
+  stroke-width: 1.1;
 }
 
 .settings-face-back {

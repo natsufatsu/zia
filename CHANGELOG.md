@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.144] — 2026-12-22
+
+### Changed
+- **Cursor-localized Dia emblem rim glow & 90°-threshold arch-to-box morph** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Hovering over the Dia arch logo now illuminates only the localized section of the rim closest to your cursor, gliding smoothly along the full closed 360° Bezier contour as you move across it and fading out cleanly on leave.
+  - Clicking the Dia logo ignites the full twin-spotlight rim glow sweep directly from your click position (splitting in both directions around the arch rim) while the **pure Dia arch logo itself** pops out and rotates `0° → 90°` with no rectangular card behind it.
+  - Removed the front rectangular shell so the transformation into the **New Tab Settings** box begins right at the `90°` edge-on handoff and expands smoothly over `90° → 180°` (reversing symmetrically on close).
+
 ## [2.122.143] — 2026-12-22
 
 ### Changed
