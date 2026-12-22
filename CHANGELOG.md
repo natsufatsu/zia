@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.139] — 2026-12-22
+
+### Changed
+- **Remove outer dark shadow from the new tab search box** ([`newtab/newtab.css`](newtab/newtab.css)):
+  - Dropped the outer dark ring and drop shadow from `.composer`, keeping only the faint border and subtle top inner catchlight.
+
 ## [2.122.138] — 2026-12-22
 
 ### Changed
