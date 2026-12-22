@@ -1126,6 +1126,7 @@
     theme.showShortcuts = settings.showShortcuts;
     theme.sweepEnabled = settings.sweep;
     theme.logoGlow = settings.logoGlow;
+    theme.siteButtonStyle = settings.siteButtonStyle;
     theme.searchSuggestions = settings.suggestSearches;
     return theme;
   }
@@ -1133,6 +1134,7 @@
   const ZIA_NEWTAB_TRANSPARENCY_PREF = "zia.newtab.transparency";
   const ZIA_NEWTAB_SWEEP_PREF = "zia.newtab.sweep";
   const ZIA_NEWTAB_LOGO_GLOW_PREF = "zia.newtab.logo-glow";
+  const ZIA_NEWTAB_SITE_BTN_STYLE_PREF = "zia.newtab.site-button-style";
   const ZIA_NEWTAB_SHOW_SHORTCUTS_PREF = "zia.newtab.show-shortcuts";
 
   function readNewTabSettings(lightOverride = null) {
@@ -1150,6 +1152,8 @@
     const backdropOpacity = Number(((100 - transparency) / 100).toFixed(2));
     const rawLogoGlow = Services.prefs.getStringPref(ZIA_NEWTAB_LOGO_GLOW_PREF, "full");
     const logoGlow = rawLogoGlow === "cursor" ? "cursor" : "full";
+    const rawSiteBtnStyle = Services.prefs.getStringPref(ZIA_NEWTAB_SITE_BTN_STYLE_PREF, "solid");
+    const siteButtonStyle = rawSiteBtnStyle === "minimal" ? "minimal" : "solid";
     const searchPrefs = readNewTabSearchPrefs();
     return {
       transparency,
@@ -1157,6 +1161,7 @@
       backdropOpacity,
       sweep: Services.prefs.getBoolPref(ZIA_NEWTAB_SWEEP_PREF, true),
       logoGlow,
+      siteButtonStyle,
       showShortcuts: Services.prefs.getBoolPref(ZIA_NEWTAB_SHOW_SHORTCUTS_PREF, true),
       focusAddressBar: Services.prefs.getBoolPref("zia.newtab.focus-address-bar", false),
       continueWhereLeftOff: Services.prefs.getBoolPref("zen.workspaces.continue-where-left-off", true),
@@ -1188,6 +1193,13 @@
           return false;
         }
         Services.prefs.setStringPref(ZIA_NEWTAB_LOGO_GLOW_PREF, value);
+        return true;
+      }
+      if (key === "siteButtonStyle") {
+        if (value !== "minimal" && value !== "solid") {
+          return false;
+        }
+        Services.prefs.setStringPref(ZIA_NEWTAB_SITE_BTN_STYLE_PREF, value);
         return true;
       }
       if (typeof value !== "boolean") {
@@ -3146,6 +3158,7 @@
         ZIA_NEWTAB_TRANSPARENCY_PREF,
         ZIA_NEWTAB_SWEEP_PREF,
         ZIA_NEWTAB_LOGO_GLOW_PREF,
+        ZIA_NEWTAB_SITE_BTN_STYLE_PREF,
         ZIA_NEWTAB_SHOW_SHORTCUTS_PREF,
         "zia.newtab.focus-address-bar",
         "zen.workspaces.continue-where-left-off",

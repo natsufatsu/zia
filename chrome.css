@@ -1658,6 +1658,25 @@
     fill: currentColor;
   }
 
+  #zia-urlbar-footer .zia-urlbar-site-icon .zia-urlbar-site-glyph {
+    width: 15px;
+    height: 15px;
+    display: block;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-icon.zia-is-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #ffffff;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-icon.zia-is-badge img {
+    width: 13px;
+    height: 13px;
+    border-radius: 2.5px;
+  }
+
   #zia-urlbar-footer .zia-urlbar-go-btn svg {
     width: 15px;
     height: 15px;
@@ -1666,6 +1685,11 @@
   #zia-urlbar-footer .zia-urlbar-go-btn .zia-urlbar-send-go svg {
     width: 12px;
     height: 12px;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn .zia-urlbar-send-go .zia-urlbar-site-glyph {
+    width: 15px;
+    height: 15px;
   }
 
   #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) {
@@ -1681,6 +1705,23 @@
     color: var(--zia-sm-ink, #ffffff);
     font-weight: 500;
     box-shadow: none;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-go-btn.zia-site-mode.zia-has-badge:not(:disabled) {
+    padding-left: 5px;
+  }
+
+  #urlbar[zia-site-btn-style="minimal"] #zia-urlbar-footer .zia-urlbar-go-btn.zia-site-mode:not(:disabled) {
+    padding: 0 13px 0 10px;
+    background: var(--zia-urlbar-action-bg);
+    color: var(--zia-urlbar-action-ink);
+    font-weight: 540;
+    box-shadow: none;
+  }
+
+  #urlbar[zia-site-btn-style="minimal"] #zia-urlbar-footer .zia-urlbar-go-btn.zia-site-mode:not(:disabled) .zia-urlbar-site-name {
+    color: var(--zia-sm-text-light, currentColor);
+    font-weight: 600;
   }
 
   #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) .zia-urlbar-send-arrow {

@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.152] — 2026-12-22
+
+### Added
+- **Site search button style selector (`Minimal` / `Solid`) in New Tab Settings** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/14b-urlbar-actions.js`](src/js/14b-urlbar-actions.js), [`src/css/02-address-bar.css`](src/css/02-address-bar.css)):
+  - Added a **Site search button** segmented toggle under **New Tab Settings → Appearance** (`zia.newtab.site-button-style`), synced live across both the new tab composer and Zen's normal `#urlbar`.
+  - **Minimal** (Option 3): uses Zia's off-white `Search ↵` pill (or dark pill in light mode) with the full-color site favicon and a contrast-tuned brand-colored site name (`Search YouTube ↵`).
+  - **Solid** (Option 4): uses the deep readable brand pill with pure-white monochrome SVG glyphs for built-in sites (YouTube, Spotify, Reddit, GitHub, Twitch, X/Twitter, Wikipedia, Hacker News, Google) and an automatic crisp white circular icon badge fallback for custom engines so logos never blend into the button.
+
 ## [2.122.151] — 2026-12-22
 
 ### Improved

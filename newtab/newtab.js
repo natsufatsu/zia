@@ -81,6 +81,7 @@
   let searchSuggestionsEnabled = true;
   let sweepEnabled = true;
   let logoGlowMode = "full"; // "full" | "cursor"
+  let siteButtonStyle = "solid"; // "minimal" | "solid"
   let currentSettings = null;
   let querySeq = 0;
   let dragIndex = -1;
@@ -484,6 +485,21 @@
     }
   }
 
+  function applySiteButtonStyle(style) {
+    const next = style === "minimal" ? "minimal" : "solid";
+    const changed = next !== siteButtonStyle;
+    siteButtonStyle = next;
+    root.dataset.siteBtnStyle = siteButtonStyle;
+    if (settingsScrim) {
+      for (const btn of settingsScrim.querySelectorAll('[data-setting-segment="siteButtonStyle"] .nt-seg-btn')) {
+        btn.setAttribute("aria-checked", String(btn.dataset.value === siteButtonStyle));
+      }
+    }
+    if (changed && activeSearchMode) {
+      renderSearchModePill();
+    }
+  }
+
   function renderEmblemHoverSpot() {
     if (!emblemHoverLayer) {
       return;
@@ -713,6 +729,9 @@
     if (theme.logoGlow === "full" || theme.logoGlow === "cursor") {
       applyLogoGlowMode(theme.logoGlow);
     }
+    if (theme.siteButtonStyle === "minimal" || theme.siteButtonStyle === "solid") {
+      applySiteButtonStyle(theme.siteButtonStyle);
+    }
   }
 
   function applySettings(settings) {
@@ -740,6 +759,9 @@
     }
     if (settings.logoGlow === "full" || settings.logoGlow === "cursor") {
       applyLogoGlowMode(settings.logoGlow);
+    }
+    if (settings.siteButtonStyle === "minimal" || settings.siteButtonStyle === "solid") {
+      applySiteButtonStyle(settings.siteButtonStyle);
     }
     if (typeof settings.showShortcuts === "boolean") {
       shortcutsEl.hidden = !settings.showShortcuts;
@@ -831,7 +853,17 @@
       if (attachedImage) {
         sendGoLabel.textContent = "Lens";
       } else if (isSiteMode) {
-        sendGoLabel.textContent = `Search ${activeSearchMode.name || activeSearchMode.engineName || ""}`.trim();
+        const siteName = (activeSearchMode.name || activeSearchMode.engineName || "").trim();
+        sendGoLabel.replaceChildren();
+        if (siteName) {
+          sendGoLabel.append(document.createTextNode("Search "));
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "send-site-name";
+          nameSpan.textContent = siteName;
+          sendGoLabel.append(nameSpan);
+        } else {
+          sendGoLabel.textContent = "Search";
+        }
       } else if (active?.kind === "tab" || active?.kind === "space") {
         sendGoLabel.textContent = "Switch";
       } else if (active?.kind === "calculator") {
@@ -868,6 +900,93 @@
     tabToSearchHint.hidden = false;
   }
 
+  const MONO_SITE_GLYPHS = {
+    youtube: {
+      color: "#ff0033",
+      d: "M5.2 4.5h13.6A4.2 4.2 0 0 1 23 8.7v6.6a4.2 4.2 0 0 1-4.2 4.2H5.2A4.2 4.2 0 0 1 1 15.3V8.7a4.2 4.2 0 0 1 4.2-4.2ZM10 9.1v5.8l5.7-2.9L10 9.1Z",
+      rule: "evenodd",
+    },
+    spotify: {
+      color: "#1db954",
+      d: "M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22ZM6.6 9.3c3.7-1.1 7.9-.9 11 .9a.95.95 0 0 1-.95 1.65c-2.7-1.55-6.4-1.7-9.55-.75a.95.95 0 0 1-.5-1.8Zm.8 3.2c3-.85 6.4-.65 9 .85a.85.85 0 0 1-.85 1.48c-2.25-1.3-5.2-1.45-7.7-.72a.85.85 0 0 1-.45-1.61Zm.85 3c2.35-.55 5-.4 7.1.72a.75.75 0 0 1-.7 1.33c-1.8-.95-4.05-1.08-6.05-.6a.75.75 0 0 1-.35-1.45Z",
+      rule: "evenodd",
+    },
+    reddit: {
+      color: "#ff4500",
+      d: "M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22Zm4.7 5.2a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1-1.3-.9l-2-.4-1 2.7c1.9.1 3.6.7 4.8 1.6a1.6 1.6 0 1 1 1.7 2.5c0 .3.1.5.1.8 0 2.5-3.1 4.5-7 4.5s-7-2-7-4.5c0-.3 0-.5.1-.8a1.6 1.6 0 1 1 1.7-2.5c1.2-.9 2.9-1.5 4.8-1.6l1.2-3.4a.7.7 0 0 1 .8-.4l2.7.6a1.4 1.4 0 0 1 .4-.6Zm-7 6.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Zm4.6 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4Z",
+      rule: "evenodd",
+    },
+    github: {
+      color: "#24292e",
+      d: "M12 1.5a10.5 10.5 0 0 0-3.32 20.46c.52.1.72-.23.72-.5v-1.78c-2.92.64-3.54-1.4-3.54-1.4-.48-1.22-1.17-1.54-1.17-1.54-.95-.65.07-.64.07-.64 1.05.08 1.6 1.08 1.6 1.08.94 1.6 2.46 1.14 3.06.87.1-.68.37-1.14.67-1.4-2.33-.26-4.78-1.16-4.78-5.18 0-1.15.41-2.08 1.08-2.82-.11-.26-.47-1.33.1-2.77 0 0 .88-.28 2.89 1.08a10 10 0 0 1 5.26 0c2-1.36 2.88-1.08 2.88-1.08.58 1.44.22 2.51.11 2.77.67.74 1.08 1.67 1.08 2.82 0 4.03-2.45 4.91-4.79 5.17.38.33.71.97.71 1.96v2.9c0 .28.19.61.73.5A10.5 10.5 0 0 0 12 1.5Z",
+      rule: "nonzero",
+    },
+    twitch: {
+      color: "#9146ff",
+      d: "M4.2 2 2 5.7v13.6h4.6V22l2.9-2.7h3.8L21 12V2H4.2Zm14.8 9.1-3.1 3.1h-4.4l-2.6 2.5v-2.5H5.5V4h13.5v7.1ZM15.5 6.8h-1.8v4.8h1.8V6.8Zm-4.8 0H8.9v4.8h1.8V6.8Z",
+      rule: "evenodd",
+    },
+    twitter: {
+      color: "#0f1419",
+      d: "M18.24 2.25h3.31l-7.23 8.26L22.82 21.75h-6.66l-5.22-6.82-5.97 6.82H1.66l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z",
+      rule: "nonzero",
+    },
+    wikipedia: {
+      color: "#3366cc",
+      d: "M2 5.5h2.6l3.1 9.6 2.9-8.8h2.8l2.9 8.8 3.1-9.6H22l-4.6 13.5h-2.5L12 10.3 9.1 19H6.6L2 5.5Z",
+      rule: "nonzero",
+    },
+    "hacker-news": {
+      color: "#ff6600",
+      d: "M4.5 2h15A2.5 2.5 0 0 1 22 4.5v15a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 19.5v-15A2.5 2.5 0 0 1 4.5 2Zm2.8 4.3 3.7 7.1V18h2v-4.6l3.7-7.1h-2.2l-2.5 5-2.5-5H7.3Z",
+      rule: "evenodd",
+    },
+    google: {
+      color: "#4285f4",
+      d: "M21.35 11.1H12v2.9h5.35c-.23 1.25-.94 2.31-2 3.01v2.5h3.23c1.89-1.74 2.97-4.3 2.97-7.35 0-.71-.07-1.39-.2-2.06ZM12 21.5c2.7 0 4.96-.9 6.61-2.43l-3.23-2.5c-.9.6-2.04.96-3.38.96-2.6 0-4.8-1.76-5.59-4.12H3.07v2.58A9.99 9.99 0 0 0 12 21.5ZM6.41 13.41A6.01 6.01 0 0 1 6.1 12c0-.49.09-.97.31-1.41V8.01H3.07A9.99 9.99 0 0 0 2 12c0 1.61.39 3.14 1.07 4.49l3.34-3.08ZM12 6.47c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.47 14.7 2.5 12 2.5A9.99 9.99 0 0 0 3.07 8.01l3.34 2.58C7.2 8.23 9.4 6.47 12 6.47Z",
+      rule: "nonzero",
+    },
+  };
+
+  function lookupMonoSiteGlyph(siteId, name) {
+    const idKey = (siteId || "").toLowerCase().trim();
+    if (idKey && MONO_SITE_GLYPHS[idKey]) {
+      return MONO_SITE_GLYPHS[idKey];
+    }
+    const n = (name || "").toLowerCase().trim();
+    if (!n) {
+      return null;
+    }
+    if (MONO_SITE_GLYPHS[n]) {
+      return MONO_SITE_GLYPHS[n];
+    }
+    if (n.includes("youtube")) return MONO_SITE_GLYPHS.youtube;
+    if (n.includes("spotify")) return MONO_SITE_GLYPHS.spotify;
+    if (n.includes("reddit")) return MONO_SITE_GLYPHS.reddit;
+    if (n.includes("github")) return MONO_SITE_GLYPHS.github;
+    if (n.includes("twitch")) return MONO_SITE_GLYPHS.twitch;
+    if (n === "x" || n.includes("twitter")) return MONO_SITE_GLYPHS.twitter;
+    if (n.includes("wikipedia")) return MONO_SITE_GLYPHS.wikipedia;
+    if (n.includes("hacker news")) return MONO_SITE_GLYPHS["hacker-news"];
+    if (n === "google" || n.startsWith("google ")) return MONO_SITE_GLYPHS.google;
+    return null;
+  }
+
+  function createMonoGlyphSvg(glyph) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "send-site-glyph");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("fill", "currentColor");
+    if (glyph.rule && glyph.rule !== "nonzero") {
+      path.setAttribute("fill-rule", glyph.rule);
+    }
+    path.setAttribute("d", glyph.d);
+    svg.append(path);
+    return svg;
+  }
+
   function resolveReadableSiteColors(colorStr) {
     if (!colorStr || typeof colorStr !== "string") {
       return null;
@@ -897,16 +1016,8 @@
       return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
     };
     const relLum = (rr, gg, bb) => 0.2126 * toLin(rr) + 0.7152 * toLin(gg) + 0.0722 * toLin(bb);
+    const contrast = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     const lum = relLum(r, g, b);
-    // Very light / pale surfaces already have crisp dark-on-light contrast (~10:1+)
-    if (lum >= 0.52) {
-      return { bg: colorStr, ink: "#14151a" };
-    }
-    // Already dark enough for WCAG AAA white text (>= 7.2:1)
-    if (1.05 / (lum + 0.05) >= 7.2) {
-      return { bg: colorStr, ink: "#ffffff" };
-    }
-    // Deepen bright/neon brand fills in HSL (keeping hue unmistakable while eliminating red/green glare)
     const rn = r / 255;
     const gn = g / 255;
     const bn = b / 255;
@@ -926,7 +1037,6 @@
         h = ((rn - gn) / d + 4) / 6;
       }
     }
-    const sAdj = Math.min(s, 0.78);
     const hslToRgb = (hh, ss, ll) => {
       const c = (1 - Math.abs(2 * ll - 1)) * ss;
       const x = c * (1 - Math.abs(((hh * 6) % 2) - 1));
@@ -947,19 +1057,39 @@
         Math.round((bb + m) * 255),
       ];
     };
-    let lo = 0;
-    let hi = l0;
-    for (let i = 0; i < 20; i++) {
-      const mid = (lo + hi) / 2;
-      const [rr, gg, bb] = hslToRgb(h, sAdj, mid);
-      if (1.05 / (relLum(rr, gg, bb) + 0.05) >= 7.2) {
-        lo = mid;
-      } else {
-        hi = mid;
+    const tuneForBg = (bgLum, targetC, sCap, lighten) => {
+      const sAdj = Math.min(s, sCap);
+      let lo = lighten ? l0 : 0;
+      let hi = lighten ? 0.92 : l0;
+      for (let i = 0; i < 20; i++) {
+        const mid = (lo + hi) / 2;
+        const [rr, gg, bb] = hslToRgb(h, sAdj, mid);
+        const ok = contrast(bgLum, relLum(rr, gg, bb)) >= targetC;
+        if (lighten) {
+          if (ok) hi = mid;
+          else lo = mid;
+        } else {
+          if (ok) lo = mid;
+          else hi = mid;
+        }
       }
+      const [rr, gg, bb] = hslToRgb(h, sAdj, lighten ? hi : lo);
+      return `rgb(${rr}, ${gg}, ${bb})`;
+    };
+
+    // Text color on off-white pill (#eceef2, lum ≈ 0.855)
+    const textOnLight = contrast(0.855, lum) >= 5.2 ? colorStr : tuneForBg(0.855, 5.2, 0.88, false);
+    // Text color on dark pill (#1a1d24, lum ≈ 0.012)
+    const textOnDark = contrast(0.012, lum) >= 5.5 ? colorStr : tuneForBg(0.012, 5.5, 0.88, true);
+
+    if (lum >= 0.52) {
+      return { bg: colorStr, ink: "#14151a", textOnLight, textOnDark };
     }
-    const [rr, gg, bb] = hslToRgb(h, sAdj, lo);
-    return { bg: `rgb(${rr}, ${gg}, ${bb})`, ink: "#ffffff" };
+    if (1.05 / (lum + 0.05) >= 7.2) {
+      return { bg: colorStr, ink: "#ffffff", textOnLight, textOnDark };
+    }
+    const bg = tuneForBg(1.0, 7.2, 0.78, false);
+    return { bg, ink: "#ffffff", textOnLight, textOnDark };
   }
 
   function applySendSiteColor(colorStr) {
@@ -967,12 +1097,18 @@
     if (resolved) {
       sendBtn.style.setProperty("--sm-color", resolved.bg);
       sendBtn.style.setProperty("--sm-ink", resolved.ink);
+      sendBtn.style.setProperty("--sm-text-light", resolved.textOnLight);
+      sendBtn.style.setProperty("--sm-text-dark", resolved.textOnDark);
     } else if (colorStr) {
       sendBtn.style.setProperty("--sm-color", colorStr);
       sendBtn.style.removeProperty("--sm-ink");
+      sendBtn.style.removeProperty("--sm-text-light");
+      sendBtn.style.removeProperty("--sm-text-dark");
     } else {
       sendBtn.style.removeProperty("--sm-color");
       sendBtn.style.setProperty("--sm-ink", "var(--nt-send-ready-ink)");
+      sendBtn.style.removeProperty("--sm-text-light");
+      sendBtn.style.removeProperty("--sm-text-dark");
     }
   }
 
@@ -981,9 +1117,12 @@
       return;
     }
     if (!activeSearchMode || attachedImage) {
-      sendBtn.classList.remove("site-mode");
+      sendBtn.classList.remove("site-mode", "has-badge");
       sendBtn.style.removeProperty("--sm-color");
       sendBtn.style.removeProperty("--sm-ink");
+      sendBtn.style.removeProperty("--sm-text-light");
+      sendBtn.style.removeProperty("--sm-text-dark");
+      sendSiteIcon.classList.remove("is-badge");
       sendSiteIcon.replaceChildren();
       sendSiteIcon.hidden = true;
       if (searchModeClearBtn) {
@@ -995,9 +1134,22 @@
       return;
     }
     const modeRef = activeSearchMode;
-    applySendSiteColor(modeRef.color || null);
+    const monoGlyph = lookupMonoSiteGlyph(modeRef.siteId, modeRef.name || modeRef.engineName);
+    const effectiveColor = modeRef.color || monoGlyph?.color || null;
+    applySendSiteColor(effectiveColor);
     sendSiteIcon.replaceChildren();
-    if (modeRef.icon) {
+    sendSiteIcon.classList.remove("is-badge");
+    sendBtn.classList.remove("has-badge");
+
+    if (siteButtonStyle === "solid" && monoGlyph) {
+      sendSiteIcon.append(createMonoGlyphSvg(monoGlyph));
+      sendSiteIcon.hidden = false;
+    } else if (modeRef.icon) {
+      const useBadge = siteButtonStyle === "solid";
+      if (useBadge) {
+        sendSiteIcon.classList.add("is-badge");
+        sendBtn.classList.add("has-badge");
+      }
       const img = document.createElement("img");
       img.alt = "";
       img.decoding = "async";
@@ -1024,6 +1176,8 @@
         () => {
           if (activeSearchMode === modeRef) {
             sendSiteIcon.hidden = true;
+            sendSiteIcon.classList.remove("is-badge");
+            sendBtn.classList.remove("has-badge");
           }
         },
         { once: true }
@@ -2753,6 +2907,14 @@
             applySettings(res.settings);
           }
         });
+      } else if (key === "siteButtonStyle" && (val === "minimal" || val === "solid")) {
+        event.stopPropagation();
+        applySiteButtonStyle(val);
+        request("setSetting", { key: "siteButtonStyle", value: val }).then((res) => {
+          if (res?.settings) {
+            applySettings(res.settings);
+          }
+        });
       }
       return;
     }
@@ -2829,6 +2991,7 @@
 
   async function init() {
     root.dataset.logoGlow = logoGlowMode;
+    root.dataset.siteBtnStyle = siteButtonStyle;
     updateSendState();
     const state = await request("getState");
     if (state?.theme) {
