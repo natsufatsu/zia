@@ -273,6 +273,24 @@
   margin-bottom: 0 !important;
 }
 
+/* Match the live Chat pane's overlaid transparent header on the split drag card
+   so the full-height Chat snapshot is never cropped or pushed down by 36px */
+.zia-drag-card:has(> .zia-pane-bar[zia-chat-pane="true"]) {
+  & > .zia-pane-bar[zia-chat-pane="true"] {
+    position: absolute !important;
+    inset: 0 0 auto 0 !important;
+    z-index: 4 !important;
+  }
+
+  & > .zia-drag-card-shot {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: fill !important;
+  }
+}
+
 /* Prevent in-process chrome:// browsers (Chat & New Tab) from swallowing
    or rebasing clientX/clientY, and eliminate transitions & redundant triple
    clip-path masks during Zen's split-pane resize drag */

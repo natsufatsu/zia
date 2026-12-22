@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.158] — 2026-12-22
+
+### Fixed
+- **Chat split pane snapshot cropping when picked up to drag** ([`src/css/28z-chat-pane.css`](src/css/28z-chat-pane.css)):
+  - Overlaid the cloned transparent `.zia-pane-bar[zia-chat-pane="true"]` absolutely over the full-height `.zia-drag-card-shot` inside `.zia-drag-card`, preventing the 36px header bar from squeezing and cropping the bottom of the chatbox (or leaving a mismatched strip at the top) during pane drag.
+
 ## [2.122.157] — 2026-12-22
 
 ### Improved
