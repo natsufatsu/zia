@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.160] — 2026-12-22
+
+### Fixed
+- **Fix `theme.json` `updatedAt` timestamp ordering so Sine detects the update** ([`theme.json`](theme.json)):
+  - `v2.122.159` wrote real UTC (`21:34:00Z`) after `v2.122.158` had used `23:36:00Z`, causing Sine's update check (`remote.updatedAt > local.updatedAt`) to skip `v2.122.159`. Bumped to `2.122.160` (`2026-12-22T23:37:00Z`).
+
 ## [2.122.159] — 2026-12-22
 
 ### Fixed
