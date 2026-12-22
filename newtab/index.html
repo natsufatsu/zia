@@ -17,8 +17,17 @@
   <main class="stage">
     <div class="center">
       <!-- Recessed / inset sculptural arch emblem (Dia-inspired proportions & lighting) -->
-      <div class="emblem-wrap" aria-hidden="true">
-        <svg class="emblem" viewBox="0 0 120 96" width="76" height="61" fill="none">
+      <div class="emblem-wrap">
+        <button
+          type="button"
+          class="emblem-btn"
+          id="emblem-btn"
+          aria-label="New tab settings"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          title="New tab settings"
+        >
+        <svg class="emblem" viewBox="0 0 120 96" width="76" height="61" fill="none" aria-hidden="true">
           <defs>
             <clipPath id="arch-clip">
               <path d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"/>
@@ -121,6 +130,7 @@
             stroke-width="0.9"
           />
         </svg>
+        </button>
       </div>
 
       <!-- Dia-style flat matte translucent composer card (anchored so expansion only grows downward) -->
@@ -247,6 +257,166 @@
         <button type="submit" class="btn primary" id="modal-save">Save</button>
       </div>
     </form>
+  </div>
+
+  <!-- 180deg spin + expand morph settings panel -->
+  <div class="settings-scrim" id="settings-scrim" hidden>
+    <div class="settings-scrim-bg" id="settings-scrim-bg"></div>
+    <div class="settings-stage" id="settings-stage">
+      <div class="settings-card-3d" id="settings-card-3d">
+        <div class="settings-face settings-face-front" aria-hidden="true">
+          <div class="settings-front-shell" id="settings-front-shell"></div>
+          <div class="settings-front-emblem" id="settings-front-emblem"></div>
+        </div>
+        <div
+          class="settings-face settings-face-back"
+          id="settings-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-panel-title"
+          tabindex="-1"
+        >
+          <div class="settings-panel-inner" id="settings-panel-inner">
+            <header class="settings-head">
+              <div class="settings-head-left">
+                <svg class="settings-head-glyph" viewBox="0 0 120 96" width="21" height="17" fill="none" aria-hidden="true">
+                  <path d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z" fill="currentColor"/>
+                </svg>
+                <h2 class="settings-title" id="settings-panel-title">New Tab Settings</h2>
+              </div>
+              <button type="button" class="settings-close" id="settings-close" aria-label="Close settings">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M6 6l12 12M18 6L6 18"/>
+                </svg>
+              </button>
+            </header>
+
+            <div class="settings-scroll">
+              <section class="settings-group">
+                <h3 class="settings-group-title">Appearance</h3>
+                <div class="settings-list">
+                  <div class="settings-row settings-row-slider">
+                    <div class="settings-row-top">
+                      <div class="settings-row-text">
+                        <span class="settings-row-label">Backdrop transparency</span>
+                        <span class="settings-row-desc">Blends the toolbar and new tab with your wallpaper</span>
+                      </div>
+                      <span class="settings-slider-val" id="setting-transparency-val">22%</span>
+                    </div>
+                    <input
+                      type="range"
+                      class="settings-slider"
+                      id="setting-transparency"
+                      min="0"
+                      max="45"
+                      step="1"
+                      value="22"
+                      aria-label="Backdrop transparency"
+                    >
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="sweep">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Border glow animation</span>
+                      <span class="settings-row-desc">Highlight sweep around the search box on open</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Border glow animation" data-setting-switch="sweep"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="showShortcuts">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Show shortcuts</span>
+                      <span class="settings-row-desc">Pinned sites row underneath the search box</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Show shortcuts" data-setting-switch="showShortcuts"></button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-group">
+                <h3 class="settings-group-title">Behavior</h3>
+                <div class="settings-list">
+                  <div class="settings-row settings-row-toggle" data-setting="focusAddressBar">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Focus address bar on open</span>
+                      <span class="settings-row-desc">Start typing in the toolbar instead of the page</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="false" aria-label="Focus address bar on open" data-setting-switch="focusAddressBar"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="continueWhereLeftOff">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Continue where left off</span>
+                      <span class="settings-row-desc">Resume your last active tab on launch instead of a new tab</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Continue where left off" data-setting-switch="continueWhereLeftOff"></button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="settings-group">
+                <h3 class="settings-group-title">Search Box Suggestions</h3>
+                <div class="settings-list">
+                  <div class="settings-row settings-row-toggle" data-setting="suggestSearches">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Search suggestions</span>
+                      <span class="settings-row-desc">Live suggestions from your default search engine</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Search suggestions" data-setting-switch="suggestSearches"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="suggestOpenTabs">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Open tabs</span>
+                      <span class="settings-row-desc">Switch to open tabs in the current workspace</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Open tabs" data-setting-switch="suggestOpenTabs"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="suggestBookmarks">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Bookmarks</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Bookmarks" data-setting-switch="suggestBookmarks"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="suggestHistory">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Browsing history</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Browsing history" data-setting-switch="suggestHistory"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="autoFill">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">URL autofill</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="URL autofill" data-setting-switch="autoFill"></button>
+                  </div>
+
+                  <div class="settings-row settings-row-toggle" data-setting="suggestRecent">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Recent searches</span>
+                    </div>
+                    <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Recent searches" data-setting-switch="suggestRecent"></button>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <footer class="settings-foot">
+              <button type="button" class="settings-foot-btn ghost" id="settings-reset-shortcuts">Reset shortcuts</button>
+              <button type="button" class="settings-foot-btn accent" id="settings-open-zia">
+                <span>All Zia Settings</span>
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6"/>
+                </svg>
+              </button>
+            </footer>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </body>
 </html>

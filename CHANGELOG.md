@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.142] — 2026-12-22
+
+### Added
+- **Interactive Dia logo & 180° flip-morph New Tab Settings panel** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css)):
+  - Made the new tab Dia arch emblem an interactive button with the same tactile spring hover (`translateY(-3px) scale(1.06)`) and active press (`translateY(-1px) scale(0.96)`) feel as pinned shortcut tiles.
+  - Clicking the Dia logo lifts, expands, and spins it 180° in 3D perspective (`rotateY(0deg → 180deg)`), seamlessly morphing into a workspace-tinted **New Tab Settings** panel (and cleanly reversing back into the emblem on close, scrim click, or `Escape`, with `prefers-reduced-motion` support).
+  - Live-wired settings for **Backdrop transparency** (synced seamlessly between the new tab surface and toolbar), **Border glow animation**, **Show shortcuts**, **Focus address bar on open**, **Continue where left off**, **Search Box Suggestions** toggles, **Reset shortcuts**, and one-click access to **All Zia Settings**.
+
 ## [2.122.141] — 2026-12-22
 
 ### Fixed

@@ -306,7 +306,129 @@
     }
 
     theme.searchEngineName = cachedSearchEngineName;
+    const settings = readNewTabSettings(theme.light);
+    theme.backdropOpacity = settings.backdropOpacity;
+    theme.showShortcuts = settings.showShortcuts;
+    theme.sweepEnabled = settings.sweep;
+    theme.searchSuggestions = settings.suggestSearches;
     return theme;
+  }
+
+  const ZIA_NEWTAB_TRANSPARENCY_PREF = "zia.newtab.transparency";
+  const ZIA_NEWTAB_SWEEP_PREF = "zia.newtab.sweep";
+  const ZIA_NEWTAB_SHOW_SHORTCUTS_PREF = "zia.newtab.show-shortcuts";
+
+  function readNewTabSettings(lightOverride = null) {
+    const light = typeof lightOverride === "boolean" ? lightOverride : root.hasAttribute("zia-light");
+    const defaultTransparency = light ? 16 : 22;
+    let transparency = defaultTransparency;
+    let transparencyCustom = false;
+    if (Services.prefs.prefHasUserValue(ZIA_NEWTAB_TRANSPARENCY_PREF)) {
+      const raw = Services.prefs.getIntPref(ZIA_NEWTAB_TRANSPARENCY_PREF, -1);
+      if (raw >= 0 && raw <= 45) {
+        transparency = raw;
+        transparencyCustom = true;
+      }
+    }
+    const backdropOpacity = Number(((100 - transparency) / 100).toFixed(2));
+    const searchPrefs = readNewTabSearchPrefs();
+    return {
+      transparency,
+      transparencyCustom,
+      backdropOpacity,
+      sweep: Services.prefs.getBoolPref(ZIA_NEWTAB_SWEEP_PREF, true),
+      showShortcuts: Services.prefs.getBoolPref(ZIA_NEWTAB_SHOW_SHORTCUTS_PREF, true),
+      focusAddressBar: Services.prefs.getBoolPref("zia.newtab.focus-address-bar", false),
+      continueWhereLeftOff: Services.prefs.getBoolPref("zen.workspaces.continue-where-left-off", true),
+      suggestSearches: searchPrefs.searchSuggestions,
+      suggestOpenTabs: searchPrefs.openTabs,
+      suggestBookmarks: searchPrefs.bookmarks,
+      suggestHistory: searchPrefs.history,
+      autoFill: searchPrefs.autoFill,
+      suggestRecent: searchPrefs.recentSearches,
+    };
+  }
+
+  function writeNewTabSetting(key, value) {
+    try {
+      if (key === "transparency") {
+        if (value === null) {
+          Services.prefs.clearUserPref(ZIA_NEWTAB_TRANSPARENCY_PREF);
+          return true;
+        }
+        const n = Math.round(Number(value));
+        if (!Number.isFinite(n)) {
+          return false;
+        }
+        Services.prefs.setIntPref(ZIA_NEWTAB_TRANSPARENCY_PREF, Math.max(0, Math.min(45, n)));
+        return true;
+      }
+      if (typeof value !== "boolean") {
+        return false;
+      }
+      switch (key) {
+        case "sweep":
+          Services.prefs.setBoolPref(ZIA_NEWTAB_SWEEP_PREF, value);
+          return true;
+        case "showShortcuts":
+          Services.prefs.setBoolPref(ZIA_NEWTAB_SHOW_SHORTCUTS_PREF, value);
+          return true;
+        case "focusAddressBar":
+          Services.prefs.setBoolPref("zia.newtab.focus-address-bar", value);
+          return true;
+        case "continueWhereLeftOff":
+          Services.prefs.setBoolPref("zen.workspaces.continue-where-left-off", value);
+          return true;
+        case "suggestSearches":
+          Services.prefs.setBoolPref("browser.urlbar.suggest.searches", value);
+          if (value && !Services.prefs.getBoolPref("browser.search.suggest.enabled", false)) {
+            Services.prefs.setBoolPref("browser.search.suggest.enabled", true);
+          }
+          return true;
+        case "suggestOpenTabs":
+          Services.prefs.setBoolPref("browser.urlbar.suggest.openpage", value);
+          return true;
+        case "suggestBookmarks":
+          Services.prefs.setBoolPref("browser.urlbar.suggest.bookmark", value);
+          return true;
+        case "suggestHistory":
+          Services.prefs.setBoolPref("browser.urlbar.suggest.history", value);
+          return true;
+        case "autoFill":
+          Services.prefs.setBoolPref("browser.urlbar.autoFill", value);
+          return true;
+        case "suggestRecent":
+          Services.prefs.setBoolPref("browser.urlbar.suggest.recentsearches", value);
+          return true;
+        default:
+          return false;
+      }
+    } catch (err) {
+      noteError("newtab: writeSetting", err);
+      return false;
+    }
+  }
+
+  function pushSettingsToNewTab(doc, settings = readNewTabSettings()) {
+    try {
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:Settings", { detail: JSON.stringify(settings) }));
+    } catch {
+      ZIA_NEWTAB_DOCS.delete(doc);
+    }
+  }
+
+  function broadcastNewTabSettings() {
+    const settings = readNewTabSettings();
+    const theme = currentNewTabTheme();
+    for (const doc of [...ZIA_NEWTAB_DOCS]) {
+      if (!doc.defaultView || doc.defaultView.closed) {
+        ZIA_NEWTAB_DOCS.delete(doc);
+        continue;
+      }
+      pushThemeToNewTab(doc, theme);
+      pushSettingsToNewTab(doc, settings);
+    }
+    applyNewTabToolbarColor(theme);
   }
 
   function syncNewTabBrowserTransparency(browser, uriOverride = null) {
@@ -338,12 +460,16 @@
         wrapper.setAttribute("zia-on-newtab", "true");
       } else {
         wrapper.removeAttribute("zia-on-newtab");
+        wrapper.style.removeProperty("--zia-newtab-alpha");
       }
     }
     if (!onNewTab) {
       return false;
     }
     const resolved = theme || currentNewTabTheme();
+    if (wrapper && typeof resolved.backdropOpacity === "number") {
+      wrapper.style.setProperty("--zia-newtab-alpha", `${Math.round(resolved.backdropOpacity * 100)}%`);
+    }
     const edgeHex = urlbarAtBottom() ? resolved.spaceB : resolved.spaceA;
     const rgb = hexToRgb(edgeHex);
     if (rgb) {
@@ -1320,7 +1446,7 @@
       if (!target || target.nodeType !== Node.ELEMENT_NODE) {
         return true;
       }
-      if (target.closest?.(".composer, .shortcuts, .ctx-menu, .modal-scrim")) {
+      if (target.closest?.(".composer, .shortcuts, .ctx-menu, .modal-scrim, .emblem-btn, .settings-scrim")) {
         return true;
       }
       const dragUtils = getZenDragUtils();
@@ -1665,8 +1791,21 @@
         ]);
         const theme = currentNewTabTheme();
         theme.searchEngineName = engineName;
-        theme.searchSuggestions = readNewTabSearchPrefs().searchSuggestions;
-        respondToNewTab(doc, id, { theme, shortcuts });
+        const settings = readNewTabSettings(theme.light);
+        theme.searchSuggestions = settings.suggestSearches;
+        respondToNewTab(doc, id, { theme, shortcuts, settings });
+      } else if (type === "getSettings") {
+        respondToNewTab(doc, id, { settings: readNewTabSettings() });
+      } else if (type === "setSetting") {
+        writeNewTabSetting(payload.key, payload.value);
+        const settings = readNewTabSettings();
+        broadcastNewTabSettings();
+        respondToNewTab(doc, id, { settings });
+      } else if (type === "openZiaSettings") {
+        if (typeof showZiaSettings === "function") {
+          showZiaSettings().catch((err) => noteError("newtab: openZiaSettings", err));
+        }
+        respondToNewTab(doc, id, { ok: true });
       } else if (type === "saveShortcuts") {
         const spaceId = newTabSpaceId(doc);
         ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
@@ -2165,6 +2304,29 @@
       scheduleTheme();
       applyNewTabPage();
     });
+    watchPrefs(
+      [
+        ZIA_NEWTAB_TRANSPARENCY_PREF,
+        ZIA_NEWTAB_SWEEP_PREF,
+        ZIA_NEWTAB_SHOW_SHORTCUTS_PREF,
+        "zia.newtab.focus-address-bar",
+        "zen.workspaces.continue-where-left-off",
+        "browser.urlbar.suggest.searches",
+        "browser.search.suggest.enabled",
+        "browser.urlbar.suggest.openpage",
+        "browser.urlbar.suggest.bookmark",
+        "browser.urlbar.suggest.history",
+        "browser.urlbar.autoFill",
+        "browser.urlbar.suggest.recentsearches",
+      ],
+      () => {
+        if (ZIA_NEWTAB_DOCS.size) {
+          broadcastNewTabSettings();
+        } else {
+          applyNewTabToolbarColor();
+        }
+      }
+    );
     const onSearchEngineModified = () => {
       refreshSearchEngineName().then(() => scheduleTheme());
     };

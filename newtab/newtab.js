@@ -39,6 +39,20 @@
   const urlInput = document.getElementById("shortcut-url");
   const modalError = document.getElementById("modal-error");
   const modalCancel = document.getElementById("modal-cancel");
+  const emblemBtn = document.getElementById("emblem-btn");
+  const emblemWrap = emblemBtn?.parentElement || null;
+  const settingsScrim = document.getElementById("settings-scrim");
+  const settingsScrimBg = document.getElementById("settings-scrim-bg");
+  const settingsCard3d = document.getElementById("settings-card-3d");
+  const settingsFrontShell = document.getElementById("settings-front-shell");
+  const settingsFrontEmblem = document.getElementById("settings-front-emblem");
+  const settingsPanel = document.getElementById("settings-panel");
+  const settingsPanelInner = document.getElementById("settings-panel-inner");
+  const settingsCloseBtn = document.getElementById("settings-close");
+  const transparencyInput = document.getElementById("setting-transparency");
+  const transparencyVal = document.getElementById("setting-transparency-val");
+  const resetShortcutsBtn = document.getElementById("settings-reset-shortcuts");
+  const openZiaSettingsBtn = document.getElementById("settings-open-zia");
 
   let nextReqId = 1;
   const pending = new Map();
@@ -49,6 +63,8 @@
   let shortcutsSig = "";
   let searchEngineName = "";
   let searchSuggestionsEnabled = true;
+  let sweepEnabled = true;
+  let currentSettings = null;
   let querySeq = 0;
   let dragIndex = -1;
   let ctxIndex = -1;
@@ -62,6 +78,12 @@
   let sweepPlayed = false;
   let sweepRaf = 0;
   let sweepGeom = null;
+  let settingsState = "closed"; // "closed" | "opening" | "open" | "closing"
+  let settingsRaf = 0;
+  let settingsProgress = 0;
+  let settingsMorphGeom = null;
+  let frontEmblemReady = false;
+  let resetFeedbackTimer = 0;
 
   function stopComposerSweep() {
     if (sweepRaf) {
@@ -136,6 +158,7 @@
   function playComposerSweep() {
     if (
       sweepPlayed ||
+      !sweepEnabled ||
       !composerSweep ||
       !composer ||
       document.visibilityState !== "visible" ||
@@ -236,6 +259,14 @@
     }
   });
 
+  document.addEventListener("ZiaNewTab:Settings", (event) => {
+    try {
+      applySettings(JSON.parse(event.detail));
+    } catch {
+      // ignore malformed settings payloads
+    }
+  });
+
   document.addEventListener("ZiaNewTab:Shortcuts", (event) => {
     try {
       const data = JSON.parse(event.detail);
@@ -313,6 +344,54 @@
     }
     if (typeof theme.searchSuggestions === "boolean") {
       searchSuggestionsEnabled = theme.searchSuggestions;
+    }
+    if (typeof theme.backdropOpacity === "number" && Number.isFinite(theme.backdropOpacity)) {
+      root.style.setProperty("--nt-backdrop-opacity", String(theme.backdropOpacity));
+    }
+    if (typeof theme.showShortcuts === "boolean") {
+      shortcutsEl.hidden = !theme.showShortcuts;
+    }
+    if (typeof theme.sweepEnabled === "boolean") {
+      sweepEnabled = theme.sweepEnabled;
+    }
+  }
+
+  function applySettings(settings) {
+    if (!settings || typeof settings !== "object") {
+      return;
+    }
+    currentSettings = { ...(currentSettings || {}), ...settings };
+    if (typeof settings.backdropOpacity === "number" && Number.isFinite(settings.backdropOpacity)) {
+      root.style.setProperty("--nt-backdrop-opacity", String(settings.backdropOpacity));
+    }
+    if (typeof settings.transparency === "number" && Number.isFinite(settings.transparency)) {
+      const pct = Math.max(0, Math.min(45, Math.round(settings.transparency)));
+      if (transparencyInput && document.activeElement !== transparencyInput) {
+        transparencyInput.value = String(pct);
+      }
+      if (transparencyVal) {
+        transparencyVal.textContent = `${pct}%`;
+      }
+    }
+    if (typeof settings.sweep === "boolean") {
+      sweepEnabled = settings.sweep;
+      if (!sweepEnabled) {
+        stopComposerSweep();
+      }
+    }
+    if (typeof settings.showShortcuts === "boolean") {
+      shortcutsEl.hidden = !settings.showShortcuts;
+    }
+    if (typeof settings.suggestSearches === "boolean") {
+      searchSuggestionsEnabled = settings.suggestSearches;
+    }
+    if (settingsScrim) {
+      for (const sw of settingsScrim.querySelectorAll("[data-setting-switch]")) {
+        const key = sw.dataset.settingSwitch;
+        if (key && typeof settings[key] === "boolean") {
+          sw.setAttribute("aria-checked", String(settings[key]));
+        }
+      }
     }
   }
 
@@ -1373,9 +1452,355 @@
     }
   });
 
+  // ---------- Settings panel (180deg spin + expand morph from Dia logo) ----------
+  function ensureFrontEmblemClone() {
+    if (frontEmblemReady || !settingsFrontEmblem || !emblemBtn) {
+      return;
+    }
+    const sourceSvg = emblemBtn.querySelector(".emblem");
+    if (!sourceSvg) {
+      return;
+    }
+    const clone = sourceSvg.cloneNode(true);
+    const idMap = new Map();
+    for (const node of clone.querySelectorAll("[id]")) {
+      const oldId = node.getAttribute("id");
+      if (!oldId) {
+        continue;
+      }
+      const nextId = `${oldId}-morph`;
+      idMap.set(oldId, nextId);
+      node.setAttribute("id", nextId);
+    }
+    if (idMap.size) {
+      const urlAttrs = ["clip-path", "fill", "stroke", "filter"];
+      for (const node of [clone, ...clone.querySelectorAll("*")]) {
+        for (const attr of urlAttrs) {
+          const val = node.getAttribute(attr);
+          if (!val || !val.includes("url(#")) {
+            continue;
+          }
+          const updated = val.replace(/url\(#([^)]+)\)/g, (m, id) =>
+            idMap.has(id) ? `url(#${idMap.get(id)})` : m
+          );
+          if (updated !== val) {
+            node.setAttribute(attr, updated);
+          }
+        }
+      }
+    }
+    settingsFrontEmblem.replaceChildren(clone);
+    frontEmblemReady = true;
+  }
+
+  function solveCubicBezier(x1, y1, x2, y2, t) {
+    if (t <= 0) {
+      return 0;
+    }
+    if (t >= 1) {
+      return 1;
+    }
+    const cx = 3 * x1;
+    const bx = 3 * (x2 - x1) - cx;
+    const ax = 1 - cx - bx;
+    const cy = 3 * y1;
+    const by = 3 * (y2 - y1) - cy;
+    const ay = 1 - cy - by;
+    const sampleX = (u) => ((ax * u + bx) * u + cx) * u;
+    const sampleY = (u) => ((ay * u + by) * u + cy) * u;
+    const sampleDX = (u) => (3 * ax * u + 2 * bx) * u + cx;
+    let u = t;
+    for (let i = 0; i < 6; i++) {
+      const err = sampleX(u) - t;
+      const slope = sampleDX(u);
+      if (Math.abs(err) < 1e-5 || Math.abs(slope) < 1e-6) {
+        break;
+      }
+      u -= err / slope;
+    }
+    u = Math.max(0, Math.min(1, u));
+    return sampleY(u);
+  }
+
+  function measureSettingsMorph(useRestingAnchor = false) {
+    const anchor = useRestingAnchor ? emblemWrap || emblemBtn : emblemBtn || emblemWrap;
+    const r = anchor?.getBoundingClientRect();
+    const startW = r && r.width > 10 ? r.width : 76;
+    const startH = r && r.height > 10 ? r.height : 61;
+    const startCx = r ? r.left + r.width / 2 : window.innerWidth / 2;
+    const startCy = r ? r.top + r.height / 2 : window.innerHeight * 0.32;
+    const targetW = Math.min(440, Math.max(296, window.innerWidth - 36));
+    const targetH = Math.min(548, Math.max(320, window.innerHeight - 48));
+    const targetCx = window.innerWidth / 2;
+    const targetCy = window.innerHeight / 2;
+    return {
+      startW,
+      startH,
+      dx: startCx - targetCx,
+      dy: startCy - targetCy,
+      targetW,
+      targetH,
+    };
+  }
+
+  function renderSettingsMorph(e) {
+    if (!settingsMorphGeom || !settingsCard3d || !settingsScrimBg) {
+      return;
+    }
+    const clamped = Math.max(0, Math.min(1, e));
+    const g = settingsMorphGeom;
+    const curX = g.dx * (1 - clamped);
+    const curY = g.dy * (1 - clamped);
+    const liftZ = Math.sin(clamped * Math.PI) * 52;
+    const sizeP = Math.pow(clamped, 1.15);
+    const curW = g.startW + (g.targetW - g.startW) * sizeP;
+    const curH = g.startH + (g.targetH - g.startH) * sizeP;
+    const rTop = 38 + (22 - 38) * clamped;
+    const rBot = 24 + (22 - 24) * clamped;
+    const deg = clamped * 180;
+
+    settingsCard3d.style.width = `${curW.toFixed(1)}px`;
+    settingsCard3d.style.height = `${curH.toFixed(1)}px`;
+    settingsCard3d.style.borderRadius = `${rTop.toFixed(1)}px ${rTop.toFixed(1)}px ${rBot.toFixed(1)}px ${rBot.toFixed(1)}px`;
+    settingsCard3d.style.transform = `translate3d(calc(-50% + ${curX.toFixed(1)}px), calc(-50% + ${curY.toFixed(1)}px), ${liftZ.toFixed(1)}px) rotateY(${deg.toFixed(2)}deg)`;
+
+    if (settingsFrontShell) {
+      settingsFrontShell.style.opacity = String(Math.max(0, Math.min(1, clamped / 0.36)).toFixed(3));
+    }
+    if (settingsFrontEmblem) {
+      const emblemScale = 1 + sizeP * 0.55;
+      const emblemAlpha = clamped < 0.36 ? 1 : Math.max(0, 1 - (clamped - 0.36) / 0.14);
+      settingsFrontEmblem.style.transform = `scale(${emblemScale.toFixed(3)})`;
+      settingsFrontEmblem.style.opacity = String(emblemAlpha.toFixed(3));
+    }
+    if (settingsPanelInner) {
+      const innerP = Math.max(0, Math.min(1, (clamped - 0.48) / 0.36));
+      const sx = curW / g.targetW;
+      const sy = curH / g.targetH;
+      settingsPanelInner.style.width = `${g.targetW}px`;
+      settingsPanelInner.style.height = `${g.targetH}px`;
+      settingsPanelInner.style.opacity = String(innerP.toFixed(3));
+      settingsPanelInner.style.transform = `translate(-50%, -50%) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    }
+    settingsScrimBg.style.opacity = String(Math.max(0, Math.min(1, clamped * 1.35)).toFixed(3));
+  }
+
+  function finishSettingsOpen() {
+    settingsRaf = 0;
+    settingsProgress = 1;
+    settingsState = "open";
+    if (settingsMorphGeom && settingsCard3d) {
+      settingsCard3d.style.width = `${settingsMorphGeom.targetW}px`;
+      settingsCard3d.style.height = `${settingsMorphGeom.targetH}px`;
+      settingsCard3d.style.borderRadius = "22px";
+      settingsCard3d.classList.add("settled");
+    }
+    if (settingsScrimBg) {
+      settingsScrimBg.style.opacity = "1";
+    }
+    settingsPanel?.focus({ preventScroll: true });
+  }
+
+  function finishSettingsClose(restoreFocus = true) {
+    settingsRaf = 0;
+    settingsProgress = 0;
+    settingsState = "closed";
+    settingsCard3d?.classList.remove("settled");
+    if (settingsScrim) {
+      settingsScrim.hidden = true;
+    }
+    emblemBtn?.classList.remove("morph-hidden");
+    emblemBtn?.setAttribute("aria-expanded", "false");
+    if (restoreFocus) {
+      emblemBtn?.focus({ preventScroll: true });
+    }
+  }
+
+  function animateSettingsMorph(targetState, durationMs, restoreFocus = true) {
+    if (settingsRaf) {
+      cancelAnimationFrame(settingsRaf);
+      settingsRaf = 0;
+    }
+    const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced || durationMs <= 0) {
+      if (targetState === "open") {
+        renderSettingsMorph(1);
+        finishSettingsOpen();
+      } else {
+        renderSettingsMorph(0);
+        finishSettingsClose(restoreFocus);
+      }
+      return;
+    }
+    const fromP = settingsProgress;
+    const toP = targetState === "open" ? 1 : 0;
+    const span = Math.abs(toP - fromP);
+    if (span < 0.001) {
+      if (targetState === "open") {
+        finishSettingsOpen();
+      } else {
+        finishSettingsClose(restoreFocus);
+      }
+      return;
+    }
+    const scaledDuration = Math.max(120, durationMs * span);
+    const t0 = performance.now();
+    const tick = (now) => {
+      const rawT = Math.min(1, (now - t0) / scaledDuration);
+      const easedT =
+        targetState === "open"
+          ? solveCubicBezier(0.28, 0.06, 0.16, 1, rawT)
+          : solveCubicBezier(0.32, 0.04, 0.22, 1, rawT);
+      settingsProgress = fromP + (toP - fromP) * easedT;
+      renderSettingsMorph(settingsProgress);
+      if (rawT >= 1) {
+        if (targetState === "open") {
+          finishSettingsOpen();
+        } else {
+          finishSettingsClose(restoreFocus);
+        }
+        return;
+      }
+      settingsRaf = requestAnimationFrame(tick);
+    };
+    settingsRaf = requestAnimationFrame(tick);
+  }
+
+  function openSettingsPanel() {
+    if (!settingsScrim || !emblemBtn || settingsState === "open" || settingsState === "opening") {
+      return;
+    }
+    closeContextMenu();
+    if (!resultsWrap.hidden) {
+      hideResults();
+    }
+    stopComposerSweep();
+    ensureFrontEmblemClone();
+
+    if (settingsState === "closed") {
+      settingsMorphGeom = measureSettingsMorph(false);
+      settingsProgress = 0;
+      settingsCard3d?.classList.remove("settled");
+      emblemBtn.classList.add("morph-hidden");
+      emblemBtn.setAttribute("aria-expanded", "true");
+      settingsScrim.hidden = false;
+      renderSettingsMorph(0);
+    } else {
+      settingsCard3d?.classList.remove("settled");
+      emblemBtn.setAttribute("aria-expanded", "true");
+    }
+
+    settingsState = "opening";
+    // Refresh live prefs in parallel so any external changes show immediately
+    request("getSettings").then((res) => {
+      if (res?.settings) {
+        applySettings(res.settings);
+      }
+    });
+    animateSettingsMorph("open", 580);
+  }
+
+  function closeSettingsPanel(restoreFocus = true) {
+    if (!settingsScrim || settingsState === "closed" || settingsState === "closing") {
+      return;
+    }
+    if (settingsState === "open") {
+      settingsMorphGeom = measureSettingsMorph(true);
+      settingsCard3d?.classList.remove("settled");
+      settingsProgress = 1;
+      renderSettingsMorph(1);
+    }
+    settingsState = "closing";
+    animateSettingsMorph("closed", 440, restoreFocus);
+  }
+
+  function toggleSettingsKey(key) {
+    if (!key) {
+      return;
+    }
+    const sw = settingsScrim?.querySelector(`[data-setting-switch="${key}"]`);
+    const nextVal = sw ? sw.getAttribute("aria-checked") !== "true" : !(currentSettings?.[key]);
+    if (sw) {
+      sw.setAttribute("aria-checked", String(nextVal));
+    }
+    applySettings({ [key]: nextVal });
+    request("setSetting", { key, value: nextVal }).then((res) => {
+      if (res?.settings) {
+        applySettings(res.settings);
+      }
+    });
+  }
+
+  emblemBtn?.addEventListener("click", () => {
+    openSettingsPanel();
+  });
+
+  settingsCloseBtn?.addEventListener("click", () => {
+    closeSettingsPanel(true);
+  });
+
+  settingsScrimBg?.addEventListener("click", () => {
+    closeSettingsPanel(true);
+  });
+
+  settingsScrim?.addEventListener("click", (event) => {
+    const sw = event.target.closest("[data-setting-switch]");
+    if (sw) {
+      event.stopPropagation();
+      toggleSettingsKey(sw.dataset.settingSwitch);
+      return;
+    }
+    const row = event.target.closest(".settings-row-toggle[data-setting]");
+    if (row) {
+      toggleSettingsKey(row.dataset.setting);
+    }
+  });
+
+  transparencyInput?.addEventListener("input", () => {
+    const pct = Math.max(0, Math.min(45, Math.round(Number(transparencyInput.value) || 0)));
+    const opacity = Number(((100 - pct) / 100).toFixed(2));
+    if (transparencyVal) {
+      transparencyVal.textContent = `${pct}%`;
+    }
+    root.style.setProperty("--nt-backdrop-opacity", String(opacity));
+    request("setSetting", { key: "transparency", value: pct });
+  });
+
+  resetShortcutsBtn?.addEventListener("click", async () => {
+    const res = await request("resetShortcuts");
+    if (Array.isArray(res?.shortcuts)) {
+      shortcuts = res.shortcuts;
+      shortcutsSig = JSON.stringify(shortcuts);
+      renderShortcuts();
+    }
+    if (resetShortcutsBtn) {
+      resetShortcutsBtn.textContent = "Shortcuts reset";
+      clearTimeout(resetFeedbackTimer);
+      resetFeedbackTimer = setTimeout(() => {
+        resetShortcutsBtn.textContent = "Reset shortcuts";
+      }, 1600);
+    }
+  });
+
+  openZiaSettingsBtn?.addEventListener("click", () => {
+    closeSettingsPanel(false);
+    request("openZiaSettings");
+  });
+
+  window.addEventListener("resize", () => {
+    if (settingsState === "open" && settingsCard3d) {
+      settingsMorphGeom = measureSettingsMorph(true);
+      settingsCard3d.style.width = `${settingsMorphGeom.targetW}px`;
+      settingsCard3d.style.height = `${settingsMorphGeom.targetH}px`;
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      if (!modalScrim.hidden) {
+      if (settingsState !== "closed") {
+        event.preventDefault();
+        closeSettingsPanel(true);
+      } else if (!modalScrim.hidden) {
         closeModal();
       } else if (!ctxMenu.hidden) {
         closeContextMenu();
@@ -1395,6 +1820,9 @@
     const state = await request("getState");
     if (state?.theme) {
       applyTheme(state.theme);
+    }
+    if (state?.settings) {
+      applySettings(state.settings);
     }
     if (Array.isArray(state?.shortcuts)) {
       const nextSig = JSON.stringify(state.shortcuts);
