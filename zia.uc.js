@@ -3267,8 +3267,8 @@
         spaceB: rgbHex(mixRgb(bg, [12, 14, 18], 0.22)),
         cardBg: rgbHex(card),
         cardBgFocus: rgbHex(cardFocus),
-        cardBorder: `rgba(${borderRgb.join(", ")}, 0.16)`,
-        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.28)`,
+        cardBorder: `rgba(${borderRgb.join(", ")}, 0.09)`,
+        cardBorderFocus: `rgba(${borderRgb.join(", ")}, 0.13)`,
       };
     } else {
       theme = {
@@ -3282,8 +3282,8 @@
         spaceB: "#1a1b20",
         cardBg: "#303036",
         cardBgFocus: "#35353c",
-        cardBorder: "rgba(255, 255, 255, 0.13)",
-        cardBorderFocus: "rgba(255, 255, 255, 0.24)",
+        cardBorder: "rgba(255, 255, 255, 0.08)",
+        cardBorderFocus: "rgba(255, 255, 255, 0.11)",
       };
     }
 

@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.138] — 2026-12-22
+
+### Changed
+- **Fainter, subtly embossed Dia-style border on the new tab search box** ([`newtab/newtab.css`](newtab/newtab.css), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Lowered `.composer` border opacity to match Dia's measured `~11%` hairline (`0.08` resting / `0.105` hover / `0.11` focused on uncolored dark spaces; `0.09` / `0.13` on colored dark spaces), and softened `--nt-pill-border` (`0.14` → `0.10`).
+  - Added a subtle embossed bevel `box-shadow` (`inset 0 1px 0 rgba(255, 255, 255, 0.045)`, `0 0 0 0.5px rgba(0, 0, 0, 0.28)`, `0 2px 10px rgba(0, 0, 0, 0.16)` in dark mode; tuned alabaster highlight/shadow in light mode).
+
 ## [2.122.137] — 2026-12-22
 
 ### Changed
