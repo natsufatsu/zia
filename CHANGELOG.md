@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.140] — 2026-12-22
+
+### Changed
+- **Restore soft drop shadow on `.composer` without the dark outline ring** ([`newtab/newtab.css`](newtab/newtab.css)):
+  - Brought back the soft diffuse drop shadow (`0 2px 10px rgba(0, 0, 0, 0.16)` dark / `0 4px 14px rgba(16, 20, 30, 0.05)` light) alongside the subtle top catchlight, leaving out the `0.5px` black ring.
+
 ## [2.122.139] — 2026-12-22
 
 ### Changed
