@@ -78,7 +78,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- Identical frosted workspace-tinted backdrop as Zia New Tab (single composited layer) ---------- */
+/* ---------- Identical frosted workspace-tinted backdrop as Zia New Tab (single cached canvas quad) ---------- */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -86,16 +86,13 @@ body {
   pointer-events: none;
   z-index: 0;
   contain: strict;
-  opacity: var(--nt-backdrop-opacity, 0.78);
-  background:
-    radial-gradient(56% 48% at 18% 48%, rgba(var(--nt-accent-a-rgb), 0.055), transparent 72%),
-    radial-gradient(52% 46% at 84% 72%, rgba(var(--nt-accent-b-rgb), 0.045), transparent 74%),
-    linear-gradient(180deg, var(--nt-space-a) 0%, var(--nt-bg-base) 56%, var(--nt-space-b) 100%);
 }
 
-.backdrop-wash,
-.backdrop-seam {
-  display: none;
+.backdrop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 /* ---------- Layout shell ---------- */

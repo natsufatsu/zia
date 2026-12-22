@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.159] — 2026-12-22
+
+### Fixed
+- **Eliminate split-pane resize lag on Chat splits (verified with Gecko Profiler: `15.4ms` → `4.08ms`/frame, matching two plain web tabs)** ([`src/js/11-split-panes.js`](src/js/11-split-panes.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/28z-chat-pane.js`](src/js/28z-chat-pane.js), [`chat/index.html`](chat/index.html), [`chat/chat.css`](chat/chat.css), [`chat/chat.js`](chat/chat.js)):
+  - Stopped `refreshPanes()` / `scheduleTheme()` from running during `[zen-split-resizing="true"]` (in-process `chrome://` Chat panes fire parent-window `resize` events every frame, which previously triggered `placeWindowButtons()` + `placeOpenedAddressBar()` forced reflows, `:root` style mutations, `broadcastNewTabTheme()` across open/preloaded new tabs, and `renderEmptyState()` favicon reloads on every pixel change).
+  - Deduplicated `:root` split CSS variables (`--zia-pane-url-*`, `--zia-split-buttons-*`), `window-buttons` attribute toggles, `broadcastNewTabTheme()`, and Chat `applyTheme()`/`applyContext()` updates; stopped `broadcastToZiaChats()` from re-pushing tab context on theme changes.
+  - Replaced Chat's viewport-relative CSS radial/linear gradient `.backdrop` (`opacity: 0.78`) with a cached 256×256 `<canvas>` texture with alpha baked in, eliminating per-pixel WebRender gradient re-rasterization and offscreen opacity surfaces (`Composite #2`: `568.5ms` → `121.3ms` over 60 frames).
+
 ## [2.122.158] — 2026-12-22
 
 ### Fixed

@@ -5211,8 +5211,14 @@
     }
   }
 
+  let lastBroadcastThemeJson = "";
   function broadcastNewTabTheme() {
     const theme = currentNewTabTheme();
+    const themeJson = JSON.stringify(theme);
+    if (themeJson === lastBroadcastThemeJson) {
+      return;
+    }
+    lastBroadcastThemeJson = themeJson;
     if (typeof broadcastToZiaChats === "function") {
       broadcastToZiaChats(theme);
     }
@@ -6116,7 +6122,10 @@
 
     let themeFrame = 0;
     const scheduleTheme = () => {
-      if (!ZIA_NEWTAB_DOCS.size || themeFrame) {
+      if ((!ZIA_NEWTAB_DOCS.size && !ZIA_CHAT_DOCS?.size) || themeFrame) {
+        return;
+      }
+      if (gBrowser.tabpanels?.hasAttribute("zen-split-resizing")) {
         return;
       }
       themeFrame = requestAnimationFrame(() => {
@@ -12913,6 +12922,9 @@
 
   function refreshPanes() {
     paneFrame = null;
+    if (gBrowser.tabpanels?.hasAttribute("zen-split-resizing")) {
+      return;
+    }
     const containers = splitContainers();
     setFlag("zia-split", containers.length > 1);
 
@@ -12988,6 +13000,15 @@
     extensionHomes.clear();
   }
 
+  const lastRootSplitVars = new Map();
+  function setRootSplitVar(name, value) {
+    if (lastRootSplitVars.get(name) === value) {
+      return;
+    }
+    lastRootSplitVars.set(name, value);
+    root.style.setProperty(name, value);
+  }
+
   function placeOpenedAddressBar(containers = splitContainers()) {
     const focused = containers.find((c) => c.classList.contains("deck-selected")) || containers[0];
     const bar = focused?.querySelector(".zia-pane-bar");
@@ -12995,10 +13016,10 @@
       return;
     }
     const rect = bar.getBoundingClientRect();
-    root.style.setProperty("--zia-pane-url-left", `${Math.round(rect.left + 6)}px`);
-    root.style.setProperty("--zia-pane-url-top", `${Math.round(rect.top + 4)}px`);
-    root.style.setProperty("--zia-pane-url-width", `${Math.round(rect.width - 12)}px`);
-    root.style.setProperty("--zia-pane-url-bottom", `${Math.round(window.innerHeight - rect.bottom + 4)}px`);
+    setRootSplitVar("--zia-pane-url-left", `${Math.round(rect.left + 6)}px`);
+    setRootSplitVar("--zia-pane-url-top", `${Math.round(rect.top + 4)}px`);
+    setRootSplitVar("--zia-pane-url-width", `${Math.round(rect.width - 12)}px`);
+    setRootSplitVar("--zia-pane-url-bottom", `${Math.round(window.innerHeight - rect.bottom + 4)}px`);
   }
 
   // The window's buttons (minimise, maximise, close) at the end of the top-right pane's
@@ -13008,7 +13029,6 @@
     let corner = null;
     for (const container of containers) {
       const bar = container.querySelector(".zia-pane-bar");
-      bar?.removeAttribute("window-buttons");
       const rect = bar?.getBoundingClientRect();
       if (rect && (!corner || rect.top < corner.rect.top - 1 || (Math.abs(rect.top - corner.rect.top) <= 1 && rect.right > corner.rect.right))) {
         corner = { bar, rect };
@@ -13019,10 +13039,18 @@
     if (!corner || !width) {
       return;
     }
-    corner.bar.setAttribute("window-buttons", "true");
-    root.style.setProperty("--zia-split-buttons-top", `${Math.round(corner.rect.top)}px`);
-    root.style.setProperty("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.rect.right)}px`);
-    root.style.setProperty("--zia-split-buttons-width", `${Math.ceil(width)}px`);
+    for (const container of containers) {
+      const bar = container.querySelector(".zia-pane-bar");
+      if (bar) {
+        const shouldHave = bar === corner.bar;
+        if (bar.hasAttribute("window-buttons") !== shouldHave) {
+          bar.toggleAttribute("window-buttons", shouldHave);
+        }
+      }
+    }
+    setRootSplitVar("--zia-split-buttons-top", `${Math.round(corner.rect.top)}px`);
+    setRootSplitVar("--zia-split-buttons-right", `${Math.round(window.innerWidth - corner.rect.right)}px`);
+    setRootSplitVar("--zia-split-buttons-width", `${Math.ceil(width)}px`);
   }
 
   function schedulePanes() {
@@ -13050,7 +13078,11 @@
         updatePaneBar(container);
       }
     });
-    window.addEventListener("resize", schedulePanes);
+    window.addEventListener("resize", () => {
+      if (!panels.hasAttribute("zen-split-resizing")) {
+        schedulePanes();
+      }
+    });
 
     const { STATE_START, STATE_STOP, STATE_IS_WINDOW } = Ci.nsIWebProgressListener;
     gBrowser.addTabsProgressListener({
@@ -35636,7 +35668,6 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         continue;
       }
       pushThemeToZiaChat(doc, resolved);
-      pushContextToZiaChat(doc);
     }
   }
 
@@ -36115,6 +36146,9 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         window.removeEventListener("blur", finish);
         window.setCursor("auto");
         splitter.tabBrowserPanel.removeAttribute("zen-split-resizing");
+        if (typeof schedulePanes === "function") {
+          schedulePanes();
+        }
       };
 
       window.setCursor(isVertical ? "ew-resize" : "ns-resize");

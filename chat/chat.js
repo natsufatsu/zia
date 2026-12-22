@@ -2,6 +2,7 @@
   "use strict";
 
   const root = document.documentElement;
+  const backdropCanvas = document.getElementById("backdrop-canvas");
   const feedEl = document.getElementById("chat-feed");
   const emptyEl = document.getElementById("chat-empty");
   const contextIconsEl = document.getElementById("context-icons");
@@ -187,37 +188,120 @@
   }
 
   /* ---------- Theme & workspace context ---------- */
+  let lastThemeJson = "";
+  let lastContextJson = "";
+  let backdropState = {
+    spaceA: "#24252c",
+    bgBase: "#1f2026",
+    spaceB: "#1a1b20",
+    accentARgb: "143, 149, 163",
+    accentBRgb: "143, 149, 163",
+    opacity: 0.78,
+  };
+
+  function paintBackdrop() {
+    if (!backdropCanvas) {
+      return;
+    }
+    const ctx = backdropCanvas.getContext("2d");
+    if (!ctx) {
+      return;
+    }
+    const w = backdropCanvas.width;
+    const h = backdropCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, backdropState.opacity));
+
+    const lin = ctx.createLinearGradient(0, 0, 0, h);
+    lin.addColorStop(0, backdropState.spaceA);
+    lin.addColorStop(0.56, backdropState.bgBase);
+    lin.addColorStop(1, backdropState.spaceB);
+    ctx.fillStyle = lin;
+    ctx.fillRect(0, 0, w, h);
+
+    const drawGlow = (cx, cy, rx, ry, rgb, alpha, stop) => {
+      ctx.save();
+      ctx.translate(cx * w, cy * h);
+      ctx.scale(rx * w, ry * h);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      grad.addColorStop(0, `rgba(${rgb}, ${alpha})`);
+      grad.addColorStop(stop, `rgba(${rgb}, 0)`);
+      grad.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    };
+    drawGlow(0.18, 0.48, 0.56, 0.48, backdropState.accentARgb, 0.055, 0.72);
+    drawGlow(0.84, 0.72, 0.52, 0.46, backdropState.accentBRgb, 0.045, 0.74);
+    ctx.restore();
+  }
+
   function applyTheme(theme) {
     if (!theme || typeof theme !== "object") {
       return;
     }
+    const nextJson = JSON.stringify(theme);
+    if (nextJson === lastThemeJson) {
+      return;
+    }
+    lastThemeJson = nextJson;
     root.dataset.theme = theme.light ? "light" : "dark";
     if (theme.accent) root.style.setProperty("--nt-accent", theme.accent);
     if (theme.accentRgb) root.style.setProperty("--nt-accent-rgb", theme.accentRgb);
-    if (theme.accentARgb) root.style.setProperty("--nt-accent-a-rgb", theme.accentARgb);
-    if (theme.accentBRgb) root.style.setProperty("--nt-accent-b-rgb", theme.accentBRgb);
-    if (theme.bgBase) root.style.setProperty("--nt-bg-base", theme.bgBase);
-    if (theme.spaceA) root.style.setProperty("--nt-space-a", theme.spaceA);
-    if (theme.spaceB) root.style.setProperty("--nt-space-b", theme.spaceB);
+    if (theme.accentARgb) {
+      root.style.setProperty("--nt-accent-a-rgb", theme.accentARgb);
+      backdropState.accentARgb = theme.accentARgb;
+    } else if (theme.accentRgb) {
+      backdropState.accentARgb = theme.accentRgb;
+    }
+    if (theme.accentBRgb) {
+      root.style.setProperty("--nt-accent-b-rgb", theme.accentBRgb);
+      backdropState.accentBRgb = theme.accentBRgb;
+    } else if (theme.accentRgb) {
+      backdropState.accentBRgb = theme.accentRgb;
+    }
+    if (theme.bgBase) {
+      root.style.setProperty("--nt-bg-base", theme.bgBase);
+      backdropState.bgBase = theme.bgBase;
+    }
+    if (theme.spaceA) {
+      root.style.setProperty("--nt-space-a", theme.spaceA);
+      backdropState.spaceA = theme.spaceA;
+    }
+    if (theme.spaceB) {
+      root.style.setProperty("--nt-space-b", theme.spaceB);
+      backdropState.spaceB = theme.spaceB;
+    }
     if (theme.cardBg) root.style.setProperty("--nt-card-bg", theme.cardBg);
     if (theme.cardBgFocus) root.style.setProperty("--nt-card-bg-focus", theme.cardBgFocus);
     if (typeof theme.backdropOpacity === "number" && Number.isFinite(theme.backdropOpacity)) {
       root.style.setProperty("--nt-backdrop-opacity", String(theme.backdropOpacity));
+      backdropState.opacity = theme.backdropOpacity;
+    } else {
+      backdropState.opacity = theme.light ? 0.84 : 0.78;
     }
     if (typeof theme.sweepEnabled === "boolean") {
       sweepEnabled = theme.sweepEnabled;
     }
+    paintBackdrop();
   }
 
   function applyContext(ctx) {
     if (!ctx || typeof ctx !== "object") {
       return;
     }
-    chatContext = {
+    const next = {
       siblingTitle: typeof ctx.siblingTitle === "string" ? ctx.siblingTitle.trim() : "",
       siblingUrl: typeof ctx.siblingUrl === "string" ? ctx.siblingUrl : "",
       workspaceIcons: Array.isArray(ctx.workspaceIcons) ? ctx.workspaceIcons : [],
     };
+    const nextJson = JSON.stringify(next);
+    if (nextJson === lastContextJson) {
+      return;
+    }
+    lastContextJson = nextJson;
+    chatContext = next;
     renderEmptyState();
   }
 
@@ -535,7 +619,8 @@
     }
   });
 
-  // Notify chrome host that Chat page is ready to receive theme + context
+  // Paint default cached backdrop immediately, then notify chrome host
+  paintBackdrop();
   document.dispatchEvent(new CustomEvent("ZiaChat:Ready"));
   requestAnimationFrame(() => {
     inputEl.focus();

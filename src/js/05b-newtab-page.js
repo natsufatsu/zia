@@ -2229,8 +2229,14 @@
     }
   }
 
+  let lastBroadcastThemeJson = "";
   function broadcastNewTabTheme() {
     const theme = currentNewTabTheme();
+    const themeJson = JSON.stringify(theme);
+    if (themeJson === lastBroadcastThemeJson) {
+      return;
+    }
+    lastBroadcastThemeJson = themeJson;
     if (typeof broadcastToZiaChats === "function") {
       broadcastToZiaChats(theme);
     }
@@ -3134,7 +3140,10 @@
 
     let themeFrame = 0;
     const scheduleTheme = () => {
-      if (!ZIA_NEWTAB_DOCS.size || themeFrame) {
+      if ((!ZIA_NEWTAB_DOCS.size && !ZIA_CHAT_DOCS?.size) || themeFrame) {
+        return;
+      }
+      if (gBrowser.tabpanels?.hasAttribute("zen-split-resizing")) {
         return;
       }
       themeFrame = requestAnimationFrame(() => {

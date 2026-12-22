@@ -112,7 +112,6 @@
         continue;
       }
       pushThemeToZiaChat(doc, resolved);
-      pushContextToZiaChat(doc);
     }
   }
 
@@ -591,6 +590,9 @@
         window.removeEventListener("blur", finish);
         window.setCursor("auto");
         splitter.tabBrowserPanel.removeAttribute("zen-split-resizing");
+        if (typeof schedulePanes === "function") {
+          schedulePanes();
+        }
       };
 
       window.setCursor(isVertical ? "ew-resize" : "ns-resize");
