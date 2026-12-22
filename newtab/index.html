@@ -131,7 +131,7 @@
           />
         </svg>
 
-        <!-- Localized cursor-following feathered rim glow on hover/focus -->
+        <!-- Dia-style feathered rim glow overlay (supports both "full" and "cursor" hover modes) -->
         <svg class="emblem-glow" id="emblem-glow" viewBox="0 0 120 96" width="76" height="61" fill="none" aria-hidden="true">
           <defs>
             <path id="emblem-glow-path" d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"/>
@@ -149,9 +149,26 @@
               <stop offset="82%" stop-color="#ffffff" stop-opacity="0.04"/>
               <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
             </radialGradient>
+            <linearGradient id="emblem-ambient-mask-grad" x1="60" y1="8" x2="60" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+              <stop offset="36%" stop-color="#ffffff" stop-opacity="0.58"/>
+              <stop offset="70%" stop-color="#ffffff" stop-opacity="0.42"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.78"/>
+            </linearGradient>
             <filter id="emblem-glow-bloom-blur" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
-              <feGaussianBlur stdDeviation="4.8"/>
+              <feGaussianBlur stdDeviation="5"/>
             </filter>
+            <mask id="emblem-ambient-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <rect x="-45" y="-45" width="210" height="186" fill="url(#emblem-ambient-mask-grad)"/>
+            </mask>
+            <mask id="emblem-full-rim-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <ellipse id="emblem-full-rim-l" cx="0" cy="0" rx="34" ry="11" fill="url(#emblem-hover-rim-grad)"/>
+              <ellipse id="emblem-full-rim-r" cx="0" cy="0" rx="34" ry="11" fill="url(#emblem-hover-rim-grad)"/>
+            </mask>
+            <mask id="emblem-full-bloom-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <ellipse id="emblem-full-bloom-l" cx="0" cy="0" rx="42" ry="15" fill="url(#emblem-hover-bloom-grad)"/>
+              <ellipse id="emblem-full-bloom-r" cx="0" cy="0" rx="42" ry="15" fill="url(#emblem-hover-bloom-grad)"/>
+            </mask>
             <mask id="emblem-hover-rim-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
               <ellipse id="emblem-hover-rim" cx="0" cy="0" rx="22" ry="9" fill="url(#emblem-hover-rim-grad)"/>
             </mask>
@@ -159,6 +176,14 @@
               <ellipse id="emblem-hover-bloom" cx="0" cy="0" rx="28" ry="12" fill="url(#emblem-hover-bloom-grad)"/>
             </mask>
           </defs>
+          <g class="emblem-ambient-layer" mask="url(#emblem-ambient-mask)">
+            <use href="#emblem-glow-path" class="emblem-ambient-bloom"/>
+            <use href="#emblem-glow-path" class="emblem-ambient-rim"/>
+          </g>
+          <g class="emblem-full-sweep-layer" id="emblem-full-sweep-layer">
+            <use href="#emblem-glow-path" class="emblem-sweep-bloom" mask="url(#emblem-full-bloom-mask)"/>
+            <use href="#emblem-glow-path" class="emblem-sweep-rim" mask="url(#emblem-full-rim-mask)"/>
+          </g>
           <g class="emblem-hover-layer" id="emblem-hover-layer">
             <use href="#emblem-glow-path" class="emblem-sweep-bloom" mask="url(#emblem-hover-bloom-mask)"/>
             <use href="#emblem-glow-path" class="emblem-sweep-rim" mask="url(#emblem-hover-rim-mask)"/>
@@ -387,6 +412,17 @@
                       <span class="settings-row-desc">Highlight sweep around the search box on open</span>
                     </div>
                     <button type="button" class="nt-switch" role="switch" aria-checked="true" aria-label="Border glow animation" data-setting-switch="sweep"></button>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-text">
+                      <span class="settings-row-label">Logo hover glow</span>
+                      <span class="settings-row-desc">Edge highlight style on the Dia emblem</span>
+                    </div>
+                    <div class="nt-segmented" role="radiogroup" aria-label="Logo hover glow" data-setting-segment="logoGlow">
+                      <button type="button" class="nt-seg-btn" role="radio" aria-checked="true" data-value="full">Full rim</button>
+                      <button type="button" class="nt-seg-btn" role="radio" aria-checked="false" data-value="cursor">Cursor</button>
+                    </div>
                   </div>
 
                   <div class="settings-row settings-row-toggle" data-setting="showShortcuts">

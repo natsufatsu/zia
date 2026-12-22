@@ -41,6 +41,11 @@
   const modalCancel = document.getElementById("modal-cancel");
   const emblemBtn = document.getElementById("emblem-btn");
   const emblemWrap = emblemBtn?.parentElement || null;
+  const emblemFullSweepLayer = document.getElementById("emblem-full-sweep-layer");
+  const emblemFullRimL = document.getElementById("emblem-full-rim-l");
+  const emblemFullRimR = document.getElementById("emblem-full-rim-r");
+  const emblemFullBloomL = document.getElementById("emblem-full-bloom-l");
+  const emblemFullBloomR = document.getElementById("emblem-full-bloom-r");
   const emblemHoverLayer = document.getElementById("emblem-hover-layer");
   const emblemHoverRim = document.getElementById("emblem-hover-rim");
   const emblemHoverBloom = document.getElementById("emblem-hover-bloom");
@@ -71,6 +76,7 @@
   let searchEngineName = "";
   let searchSuggestionsEnabled = true;
   let sweepEnabled = true;
+  let logoGlowMode = "full"; // "full" | "cursor"
   let currentSettings = null;
   let querySeq = 0;
   let dragIndex = -1;
@@ -86,6 +92,9 @@
   let sweepRaf = 0;
   let sweepGeom = null;
   let emblemLoopLut = null;
+  let emblemFullSweepRaf = 0;
+  let emblemFullHovered = false;
+  let emblemFullLeaveStart = 0;
   let emblemHoverRaf = 0;
   let emblemHoverTarget = false;
   let emblemHoverAlpha = 0;
@@ -328,7 +337,91 @@
     return bestS;
   }
 
+  function stopEmblemFullSweep() {
+    if (emblemFullSweepRaf) {
+      cancelAnimationFrame(emblemFullSweepRaf);
+      emblemFullSweepRaf = 0;
+    }
+    emblemFullLeaveStart = 0;
+    if (emblemFullSweepLayer) {
+      emblemFullSweepLayer.classList.remove("sweeping");
+      emblemFullSweepLayer.style.opacity = "";
+    }
+  }
+
+  function renderEmblemFullSweepAt(progress, opacityScale = 1) {
+    if (!emblemFullSweepLayer) {
+      return;
+    }
+    const { total } = getEmblemLoopLut();
+    const p = Math.max(0, Math.min(1, progress));
+    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    // Bottom-center (60, 80.5) is exactly half-way around the symmetric clockwise loop from top crest (60, 9)
+    const originS = total * 0.5;
+    const dist = eased * (total * 0.5);
+    const leftPt = sampleEmblemLoop(originS + dist);
+    const rightPt = sampleEmblemLoop(originS - dist);
+    const leftTf = `translate(${leftPt.x.toFixed(2)} ${leftPt.y.toFixed(2)}) rotate(${leftPt.deg.toFixed(1)})`;
+    const rightTf = `translate(${rightPt.x.toFixed(2)} ${rightPt.y.toFixed(2)}) rotate(${rightPt.deg.toFixed(1)})`;
+    emblemFullRimL?.setAttribute("transform", leftTf);
+    emblemFullBloomL?.setAttribute("transform", leftTf);
+    emblemFullRimR?.setAttribute("transform", rightTf);
+    emblemFullBloomR?.setAttribute("transform", rightTf);
+    let alpha = 1;
+    if (p < 0.14) {
+      alpha = p / 0.14;
+    } else if (p > 0.74) {
+      alpha = (1 - p) / 0.26;
+    }
+    emblemFullSweepLayer.style.opacity = Math.max(0, Math.min(1, alpha * opacityScale)).toFixed(3);
+  }
+
+  function playEmblemFullSweep() {
+    if (
+      logoGlowMode !== "full" ||
+      !emblemFullSweepLayer ||
+      settingsState !== "closed" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ) {
+      return;
+    }
+    if (emblemFullSweepRaf) {
+      cancelAnimationFrame(emblemFullSweepRaf);
+      emblemFullSweepRaf = 0;
+    }
+    emblemFullLeaveStart = 0;
+    emblemFullSweepLayer.classList.add("sweeping");
+    const DURATION_MS = 520;
+    const LEAVE_FADE_MS = 180;
+    const t0 = performance.now();
+    renderEmblemFullSweepAt(0, 1);
+    const tick = (now) => {
+      const p = (now - t0) / DURATION_MS;
+      if (p >= 1) {
+        stopEmblemFullSweep();
+        return;
+      }
+      let scale = 1;
+      if (!emblemFullHovered) {
+        if (!emblemFullLeaveStart) {
+          emblemFullLeaveStart = now;
+        }
+        const fade = 1 - (now - emblemFullLeaveStart) / LEAVE_FADE_MS;
+        if (fade <= 0) {
+          stopEmblemFullSweep();
+          return;
+        }
+        scale = fade;
+      }
+      renderEmblemFullSweepAt(p, scale);
+      emblemFullSweepRaf = requestAnimationFrame(tick);
+    };
+    emblemFullSweepRaf = requestAnimationFrame(tick);
+  }
+
   function hideEmblemHoverGlow() {
+    stopEmblemFullSweep();
+    emblemFullHovered = false;
     if (emblemHoverRaf) {
       cancelAnimationFrame(emblemHoverRaf);
       emblemHoverRaf = 0;
@@ -339,6 +432,20 @@
     if (emblemHoverLayer) {
       emblemHoverLayer.classList.remove("active");
       emblemHoverLayer.style.opacity = "";
+    }
+  }
+
+  function applyLogoGlowMode(mode) {
+    const next = mode === "cursor" ? "cursor" : "full";
+    if (next !== logoGlowMode) {
+      logoGlowMode = next;
+      hideEmblemHoverGlow();
+    }
+    root.dataset.logoGlow = logoGlowMode;
+    if (settingsScrim) {
+      for (const btn of settingsScrim.querySelectorAll('[data-setting-segment="logoGlow"] .nt-seg-btn')) {
+        btn.setAttribute("aria-checked", String(btn.dataset.value === logoGlowMode));
+      }
     }
   }
 
@@ -558,6 +665,9 @@
     if (typeof theme.sweepEnabled === "boolean") {
       sweepEnabled = theme.sweepEnabled;
     }
+    if (theme.logoGlow === "full" || theme.logoGlow === "cursor") {
+      applyLogoGlowMode(theme.logoGlow);
+    }
   }
 
   function applySettings(settings) {
@@ -582,6 +692,9 @@
       if (!sweepEnabled) {
         stopComposerSweep();
       }
+    }
+    if (settings.logoGlow === "full" || settings.logoGlow === "cursor") {
+      applyLogoGlowMode(settings.logoGlow);
     }
     if (typeof settings.showShortcuts === "boolean") {
       shortcutsEl.hidden = !settings.showShortcuts;
@@ -2007,6 +2120,11 @@
     if (settingsState !== "closed") {
       return;
     }
+    if (logoGlowMode === "full") {
+      emblemFullHovered = true;
+      playEmblemFullSweep();
+      return;
+    }
     const s = nearestEmblemS(event.clientX, event.clientY);
     if (!emblemHoverTarget && emblemHoverAlpha < 0.02) {
       emblemHoverS = s;
@@ -2018,7 +2136,7 @@
   });
 
   emblemBtn?.addEventListener("pointermove", (event) => {
-    if (settingsState !== "closed") {
+    if (settingsState !== "closed" || logoGlowMode !== "cursor") {
       return;
     }
     emblemHoverTargetS = nearestEmblemS(event.clientX, event.clientY);
@@ -2030,6 +2148,7 @@
   });
 
   emblemBtn?.addEventListener("pointerleave", () => {
+    emblemFullHovered = false;
     emblemHoverTarget = false;
     if (emblemHoverAlpha > 0.002) {
       ensureEmblemHoverTick();
@@ -2037,17 +2156,24 @@
   });
 
   emblemBtn?.addEventListener("focus", () => {
-    if (settingsState === "closed" && emblemBtn.matches(":focus-visible")) {
-      const { total } = getEmblemLoopLut();
-      emblemHoverS = total * 0.5;
-      emblemHoverTargetS = total * 0.5;
-      emblemHoverTarget = true;
-      renderEmblemHoverSpot();
-      ensureEmblemHoverTick();
+    if (settingsState !== "closed" || !emblemBtn.matches(":focus-visible")) {
+      return;
     }
+    if (logoGlowMode === "full") {
+      emblemFullHovered = true;
+      playEmblemFullSweep();
+      return;
+    }
+    const { total } = getEmblemLoopLut();
+    emblemHoverS = total * 0.5;
+    emblemHoverTargetS = total * 0.5;
+    emblemHoverTarget = true;
+    renderEmblemHoverSpot();
+    ensureEmblemHoverTick();
   });
 
   emblemBtn?.addEventListener("blur", () => {
+    emblemFullHovered = false;
     emblemHoverTarget = false;
     if (emblemHoverAlpha > 0.002) {
       ensureEmblemHoverTick();
@@ -2056,10 +2182,12 @@
 
   emblemBtn?.addEventListener("click", (event) => {
     let originS = null;
-    if (event.detail > 0) {
-      originS = nearestEmblemS(event.clientX, event.clientY);
-    } else if (emblemHoverAlpha > 0.05) {
-      originS = emblemHoverS;
+    if (logoGlowMode === "cursor") {
+      if (event.detail > 0) {
+        originS = nearestEmblemS(event.clientX, event.clientY);
+      } else if (emblemHoverAlpha > 0.05) {
+        originS = emblemHoverS;
+      }
     }
     openSettingsPanel(originS);
   });
@@ -2073,6 +2201,22 @@
   });
 
   settingsScrim?.addEventListener("click", (event) => {
+    const segBtn = event.target.closest(".nt-seg-btn");
+    if (segBtn) {
+      const segGroup = segBtn.closest("[data-setting-segment]");
+      const key = segGroup?.dataset.settingSegment;
+      const val = segBtn.dataset.value;
+      if (key === "logoGlow" && (val === "full" || val === "cursor")) {
+        event.stopPropagation();
+        applyLogoGlowMode(val);
+        request("setSetting", { key: "logoGlow", value: val }).then((res) => {
+          if (res?.settings) {
+            applySettings(res.settings);
+          }
+        });
+      }
+      return;
+    }
     const sw = event.target.closest("[data-setting-switch]");
     if (sw) {
       event.stopPropagation();
@@ -2145,6 +2289,7 @@
   });
 
   async function init() {
+    root.dataset.logoGlow = logoGlowMode;
     updateSendState();
     const state = await request("getState");
     if (state?.theme) {

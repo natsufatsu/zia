@@ -310,12 +310,14 @@
     theme.backdropOpacity = settings.backdropOpacity;
     theme.showShortcuts = settings.showShortcuts;
     theme.sweepEnabled = settings.sweep;
+    theme.logoGlow = settings.logoGlow;
     theme.searchSuggestions = settings.suggestSearches;
     return theme;
   }
 
   const ZIA_NEWTAB_TRANSPARENCY_PREF = "zia.newtab.transparency";
   const ZIA_NEWTAB_SWEEP_PREF = "zia.newtab.sweep";
+  const ZIA_NEWTAB_LOGO_GLOW_PREF = "zia.newtab.logo-glow";
   const ZIA_NEWTAB_SHOW_SHORTCUTS_PREF = "zia.newtab.show-shortcuts";
 
   function readNewTabSettings(lightOverride = null) {
@@ -331,12 +333,15 @@
       }
     }
     const backdropOpacity = Number(((100 - transparency) / 100).toFixed(2));
+    const rawLogoGlow = Services.prefs.getStringPref(ZIA_NEWTAB_LOGO_GLOW_PREF, "full");
+    const logoGlow = rawLogoGlow === "cursor" ? "cursor" : "full";
     const searchPrefs = readNewTabSearchPrefs();
     return {
       transparency,
       transparencyCustom,
       backdropOpacity,
       sweep: Services.prefs.getBoolPref(ZIA_NEWTAB_SWEEP_PREF, true),
+      logoGlow,
       showShortcuts: Services.prefs.getBoolPref(ZIA_NEWTAB_SHOW_SHORTCUTS_PREF, true),
       focusAddressBar: Services.prefs.getBoolPref("zia.newtab.focus-address-bar", false),
       continueWhereLeftOff: Services.prefs.getBoolPref("zen.workspaces.continue-where-left-off", true),
@@ -361,6 +366,13 @@
           return false;
         }
         Services.prefs.setIntPref(ZIA_NEWTAB_TRANSPARENCY_PREF, Math.max(0, Math.min(45, n)));
+        return true;
+      }
+      if (key === "logoGlow") {
+        if (value !== "full" && value !== "cursor") {
+          return false;
+        }
+        Services.prefs.setStringPref(ZIA_NEWTAB_LOGO_GLOW_PREF, value);
         return true;
       }
       if (typeof value !== "boolean") {
@@ -2308,6 +2320,7 @@
       [
         ZIA_NEWTAB_TRANSPARENCY_PREF,
         ZIA_NEWTAB_SWEEP_PREF,
+        ZIA_NEWTAB_LOGO_GLOW_PREF,
         ZIA_NEWTAB_SHOW_SHORTCUTS_PREF,
         "zia.newtab.focus-address-bar",
         "zen.workspaces.continue-where-left-off",

@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.145] — 2026-12-22
+
+### Added
+- **Logo hover glow style setting in New Tab Settings** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Added a **Logo hover glow** segmented selector (**Full rim** | **Cursor**) under **Appearance** in the **New Tab Settings** panel (`zia.newtab.logo-glow`, live-synced across open new tabs).
+  - Defaults to **Full rim** (symmetric bottom-to-top feathered rim sweep + settled soft ambient rim glow on hover) while keeping **Cursor** (localized cursor-tracking rim spotlight + click-originated sweep) one click away, both paired with the 90°-threshold pure Dia arch pop-out morph.
+
 ## [2.122.144] — 2026-12-22
 
 ### Changed
