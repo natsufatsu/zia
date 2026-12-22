@@ -98,6 +98,20 @@
     } catch (err) {
       noteError("zen defaults: vibrancy", err);
     }
+    // With Zia's real new tabs (zen.urlbar.replace-newtab = false), Zen's default
+    // zen.workspaces.continue-where-left-off = false makes selectEmptyTab() create
+    // and focus a fresh New Tab on every startup. Enable it once for anyone who
+    // hadn't chosen otherwise (persisted so Zen reads it before mods load next start).
+    try {
+      if (!Services.prefs.getBoolPref("zia.continue-where-left-off-reset", false)) {
+        if (!Services.prefs.prefHasUserValue("zen.workspaces.continue-where-left-off")) {
+          Services.prefs.setBoolPref("zen.workspaces.continue-where-left-off", true);
+        }
+        Services.prefs.setBoolPref("zia.continue-where-left-off-reset", true);
+      }
+    } catch (err) {
+      noteError("zen defaults: continue where left off", err);
+    }
     // Optional: a playing video goes picture-in-picture as its tab is left (Firefox's own).
     // Zia's setting starts as Firefox's is and passes on a change made in Zia's settings,
     // so one made in Firefox's own stays.

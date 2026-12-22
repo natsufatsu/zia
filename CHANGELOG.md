@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.141] — 2026-12-22
+
+### Fixed
+- **Stop Zen from opening and focusing a fresh `New Tab` on every startup** ([`src/js/15-zen-defaults.js`](src/js/15-zen-defaults.js)):
+  - With Zia's real new tabs (`zen.urlbar.replace-newtab = false`), Zen's default `zen.workspaces.continue-where-left-off = false` caused `selectEmptyTab()` to fall through and open `about:home` (Zia's New Tab) on every launch instead of restoring the last active tab.
+  - Added a one-time migration guarded by `zia.continue-where-left-off-reset` that persists `zen.workspaces.continue-where-left-off = true` if the user hadn't set it, so Zen reads it before mods load on every subsequent launch while still respecting turning it off in Zen Settings.
+
 ## [2.122.140] — 2026-12-22
 
 ### Changed
