@@ -840,6 +840,46 @@
     tabToSearchHint.hidden = false;
   }
 
+  function contrastInkForColor(colorStr) {
+    if (!colorStr || typeof colorStr !== "string") {
+      return null;
+    }
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    const hex = colorStr.trim().match(/^#([0-9a-f]{6})$/i);
+    if (hex) {
+      r = parseInt(hex[1].slice(0, 2), 16);
+      g = parseInt(hex[1].slice(2, 4), 16);
+      b = parseInt(hex[1].slice(4, 6), 16);
+    } else {
+      const rgb = colorStr.trim().match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (!rgb) {
+        return null;
+      }
+      r = Number(rgb[1]);
+      g = Number(rgb[2]);
+      b = Number(rgb[3]);
+    }
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    return lum > 175 ? "#14151a" : "#ffffff";
+  }
+
+  function applySendSiteColor(colorStr) {
+    if (colorStr) {
+      sendBtn.style.setProperty("--sm-color", colorStr);
+      const ink = contrastInkForColor(colorStr);
+      if (ink) {
+        sendBtn.style.setProperty("--sm-ink", ink);
+      } else {
+        sendBtn.style.removeProperty("--sm-ink");
+      }
+    } else {
+      sendBtn.style.removeProperty("--sm-color");
+      sendBtn.style.setProperty("--sm-ink", "var(--nt-send-ready-ink)");
+    }
+  }
+
   function renderSearchModePill() {
     if (!sendBtn || !sendSiteIcon) {
       return;
@@ -847,6 +887,7 @@
     if (!activeSearchMode || attachedImage) {
       sendBtn.classList.remove("site-mode");
       sendBtn.style.removeProperty("--sm-color");
+      sendBtn.style.removeProperty("--sm-ink");
       sendSiteIcon.replaceChildren();
       sendSiteIcon.hidden = true;
       if (searchModeClearBtn) {
@@ -858,11 +899,7 @@
       return;
     }
     const modeRef = activeSearchMode;
-    if (modeRef.color) {
-      sendBtn.style.setProperty("--sm-color", modeRef.color);
-    } else {
-      sendBtn.style.removeProperty("--sm-color");
-    }
+    applySendSiteColor(modeRef.color || null);
     sendSiteIcon.replaceChildren();
     if (modeRef.icon) {
       const img = document.createElement("img");
@@ -878,7 +915,7 @@
           const extracted = extractIconAccentColor(img);
           if (extracted) {
             modeRef.color = extracted;
-            sendBtn.style.setProperty("--sm-color", extracted);
+            applySendSiteColor(extracted);
           }
         },
         { once: true }

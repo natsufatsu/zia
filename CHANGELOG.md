@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.149] — 2026-12-22
+
+### Changed
+- **Flat brand-colored site-search button without glow or border rings** ([`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Removed the pastel tint, outline ring, and drop-shadow glow from `.send-btn.site-mode` so the button uses the site's clean solid color directly (red for YouTube, green for Spotify, orange for Reddit, etc.) with automatic contrast text (`#ffffff` / `#14151a`).
+
 ## [2.122.148] — 2026-12-22
 
 ### Changed
