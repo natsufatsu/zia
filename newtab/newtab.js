@@ -41,6 +41,11 @@
   const modalCancel = document.getElementById("modal-cancel");
   const emblemBtn = document.getElementById("emblem-btn");
   const emblemWrap = emblemBtn?.parentElement || null;
+  const emblemSweepLayer = document.getElementById("emblem-sweep-layer");
+  const emblemRimL = document.getElementById("emblem-rim-l");
+  const emblemRimR = document.getElementById("emblem-rim-r");
+  const emblemBloomL = document.getElementById("emblem-bloom-l");
+  const emblemBloomR = document.getElementById("emblem-bloom-r");
   const settingsScrim = document.getElementById("settings-scrim");
   const settingsScrimBg = document.getElementById("settings-scrim-bg");
   const settingsCard3d = document.getElementById("settings-card-3d");
@@ -78,6 +83,10 @@
   let sweepPlayed = false;
   let sweepRaf = 0;
   let sweepGeom = null;
+  let emblemSweepRaf = 0;
+  let emblemSweepLut = null;
+  let emblemSweepHovered = false;
+  let emblemSweepLeaveStart = 0;
   let settingsState = "closed"; // "closed" | "opening" | "open" | "closing"
   let settingsRaf = 0;
   let settingsProgress = 0;
@@ -221,6 +230,150 @@
       sweepRaf = requestAnimationFrame(tick);
     };
     sweepRaf = requestAnimationFrame(tick);
+  }
+
+  // Exact arc-length LUT along the left half of the Dia arch outline:
+  // bottom-center (60, 80.5) -> bottom-left lobe -> left waist -> top crest (60, 9).
+  function getEmblemSweepLut() {
+    if (emblemSweepLut) {
+      return emblemSweepLut;
+    }
+    const segs = [
+      [60, 80.5, 43.5, 80.5, 35.5, 86.5, 27, 86.5],
+      [27, 86.5, 16.2, 86.5, 10, 77.5, 10, 62],
+      [10, 62, 10, 31.6, 32.4, 9, 60, 9],
+    ];
+    const STEPS = 32;
+    const pts = [];
+    let total = 0;
+    for (let si = 0; si < segs.length; si++) {
+      const [x0, y0, x1, y1, x2, y2, x3, y3] = segs[si];
+      const start = si === 0 ? 0 : 1;
+      for (let i = start; i <= STEPS; i++) {
+        const t = i / STEPS;
+        const mt = 1 - t;
+        const x = mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3;
+        const y = mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3;
+        const dx = 3 * mt * mt * (x1 - x0) + 6 * mt * t * (x2 - x1) + 3 * t * t * (x3 - x2);
+        const dy = 3 * mt * mt * (y1 - y0) + 6 * mt * t * (y2 - y1) + 3 * t * t * (y3 - y2);
+        if (pts.length) {
+          const prev = pts[pts.length - 1];
+          total += Math.hypot(x - prev.x, y - prev.y);
+        }
+        pts.push({ s: total, x, y, dx, dy });
+      }
+    }
+    emblemSweepLut = { pts, total };
+    return emblemSweepLut;
+  }
+
+  function sampleEmblemLeft(u) {
+    const { pts, total } = getEmblemSweepLut();
+    const target = Math.max(0, Math.min(1, u)) * total;
+    let lo = 0;
+    let hi = pts.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid].s <= target) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const a = pts[lo];
+    const b = pts[hi];
+    const span = b.s - a.s;
+    const f = span > 1e-6 ? (target - a.s) / span : 0;
+    const x = a.x + (b.x - a.x) * f;
+    const y = a.y + (b.y - a.y) * f;
+    const dx = a.dx + (b.dx - a.dx) * f;
+    const dy = a.dy + (b.dy - a.dy) * f;
+    return {
+      x,
+      y,
+      degL: (Math.atan2(dy, dx) * 180) / Math.PI,
+      degR: (Math.atan2(dy, -dx) * 180) / Math.PI,
+    };
+  }
+
+  function stopEmblemSweep() {
+    if (emblemSweepRaf) {
+      cancelAnimationFrame(emblemSweepRaf);
+      emblemSweepRaf = 0;
+    }
+    emblemSweepLeaveStart = 0;
+    if (!emblemSweepLayer) {
+      return;
+    }
+    emblemSweepLayer.classList.remove("sweeping");
+    emblemSweepLayer.style.opacity = "";
+  }
+
+  function renderEmblemSweepAt(progress, opacityScale = 1) {
+    if (!emblemSweepLayer) {
+      return 0;
+    }
+    const p = Math.max(0, Math.min(1, progress));
+    const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    const { x, y, degL, degR } = sampleEmblemLeft(eased);
+    const rx = 120 - x;
+    const leftTf = `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${degL.toFixed(1)})`;
+    const rightTf = `translate(${rx.toFixed(2)} ${y.toFixed(2)}) rotate(${degR.toFixed(1)})`;
+    emblemRimL?.setAttribute("transform", leftTf);
+    emblemBloomL?.setAttribute("transform", leftTf);
+    emblemRimR?.setAttribute("transform", rightTf);
+    emblemBloomR?.setAttribute("transform", rightTf);
+    let alpha = 1;
+    if (p < 0.14) {
+      alpha = p / 0.14;
+    } else if (p > 0.74) {
+      alpha = (1 - p) / 0.26;
+    }
+    const out = Math.max(0, Math.min(1, alpha * opacityScale));
+    emblemSweepLayer.style.opacity = out.toFixed(3);
+    return out;
+  }
+
+  function playEmblemSweep() {
+    if (
+      !emblemSweepLayer ||
+      settingsState !== "closed" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ) {
+      return;
+    }
+    if (emblemSweepRaf) {
+      cancelAnimationFrame(emblemSweepRaf);
+      emblemSweepRaf = 0;
+    }
+    emblemSweepLeaveStart = 0;
+    emblemSweepLayer.classList.add("sweeping");
+    const DURATION_MS = 520;
+    const LEAVE_FADE_MS = 180;
+    const t0 = performance.now();
+    renderEmblemSweepAt(0, 1);
+    const tick = (now) => {
+      const p = (now - t0) / DURATION_MS;
+      if (p >= 1) {
+        stopEmblemSweep();
+        return;
+      }
+      let scale = 1;
+      if (!emblemSweepHovered) {
+        if (!emblemSweepLeaveStart) {
+          emblemSweepLeaveStart = now;
+        }
+        const fade = 1 - (now - emblemSweepLeaveStart) / LEAVE_FADE_MS;
+        if (fade <= 0) {
+          stopEmblemSweep();
+          return;
+        }
+        scale = fade;
+      }
+      renderEmblemSweepAt(p, scale);
+      emblemSweepRaf = requestAnimationFrame(tick);
+    };
+    emblemSweepRaf = requestAnimationFrame(tick);
   }
 
   function request(type, payload = {}) {
@@ -1675,6 +1828,8 @@
       hideResults();
     }
     stopComposerSweep();
+    stopEmblemSweep();
+    emblemSweepHovered = false;
     ensureFrontEmblemClone();
 
     if (settingsState === "closed") {
@@ -1730,6 +1885,26 @@
       }
     });
   }
+
+  emblemBtn?.addEventListener("pointerenter", () => {
+    emblemSweepHovered = true;
+    playEmblemSweep();
+  });
+
+  emblemBtn?.addEventListener("pointerleave", () => {
+    emblemSweepHovered = false;
+  });
+
+  emblemBtn?.addEventListener("focus", () => {
+    if (emblemBtn.matches(":focus-visible")) {
+      emblemSweepHovered = true;
+      playEmblemSweep();
+    }
+  });
+
+  emblemBtn?.addEventListener("blur", () => {
+    emblemSweepHovered = false;
+  });
 
   emblemBtn?.addEventListener("click", () => {
     openSettingsPanel();

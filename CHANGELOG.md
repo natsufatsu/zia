@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.143] — 2026-12-22
+
+### Changed
+- **Dia-style feathered rim glow hover effect on the new tab arch emblem** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Replaced the pinned-site spring lift/scale hover on the Dia arch logo with a stationary feathered rim glow built with the same continuous elliptical radial-gradient spotlight mask technique as the search box entrance sweep.
+  - Hovering or keyboard-focusing the emblem triggers twin symmetric spotlights that ignite at the bottom-center of the arch, wrap up both flanks along the exact Bezier contour (`520ms`), converge at the top crest, and settle seamlessly into a soft workspace-accented ambient rim glow (with gentle press intensification on click, smooth early-leave fadeout, light/dark tuning, and `prefers-reduced-motion` support).
+
 ## [2.122.142] — 2026-12-22
 
 ### Added

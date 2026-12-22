@@ -130,6 +130,55 @@
             stroke-width="0.9"
           />
         </svg>
+
+        <!-- Dia-style feathered rim glow overlay (symmetric spotlight sweep + soft hover rim) -->
+        <svg class="emblem-glow" id="emblem-glow" viewBox="0 0 120 96" width="76" height="61" fill="none" aria-hidden="true">
+          <defs>
+            <path id="emblem-glow-path" d="M10 62 C10 31.6 32.4 9 60 9 C87.6 9 110 31.6 110 62 C110 77.5 103.8 86.5 93 86.5 C84.5 86.5 76.5 80.5 60 80.5 C43.5 80.5 35.5 86.5 27 86.5 C16.2 86.5 10 77.5 10 62 Z"/>
+            <radialGradient id="emblem-sweep-rim-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="22%" stop-color="#ffffff" stop-opacity="0.72"/>
+              <stop offset="48%" stop-color="#ffffff" stop-opacity="0.28"/>
+              <stop offset="74%" stop-color="#ffffff" stop-opacity="0.06"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="emblem-sweep-bloom-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="26%" stop-color="#ffffff" stop-opacity="0.64"/>
+              <stop offset="56%" stop-color="#ffffff" stop-opacity="0.22"/>
+              <stop offset="82%" stop-color="#ffffff" stop-opacity="0.04"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="emblem-ambient-mask-grad" x1="60" y1="8" x2="60" y2="88" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+              <stop offset="36%" stop-color="#ffffff" stop-opacity="0.58"/>
+              <stop offset="70%" stop-color="#ffffff" stop-opacity="0.42"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.78"/>
+            </linearGradient>
+            <filter id="emblem-glow-bloom-blur" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="5.2"/>
+            </filter>
+            <mask id="emblem-ambient-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <rect x="-45" y="-45" width="210" height="186" fill="url(#emblem-ambient-mask-grad)"/>
+            </mask>
+            <mask id="emblem-sweep-rim-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <ellipse id="emblem-rim-l" cx="0" cy="0" rx="34" ry="11" fill="url(#emblem-sweep-rim-grad)"/>
+              <ellipse id="emblem-rim-r" cx="0" cy="0" rx="34" ry="11" fill="url(#emblem-sweep-rim-grad)"/>
+            </mask>
+            <mask id="emblem-sweep-bloom-mask" maskUnits="userSpaceOnUse" x="-45" y="-45" width="210" height="186">
+              <ellipse id="emblem-bloom-l" cx="0" cy="0" rx="42" ry="15" fill="url(#emblem-sweep-bloom-grad)"/>
+              <ellipse id="emblem-bloom-r" cx="0" cy="0" rx="42" ry="15" fill="url(#emblem-sweep-bloom-grad)"/>
+            </mask>
+          </defs>
+          <g class="emblem-ambient-layer" mask="url(#emblem-ambient-mask)">
+            <use href="#emblem-glow-path" class="emblem-ambient-bloom"/>
+            <use href="#emblem-glow-path" class="emblem-ambient-rim"/>
+          </g>
+          <g class="emblem-sweep-layer" id="emblem-sweep-layer">
+            <use href="#emblem-glow-path" class="emblem-sweep-bloom" mask="url(#emblem-sweep-bloom-mask)"/>
+            <use href="#emblem-glow-path" class="emblem-sweep-rim" mask="url(#emblem-sweep-rim-mask)"/>
+          </g>
+        </svg>
         </button>
       </div>
 
