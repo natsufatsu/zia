@@ -1,0 +1,274 @@
+/* ---------- Dia-style top-bar [◫ Add] pill & floating Add popover ---------- */
+:root:not([zen-little-window="true"]):not([inDOMFullscreen="true"]):not([popup-window]) {
+  & #zia-add-pane-btn {
+    appearance: none;
+    flex: none;
+    align-self: center;
+    height: 24px;
+    padding: 0 10px 0 8px;
+    margin-inline: 5px 6px;
+    border: 0;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    background: color-mix(in srgb, var(--zia-chat-accent, #c46a82) 76%, rgba(255, 255, 255, 0.14));
+    color: #ffffff;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 560;
+    line-height: 1;
+    letter-spacing: -0.005em;
+    cursor: pointer;
+    -moz-window-dragging: no-drag;
+    transition: filter 140ms ease, transform 140ms cubic-bezier(0.22, 1.12, 0.36, 1), background-color 220ms ease;
+  }
+
+  & #zia-add-pane-btn:hover {
+    filter: brightness(1.09);
+  }
+
+  & #zia-add-pane-btn:active {
+    transform: scale(0.96);
+  }
+
+  & #zia-add-pane-btn svg {
+    flex: none;
+    display: block;
+    opacity: 0.94;
+  }
+}
+
+:root[zen-single-toolbar="true"] #zia-add-pane-btn,
+:root[zia-split="true"] #zia-add-pane-btn {
+  display: none !important;
+}
+
+/* Floating Add popover anchored beneath [◫ Add] (matches Dia Image 1) */
+#zia-add-popover {
+  position: fixed;
+  z-index: 9999;
+  width: 344px;
+  padding: 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--zia-chat-surface, #323136) 94%, rgba(28, 28, 32, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.46),
+    0 2px 10px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(28px) saturate(1.15);
+  color: rgba(255, 255, 255, 0.92);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transform-origin: top right;
+  animation: zia-add-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+#zia-add-popover[hidden] {
+  display: none !important;
+}
+
+:root[zia-light] #zia-add-popover {
+  background: rgba(250, 250, 252, 0.95);
+  border-color: rgba(20, 24, 34, 0.12);
+  box-shadow:
+    0 20px 46px rgba(15, 20, 32, 0.18),
+    0 2px 8px rgba(15, 20, 32, 0.08);
+  color: rgba(20, 22, 30, 0.92);
+}
+
+@keyframes zia-add-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.zia-add-popover-arrow {
+  position: absolute;
+  top: -6px;
+  left: var(--zia-add-arrow-x, 280px);
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: inherit;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+:root[zia-light] .zia-add-popover-arrow {
+  border-color: rgba(20, 24, 34, 0.12);
+}
+
+.zia-add-popover-input-wrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 6px 0 13px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1.5px solid color-mix(in srgb, var(--zia-chat-accent, #c46a82) 52%, rgba(255, 255, 255, 0.16));
+}
+
+:root[zia-light] .zia-add-popover-input-wrap {
+  background: rgba(20, 24, 34, 0.05);
+}
+
+.zia-add-popover-input {
+  appearance: none !important;
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.zia-add-popover-input::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+:root[zia-light] .zia-add-popover-input::placeholder {
+  color: rgba(20, 22, 30, 0.45);
+}
+
+.zia-add-popover-send {
+  appearance: none;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.zia-add-popover-send:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+:root[zia-light] .zia-add-popover-send {
+  background: rgba(20, 24, 34, 0.08);
+}
+
+.zia-add-popover-grid {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.zia-add-tile {
+  appearance: none;
+  width: 102px;
+  padding: 10px 8px 9px;
+  border: 0;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.075);
+  color: inherit;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 150ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.zia-add-tile:hover {
+  background: rgba(255, 255, 255, 0.13);
+  transform: translateY(-1px);
+}
+
+.zia-add-tile:active {
+  transform: scale(0.97);
+}
+
+:root[zia-light] .zia-add-tile {
+  background: rgba(20, 24, 34, 0.055);
+}
+
+:root[zia-light] .zia-add-tile:hover {
+  background: rgba(20, 24, 34, 0.1);
+}
+
+.zia-add-tile-art {
+  height: 52px;
+  display: grid;
+  place-items: center;
+}
+
+.zia-chat-sticker-svg {
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.28));
+}
+
+.zia-chat-sticker-bubble {
+  fill: color-mix(in srgb, var(--zia-chat-accent, #a83c54) 76%, #4a1e2a);
+  stroke: rgba(255, 255, 255, 0.94);
+  stroke-width: 2.8px;
+  stroke-linejoin: round;
+}
+
+.zia-chat-sticker-label {
+  fill: rgba(255, 255, 255, 0.95);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.zia-add-tile-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: inherit;
+}
+
+/* ---------- Chat split-pane bar styling (matches Dia Image 2 & Image 3) ---------- */
+.zia-pane-bar[zia-chat-pane="true"] {
+  background-color: transparent !important;
+  border-bottom-color: transparent !important;
+  border-top-color: transparent !important;
+}
+
+.zia-pane-bar[zia-chat-pane="true"] :is(.zia-pane-back, .zia-pane-forward, .zia-pane-reload, .zia-pane-address-actions, .zia-pane-extensions, .zia-pane-actions-sep) {
+  display: none !important;
+}
+
+.zia-pane-bar[zia-chat-pane="true"] .zia-pane-address {
+  pointer-events: none;
+  padding-inline-start: 4px;
+}
+
+.zia-pane-bar[zia-chat-pane="true"] .zia-pane-host {
+  font-weight: 580;
+}
+
+.browserContainer:has(> .zia-pane-bar[zia-chat-pane="true"]) > .browserStack {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}

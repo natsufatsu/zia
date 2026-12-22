@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>New Chat</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e6e8ec' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="chat.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <div class="backdrop-wash"></div>
+    <div class="backdrop-seam"></div>
+  </div>
+
+  <main class="chat-shell" id="chat-shell">
+    <!-- Scrollable message feed (shown once conversation begins) -->
+    <div class="chat-feed" id="chat-feed" hidden aria-live="polite"></div>
+
+    <!-- Dia-style empty state with workspace tab icons + sibling tab prompt -->
+    <section class="chat-empty" id="chat-empty" aria-label="New chat">
+      <div class="context-icons" id="context-icons" aria-hidden="true"></div>
+      <h1 class="empty-title" id="empty-title">Ask a question</h1>
+      <p class="empty-sub">Zia will use context from this workspace and anywhere else you're working to get you an answer.</p>
+    </section>
+
+    <!-- Bottom Dia-style composer card (matches Zia New Tab composer & border sweep) -->
+    <div class="composer-dock">
+      <section class="composer" id="composer" aria-label="Chat composer">
+        <svg class="composer-sweep" id="composer-sweep" aria-hidden="true">
+          <defs>
+            <radialGradient id="chat-sweep-rim-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="22%" stop-color="#ffffff" stop-opacity="0.72"/>
+              <stop offset="48%" stop-color="#ffffff" stop-opacity="0.28"/>
+              <stop offset="74%" stop-color="#ffffff" stop-opacity="0.06"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="chat-sweep-bloom-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+              <stop offset="26%" stop-color="#ffffff" stop-opacity="0.64"/>
+              <stop offset="56%" stop-color="#ffffff" stop-opacity="0.22"/>
+              <stop offset="82%" stop-color="#ffffff" stop-opacity="0.04"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </radialGradient>
+            <filter id="chat-sweep-bloom-blur" x="-30%" y="-120%" width="160%" height="340%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="5.5"/>
+            </filter>
+            <mask id="chat-sweep-rim-mask" maskUnits="userSpaceOnUse">
+              <ellipse id="sweep-rim-l" cx="0" cy="0" rx="115" ry="26" fill="url(#chat-sweep-rim-grad)"/>
+              <ellipse id="sweep-rim-r" cx="0" cy="0" rx="115" ry="26" fill="url(#chat-sweep-rim-grad)"/>
+            </mask>
+            <mask id="chat-sweep-bloom-mask" maskUnits="userSpaceOnUse">
+              <ellipse id="sweep-bloom-l" cx="0" cy="0" rx="150" ry="32" fill="url(#chat-sweep-bloom-grad)"/>
+              <ellipse id="sweep-bloom-r" cx="0" cy="0" rx="150" ry="32" fill="url(#chat-sweep-bloom-grad)"/>
+            </mask>
+          </defs>
+          <rect class="sweep-bloom-rect" id="sweep-bloom-rect" mask="url(#chat-sweep-bloom-mask)"/>
+          <rect class="sweep-rim-rect" id="sweep-rim-rect" mask="url(#chat-sweep-rim-mask)"/>
+        </svg>
+
+        <div class="attachments" id="attachments" hidden></div>
+
+        <div class="composer-row">
+          <textarea
+            id="chat-input"
+            class="chat-input"
+            rows="1"
+            placeholder="What do you want to know?"
+            aria-label="Ask anything"
+            autocomplete="off"
+            spellcheck="true"
+          ></textarea>
+
+          <div class="composer-actions">
+            <input type="file" id="chat-file-input" accept="image/*" hidden>
+            <button type="button" class="icon-btn" id="attach-btn" title="Attach image" aria-label="Attach image">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 5v14"/>
+                <path d="M5 12h14"/>
+              </svg>
+            </button>
+            <button type="button" class="icon-btn vision-btn" id="vision-btn" aria-pressed="false" title="Include tab screenshot (UI preview)" aria-label="Include tab screenshot">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="2.7"/>
+              </svg>
+            </button>
+            <button type="button" class="send-btn" id="send-btn" aria-label="Send message" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 19V5"/>
+                <path d="m6 11 6-6 6 6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="chat.js"></script>
+</body>
+</html>

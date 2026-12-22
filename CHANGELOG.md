@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.155] — 2026-12-22
+
+### Added
+- **Dia-style top-bar `Add` button, popover, and native split-tab Chat UI** ([`src/js/28z-chat-pane.js`](src/js/28z-chat-pane.js), [`src/css/28z-chat-pane.css`](src/css/28z-chat-pane.css), [`chat/index.html`](chat/index.html), [`chat/chat.css`](chat/chat.css), [`chat/chat.js`](chat/chat.js), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`src/js/11-split-panes.js`](src/js/11-split-panes.js), [`src/js/29-start.js`](src/js/29-start.js)):
+  - Added a workspace-accented **`[◫ Add]`** pill in the top toolbar right next to pinned extensions, opening a frosted Dia-style popover with a quick-prompt input and **Chat** (`Ask Zia`) tile.
+  - Opens Chat as a real Zen split tab (`gZenViewSplitter.splitTabs`), inheriting native split-pane rearranging (6-dot drag grip + FLIP swap), resizing, unsplitting (`—`), and closing (`×`), with a seamless transparent **`Chat / New Chat`** header that updates live to your conversation title.
+  - Reuses Zia's New Tab workspace transparency, gradient backdrop, light/dark palette, matte composer card, border glow sweep, image attachments (`+` / paste / drag-and-drop), Vision toggle UI, workspace tab favicons, and sibling-tab prompt header (functional UI only; AI backend wiring deferred).
+
 ## [2.122.154] — 2026-12-22
 
 ### Fixed

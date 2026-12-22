@@ -1296,6 +1296,9 @@
       pushSettingsToNewTab(doc, settings);
     }
     applyNewTabToolbarColor(theme);
+    if (typeof broadcastToZiaChats === "function") {
+      broadcastToZiaChats(theme);
+    }
   }
 
   function syncNewTabBrowserTransparency(browser, uriOverride = null) {
@@ -1303,7 +1306,8 @@
       return false;
     }
     const targetUri = uriOverride || browser.currentURI;
-    const shouldBeTransparent = newTabDiaPageEnabled() && isZiaNewTab(targetUri);
+    const isChat = typeof isZiaChat === "function" && isZiaChat(targetUri);
+    const shouldBeTransparent = isChat || (newTabDiaPageEnabled() && isZiaNewTab(targetUri));
     if (shouldBeTransparent) {
       if (!browser.hasAttribute("zia-transparent-newtab")) {
         browser.setAttribute("zia-transparent-newtab", "true");
@@ -1321,7 +1325,10 @@
   function applyNewTabToolbarColor(theme = null) {
     const wrapper = document.getElementById("zen-appcontent-wrapper");
     const browser = gBrowser?.selectedBrowser;
-    const onNewTab = !!browser && isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled();
+    const onNewTab =
+      !!browser &&
+      ((isZiaNewTab(browser.currentURI) && newTabDiaPageEnabled()) ||
+        (typeof isZiaChat === "function" && isZiaChat(browser.currentURI)));
     if (wrapper) {
       if (onNewTab) {
         wrapper.setAttribute("zia-on-newtab", "true");
@@ -2223,11 +2230,14 @@
   }
 
   function broadcastNewTabTheme() {
+    const theme = currentNewTabTheme();
+    if (typeof broadcastToZiaChats === "function") {
+      broadcastToZiaChats(theme);
+    }
     if (!ZIA_NEWTAB_DOCS.size) {
-      applyNewTabToolbarColor();
+      applyNewTabToolbarColor(theme);
       return;
     }
-    const theme = currentNewTabTheme();
     for (const doc of [...ZIA_NEWTAB_DOCS]) {
       if (!doc.defaultView || doc.defaultView.closed) {
         ZIA_NEWTAB_DOCS.delete(doc);

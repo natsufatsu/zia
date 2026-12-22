@@ -1015,6 +1015,7 @@
     safely("watchMultiview", watchMultiview);
     safely("watchNewTabPage", watchNewTabPage);
     safely("watchZiaNewTabPage", watchZiaNewTabPage);
+    safely("watchZiaChatPane", watchZiaChatPane);
     safely("watchUrlbarWindowDrag", () => watchUrlbarWindowDrag(urlbar));
     safely("createWorkspaceSlot", createWorkspaceSlot);
     safely("watchTabAnimations", watchTabAnimations);
