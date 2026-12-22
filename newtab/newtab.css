@@ -121,22 +121,27 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: var(--nt-bg-base);
+  background: transparent;
   color: var(--nt-text);
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
-/* ---------- Calm matte workspace-tinted backdrop ---------- */
+/* ---------- Calm matte workspace-tinted backdrop with subtle Dia transparency ---------- */
 .backdrop {
   position: fixed;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
+  opacity: 0.78;
   background:
     linear-gradient(180deg, var(--nt-space-a) 0%, var(--nt-bg-base) 56%, var(--nt-space-b) 100%);
+}
+
+:root[data-theme="light"] .backdrop {
+  opacity: 0.84;
 }
 
 .backdrop-wash {

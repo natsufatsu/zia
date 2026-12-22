@@ -61,8 +61,13 @@
     transition: background-color var(--zia-color-fade) ease, border-color var(--zia-color-fade) ease !important;
   }
 
-  &:not([zia-theme-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    background-color: color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) 78%, transparent) !important;
     border-bottom-color: transparent !important;
+  }
+
+  &[zia-light]:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+    background-color: color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) 84%, transparent) !important;
   }
 
   & #zen-appcontent-wrapper[zia-color-snap="true"] #zen-appcontent-navbar-wrapper {

@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.136] — 2026-12-22
+
+### Changed
+- **Subtle Dia-style transparency on Zia's new tab card while preserving exact matte colors** ([`newtab/newtab.css`](newtab/newtab.css), [`src/css/01-page-card-and-toolbar.css`](src/css/01-page-card-and-toolbar.css), [`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js)):
+  - Set `html, body` transparent and `.backdrop` to `opacity: 0.78` (`0.84` in light mode) so Zen's real frosted window backdrop breathes gently through without altering the matte workspace palette or the opaque `.composer` search box.
+  - Matched `#zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper` to `color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) 78%, transparent)` (`84%` light) for zero seam between toolbar and new tab canvas.
+  - Added `syncNewTabBrowserTransparency()` (`transparent="true"` / `zia-transparent-newtab="true"`) across freshly loaded and preloaded new tabs (`Sol` and container-backed workspaces), clearing immediately on navigating away to regular websites and on `unload`.
+
 ## [2.122.135] — 2026-12-22
 
 ### Changed

@@ -309,6 +309,26 @@
     return theme;
   }
 
+  function syncNewTabBrowserTransparency(browser, uriOverride = null) {
+    if (!browser) {
+      return false;
+    }
+    const targetUri = uriOverride || browser.currentURI;
+    const shouldBeTransparent = newTabDiaPageEnabled() && isZiaNewTab(targetUri);
+    if (shouldBeTransparent) {
+      if (!browser.hasAttribute("zia-transparent-newtab")) {
+        browser.setAttribute("zia-transparent-newtab", "true");
+      }
+      if (browser.getAttribute("transparent") !== "true") {
+        browser.setAttribute("transparent", "true");
+      }
+    } else if (browser.hasAttribute("zia-transparent-newtab")) {
+      browser.removeAttribute("zia-transparent-newtab");
+      browser.removeAttribute("transparent");
+    }
+    return shouldBeTransparent;
+  }
+
   function applyNewTabToolbarColor(theme = null) {
     const wrapper = document.getElementById("zen-appcontent-wrapper");
     const browser = gBrowser?.selectedBrowser;
@@ -1621,6 +1641,7 @@
       return;
     }
     ZIA_NEWTAB_DOCS.add(doc);
+    syncNewTabBrowserTransparency(doc.defaultView?.browsingContext?.embedderElement);
 
     const onRequest = async (event) => {
       let msg;
@@ -1833,6 +1854,7 @@
               if (st) {
                 st.urlbarFocused = false;
               }
+              syncNewTabBrowserTransparency(pre, ZIA_NEWTAB_URL);
             }
           } catch {}
           return res;
@@ -1885,6 +1907,7 @@
             triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
           });
           browser.docShellIsActive = false;
+          syncNewTabBrowserTransparency(browser, ZIA_NEWTAB_URL);
           if (!focusAddressBarOnNewTab()) {
             const st = window.gURLBar?.getBrowserState?.(browser);
             if (st) {
@@ -2050,7 +2073,9 @@
 
     const onTabSelect = (event) => {
       const tab = event?.target;
-      const doc = tab?.linkedBrowser?.contentDocument;
+      const browser = tab?.linkedBrowser;
+      syncNewTabBrowserTransparency(browser);
+      const doc = browser?.contentDocument;
       if (!doc || !isZiaNewTab(doc.documentURI)) {
         return;
       }
@@ -2145,13 +2170,29 @@
     };
     Services.obs.addObserver(onSearchEngineModified, "browser-search-engine-modified");
 
+    const transparencyListener = {
+      onLocationChange(browser, _webProgress, _request, location, flags) {
+        if (flags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
+          return;
+        }
+        syncNewTabBrowserTransparency(browser, location);
+        if (browser === gBrowser?.selectedBrowser) {
+          applyNewTabToolbarColor();
+        }
+      },
+    };
+    gBrowser.addTabsProgressListener(transparencyListener);
+
     // Attach to any Zia new tab already loaded in this window
     for (const tab of gBrowser.tabs || []) {
-      const doc = tab.linkedBrowser?.contentDocument;
+      const browser = tab.linkedBrowser;
+      syncNewTabBrowserTransparency(browser);
+      const doc = browser?.contentDocument;
       if (doc && isZiaNewTab(doc.documentURI)) {
         attachZiaNewTabDoc(doc);
       }
     }
+    applyNewTabToolbarColor();
     if (newTabDiaPageEnabled()) {
       const activeSpace = newTabSpaceId(null);
       loadNewTabShortcuts(activeSpace).catch(() => {});
@@ -2165,12 +2206,20 @@
         clearTimeout(replenishTimer);
         preload?.dropContainerPreload?.();
         gBrowser.tabContainer.removeEventListener("TabSelect", onTabSelect);
+        gBrowser.removeTabsProgressListener(transparencyListener);
         Services.obs.removeObserver(onDocument, "document-element-inserted");
         Services.obs.removeObserver(onSearchEngineModified, "browser-search-engine-modified");
         window.removeEventListener("ZenWorkspacesUIUpdate", onWsUiUpdate);
         wsTabObserver.disconnect();
         rootObserver.disconnect();
         bgObserver?.disconnect();
+        for (const tab of gBrowser.tabs || []) {
+          const browser = tab.linkedBrowser;
+          if (browser?.hasAttribute("zia-transparent-newtab")) {
+            browser.removeAttribute("zia-transparent-newtab");
+            browser.removeAttribute("transparent");
+          }
+        }
         if (addedInitialPage) {
           try {
             const initial = window.gInitialPages;
