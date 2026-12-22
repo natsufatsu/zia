@@ -20,6 +20,8 @@
   const ZIA_NEWTAB_SUGGEST_CTRLS = new WeakMap();
   const ZIA_NEWTAB_URLBAR_SESSIONS = new WeakMap();
   const ZIA_NEWTAB_ENGINE_ICONS = new Map();
+  const ZIA_NEWTAB_SITE_ICONS = new Map();
+  const ZIA_NEWTAB_SITE_ICON_PENDING = new Map();
   let cachedNativeUrlbarPromise = null;
 
   async function getNativeUrlbarModules() {
@@ -153,7 +155,158 @@
     }
   }
 
-  function resolveNativeSiteSearchHint(mods, typed, autofillValue, nativeResults) {
+  function siteSearchOrigin(site) {
+    if (site?.searchUrl) {
+      try {
+        return new URL(site.searchUrl).origin + "/";
+      } catch {
+        // fall through
+      }
+    }
+    return site?.domains?.[0] ? `https://${site.domains[0]}/` : null;
+  }
+
+  function siteSearchCandidateHosts(site) {
+    const hosts = [];
+    const add = (raw) => {
+      const h = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+      if (h && !hosts.includes(h)) {
+        hosts.push(h);
+      }
+    };
+    if (site?.searchUrl) {
+      try {
+        add(new URL(site.searchUrl).host);
+      } catch {
+        // ignore invalid searchUrl
+      }
+    }
+    for (const d of site?.domains || []) {
+      const clean = String(d || "").trim().toLowerCase().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+      if (!clean) {
+        continue;
+      }
+      add(clean);
+      if (!clean.startsWith("www.")) {
+        add(`www.${clean}`);
+      }
+    }
+    return hosts;
+  }
+
+  function siteMatchesUrl(site, url) {
+    if (!site || !url) {
+      return false;
+    }
+    try {
+      const host = new URL(url).host.toLowerCase();
+      const bare = host.replace(/^www\./, "");
+      if (site.searchUrl && new URL(site.searchUrl).host.toLowerCase() === host) {
+        return true;
+      }
+      return (site.domains || []).some((d) => {
+        const clean = String(d || "").toLowerCase().replace(/^www\./, "");
+        return clean === host || clean === bare;
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  function getZenSiteIconSync(site, autofill) {
+    if (!site) {
+      return null;
+    }
+    if (ZIA_NEWTAB_SITE_ICONS.has(site.id)) {
+      const cached = ZIA_NEWTAB_SITE_ICONS.get(site.id);
+      if (cached) {
+        return cached;
+      }
+    }
+    if (autofill?.icon && siteMatchesUrl(site, autofill.url)) {
+      return autofill.icon;
+    }
+    const origin = siteSearchOrigin(site);
+    return origin ? `page-icon:${origin}` : null;
+  }
+
+  function pushSearchModeIconUpdate(doc, searchModeKey, searchModeIcon) {
+    if (!doc || !searchModeKey || !searchModeIcon || !ZIA_NEWTAB_DOCS.has(doc)) {
+      return;
+    }
+    pushNativeQueryUpdate(doc, { searchModeKey, searchModeIcon });
+  }
+
+  function warmZenSiteIcon(site, doc) {
+    if (!site?.id) {
+      return Promise.resolve(null);
+    }
+    if (ZIA_NEWTAB_SITE_ICONS.has(site.id)) {
+      const cached = ZIA_NEWTAB_SITE_ICONS.get(site.id);
+      if (cached && doc) {
+        pushSearchModeIconUpdate(doc, `zenSite:${site.id}`, cached);
+      }
+      return Promise.resolve(cached);
+    }
+    let pending = ZIA_NEWTAB_SITE_ICON_PENDING.get(site.id);
+    if (!pending) {
+      pending = (async () => {
+        const hosts = siteSearchCandidateHosts(site);
+        let icon = null;
+        for (const host of hosts) {
+          icon = await newTabFaviconFor(`https://${host}/`);
+          if (icon) {
+            break;
+          }
+        }
+        if (!icon && hosts.length) {
+          try {
+            const db = await getNewTabQueryDB();
+            for (const host of hosts) {
+              const rows = await db.executeCached(
+                `SELECT p.url
+                 FROM moz_origins o
+                 JOIN moz_places p ON p.origin_id = o.id
+                 WHERE o.host = :host AND o.prefix = 'https://'
+                 ORDER BY p.frecency DESC
+                 LIMIT 6`,
+                { host }
+              );
+              for (const row of rows) {
+                const candidateUrl = row.getResultByName("url");
+                if (!candidateUrl) {
+                  continue;
+                }
+                icon = await newTabFaviconFor(candidateUrl);
+                if (icon) {
+                  break;
+                }
+              }
+              if (icon) {
+                break;
+              }
+            }
+          } catch {
+            // ignore subpage favicon fallback errors
+          }
+        }
+        ZIA_NEWTAB_SITE_ICONS.set(site.id, icon || null);
+        ZIA_NEWTAB_SITE_ICON_PENDING.delete(site.id);
+        return icon || null;
+      })();
+      ZIA_NEWTAB_SITE_ICON_PENDING.set(site.id, pending);
+    }
+    if (doc) {
+      pending.then((icon) => {
+        if (icon) {
+          pushSearchModeIconUpdate(doc, `zenSite:${site.id}`, icon);
+        }
+      }).catch(() => {});
+    }
+    return pending;
+  }
+
+  function resolveNativeSiteSearchHint(mods, typed, autofill, nativeResults) {
     const rawTyped = typeof typed === "string" ? typed.trim() : "";
     if (!rawTyped) {
       return null;
@@ -170,8 +323,9 @@
             name: kwMatch.name,
             label: `Search ${kwMatch.name}`,
             color: kwMatch.color || null,
-            icon: kwMatch.domains?.[0] ? `page-icon:https://${kwMatch.domains[0]}/` : null,
+            icon: getZenSiteIconSync(kwMatch, autofill),
             triggerType: "keyword",
+            _site: kwMatch,
           };
         }
         if (kwMatch?.engineName) {
@@ -186,7 +340,7 @@
           };
         }
         // Next check domain match against the autofilled URL or typed domain (e.g. "you" -> "youtube.com/")
-        const domainCandidate = autofillValue || rawTyped;
+        const domainCandidate = autofill?.value || rawTyped;
         const domMatch = zss.match("", domainCandidate);
         if (domMatch?.id && domMatch?.searchUrl) {
           return {
@@ -195,8 +349,9 @@
             name: domMatch.name,
             label: `Search ${domMatch.name}`,
             color: domMatch.color || null,
-            icon: domMatch.domains?.[0] ? `page-icon:https://${domMatch.domains[0]}/` : null,
+            icon: getZenSiteIconSync(domMatch, autofill),
             triggerType: "domain",
+            _site: domMatch,
           };
         }
         if (domMatch?.engineName) {
@@ -231,7 +386,7 @@
     return null;
   }
 
-  function serializeNativeResults(mods, session, queryContext, typed, searchMode) {
+  function serializeNativeResults(mods, doc, session, queryContext, typed, searchMode) {
     const RT = mods.UrlbarShared.RESULT_TYPE;
     const RS = mods.UrlbarShared.RESULT_SOURCE;
     const results = Array.isArray(queryContext?.results) ? queryContext.results : [];
@@ -256,12 +411,22 @@
       }
     }
 
-    const siteSearchHint = !searchMode
-      ? resolveNativeSiteSearchHint(mods, typed, autofill?.value || "", results)
+    const rawHint = !searchMode
+      ? resolveNativeSiteSearchHint(mods, typed, autofill, results)
       : null;
-
-    if (siteSearchHint?.mode === "engine" && siteSearchHint.engineName && !siteSearchHint.icon) {
-      getEngineIconUrlCached(siteSearchHint.engineName).catch(() => {});
+    let siteSearchHint = null;
+    if (rawHint) {
+      const { _site, ...cleanHint } = rawHint;
+      siteSearchHint = cleanHint;
+      if (rawHint.mode === "zenSite" && _site && !ZIA_NEWTAB_SITE_ICONS.has(_site.id)) {
+        warmZenSiteIcon(_site, doc).catch(() => {});
+      } else if (rawHint.mode === "engine" && rawHint.engineName && !rawHint.icon) {
+        getEngineIconUrlCached(rawHint.engineName).then((icon) => {
+          if (icon) {
+            pushSearchModeIconUpdate(doc, `engine:${rawHint.engineName}`, icon);
+          }
+        }).catch(() => {});
+      }
     }
 
     const SKIP_PROVIDERS = new Set([
@@ -459,7 +624,7 @@
           if (qc._ziaSeq !== session.activeSeq) {
             return;
           }
-          const serialized = serializeNativeResults(mods, session, qc, session.typed, session.searchMode);
+          const serialized = serializeNativeResults(mods, doc, session, qc, session.typed, session.searchMode);
           pushNativeQueryUpdate(doc, {
             seq: session.activeSeq,
             done: false,
@@ -470,7 +635,7 @@
           if (qc._ziaSeq !== session.activeSeq) {
             return;
           }
-          const serialized = serializeNativeResults(mods, session, qc, session.typed, session.searchMode);
+          const serialized = serializeNativeResults(mods, doc, session, qc, session.typed, session.searchMode);
           pushNativeQueryUpdate(doc, {
             seq: session.activeSeq,
             done: true,
@@ -504,7 +669,11 @@
       if (site) {
         const cleanQ = q.trim();
         const url = session.mods.ZenSiteSearch.urlFor(site, cleanQ);
-        const icon = site.domains?.[0] ? `page-icon:https://${site.domains[0]}/` : null;
+        const icon = getZenSiteIconSync(site, null);
+        const cachedIcon = ZIA_NEWTAB_SITE_ICONS.get(site.id) || null;
+        if (!ZIA_NEWTAB_SITE_ICONS.has(site.id)) {
+          warmZenSiteIcon(site, doc).catch(() => {});
+        }
         const items = [
           {
             nativeId: "zenSite:0",
@@ -523,9 +692,19 @@
           items,
           autofill: null,
           siteSearchHint: null,
+          searchModeKey: cachedIcon ? `zenSite:${site.id}` : null,
+          searchModeIcon: cachedIcon,
         });
         return { ok: true };
       }
+    }
+
+    if (searchMode?.mode === "engine" && searchMode.engineName && !ZIA_NEWTAB_ENGINE_ICONS.get(searchMode.engineName)) {
+      getEngineIconUrlCached(searchMode.engineName).then((icon) => {
+        if (icon) {
+          pushSearchModeIconUpdate(doc, `engine:${searchMode.engineName}`, icon);
+        }
+      }).catch(() => {});
     }
 
     const browser = doc.defaultView?.browsingContext?.embedderElement || session.browser;

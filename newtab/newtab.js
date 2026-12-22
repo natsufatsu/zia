@@ -1368,10 +1368,32 @@
   }
 
   function handleNativeQueryUpdate(data) {
-    if (!data || data.seq !== querySeq || attachedImage) {
+    if (!data || attachedImage) {
       return;
     }
-    const list = Array.isArray(data.items) ? data.items : [];
+    if (data.searchModeKey && data.searchModeIcon) {
+      if (activeSearchMode) {
+        const curKey = activeSearchMode.mode === "zenSite"
+          ? `zenSite:${activeSearchMode.siteId}`
+          : `engine:${activeSearchMode.engineName}`;
+        if (data.searchModeKey === curKey && data.searchModeIcon !== activeSearchMode.icon) {
+          activeSearchMode.icon = data.searchModeIcon;
+          renderSearchModePill();
+        }
+      }
+      if (activeSiteSearchHint) {
+        const hintKey = activeSiteSearchHint.mode === "zenSite"
+          ? `zenSite:${activeSiteSearchHint.siteId}`
+          : `engine:${activeSiteSearchHint.engineName}`;
+        if (data.searchModeKey === hintKey) {
+          activeSiteSearchHint.icon = data.searchModeIcon;
+        }
+      }
+    }
+    if (!Array.isArray(data.items) || data.seq !== querySeq) {
+      return;
+    }
+    const list = data.items;
     activeSiteSearchHint = data.siteSearchHint || null;
     renderSiteSearchHint();
     const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;

@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.147] — 2026-12-22
+
+### Fixed
+- **Show real site favicons in the new tab search mode pill and site-search row** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Resolved `ZenSiteSearch` icons from `new URL(site.searchUrl).origin + "/"` (and matching autofill icon) instead of bare `domains[0]`, fixing the fallback globe icon on sites whose favicons live on `www.`/`open.`/`en.` subdomains (YouTube, Reddit, Spotify, etc.).
+  - Added cached favicon resolution with an indexed `moz_origins` + `moz_places` subpage fallback (covering sites like Twitch, Wikipedia, and Hacker News without a root icon) and live pill/hint icon updates once cached or when a search engine icon finishes loading.
+
 ## [2.122.146] — 2026-12-22
 
 ### Changed
