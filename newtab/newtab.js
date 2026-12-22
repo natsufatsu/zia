@@ -12,6 +12,17 @@
 
   const root = document.documentElement;
   const composer = document.getElementById("composer");
+  const composerSweep = document.getElementById("composer-sweep");
+  const sweepPathsLeft = [
+    document.getElementById("sweep-bloom-l"),
+    document.getElementById("sweep-glow-l"),
+    document.getElementById("sweep-core-l"),
+  ];
+  const sweepPathsRight = [
+    document.getElementById("sweep-bloom-r"),
+    document.getElementById("sweep-glow-r"),
+    document.getElementById("sweep-core-r"),
+  ];
   const leadingIcon = document.getElementById("leading-icon");
   const input = document.getElementById("search-input");
   const addImageBtn = document.getElementById("add-image-btn");
@@ -50,6 +61,56 @@
   let isComposing = false;
   let currentLeadingUrl = null;
   let attachedImage = null; // { name, mimeType, dataUrl, base64 }
+  let sweepPlayed = false;
+  let sweepEndTimer = 0;
+
+  function stopComposerSweep() {
+    if (!composerSweep) {
+      return;
+    }
+    clearTimeout(sweepEndTimer);
+    sweepEndTimer = 0;
+    composerSweep.classList.remove("sweeping");
+  }
+
+  function playComposerSweep() {
+    if (
+      sweepPlayed ||
+      !composerSweep ||
+      !composer ||
+      document.visibilityState !== "visible" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ) {
+      return;
+    }
+    const w = composer.offsetWidth;
+    const h = composer.offsetHeight;
+    if (w < 40 || h < 40) {
+      return;
+    }
+    sweepPlayed = true;
+    const cx = w / 2;
+    const x0 = 0.5;
+    const y0 = 0.5;
+    const x1 = w - 0.5;
+    const y1 = h - 0.5;
+    const r = Math.min(19.5, (h - 1) / 2, (w - 1) / 2);
+    const dLeft = `M ${cx} ${y1} L ${x0 + r} ${y1} A ${r} ${r} 0 0 1 ${x0} ${y1 - r} L ${x0} ${y0 + r} A ${r} ${r} 0 0 1 ${x0 + r} ${y0} L ${cx} ${y0}`;
+    const dRight = `M ${cx} ${y1} L ${x1 - r} ${y1} A ${r} ${r} 0 0 0 ${x1} ${y1 - r} L ${x1} ${y0 + r} A ${r} ${r} 0 0 0 ${x1 - r} ${y0} L ${cx} ${y0}`;
+    composerSweep.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    for (const p of sweepPathsLeft) {
+      p?.setAttribute("d", dLeft);
+    }
+    for (const p of sweepPathsRight) {
+      p?.setAttribute("d", dRight);
+    }
+    composerSweep.classList.remove("sweeping");
+    requestAnimationFrame(() => {
+      composerSweep.classList.add("sweeping");
+      clearTimeout(sweepEndTimer);
+      sweepEndTimer = setTimeout(stopComposerSweep, 920);
+    });
+  }
 
   function request(type, payload = {}) {
     const id = nextReqId++;
@@ -105,6 +166,15 @@
 
   document.addEventListener("ZiaNewTab:Focus", () => {
     input?.focus();
+    if (!sweepPlayed && document.visibilityState === "visible") {
+      requestAnimationFrame(playComposerSweep);
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!sweepPlayed && document.visibilityState === "visible") {
+      requestAnimationFrame(playComposerSweep);
+    }
   });
 
   function applyTheme(theme) {
@@ -236,6 +306,7 @@
     chip.append(thumb, name, remove);
     attachmentsEl.append(chip);
     attachmentsEl.hidden = false;
+    stopComposerSweep();
     hideResults();
     updatePlaceholder();
     updateSendState();
@@ -633,6 +704,7 @@
       resultsEl.append(row);
     });
     resultsWrap.hidden = false;
+    stopComposerSweep();
     input.setAttribute("aria-expanded", "true");
     updateSendState();
   }
@@ -1245,6 +1317,9 @@
       }
     } else if (!shortcutsSig) {
       renderShortcuts();
+    }
+    if (!sweepPlayed && document.visibilityState === "visible") {
+      requestAnimationFrame(playComposerSweep);
     }
   }
 

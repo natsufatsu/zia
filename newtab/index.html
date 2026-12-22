@@ -126,6 +126,27 @@
       <!-- Dia-style flat matte translucent composer card (anchored so expansion only grows downward) -->
       <div class="composer-slot">
         <section class="composer" id="composer" aria-label="Search or enter address">
+        <svg class="composer-sweep" id="composer-sweep" aria-hidden="true">
+          <defs>
+            <filter id="composer-sweep-bloom" x="-40%" y="-120%" width="180%" height="340%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="7"/>
+            </filter>
+            <filter id="composer-sweep-glow" x="-25%" y="-70%" width="150%" height="240%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="2.4"/>
+            </filter>
+            <filter id="composer-sweep-core" x="-15%" y="-40%" width="130%" height="180%" color-interpolation-filters="sRGB">
+              <feGaussianBlur stdDeviation="0.45"/>
+            </filter>
+          </defs>
+          <g class="sweep-group">
+            <path class="sweep-path sweep-bloom" id="sweep-bloom-l" pathLength="100"/>
+            <path class="sweep-path sweep-bloom" id="sweep-bloom-r" pathLength="100"/>
+            <path class="sweep-path sweep-glow" id="sweep-glow-l" pathLength="100"/>
+            <path class="sweep-path sweep-glow" id="sweep-glow-r" pathLength="100"/>
+            <path class="sweep-path sweep-core" id="sweep-core-l" pathLength="100"/>
+            <path class="sweep-path sweep-core" id="sweep-core-r" pathLength="100"/>
+          </g>
+        </svg>
         <div class="composer-main">
           <span class="leading-icon" id="leading-icon" aria-hidden="true">
             <svg class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">

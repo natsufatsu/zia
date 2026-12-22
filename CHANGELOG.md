@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.134] — 2026-12-22
+
+### Added
+- **Dia-inspired entrance border highlight sweep on Zia's new tab search box** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Added a `pointer-events: none` SVG border overlay (`#composer-sweep`) with two mirrored rounded-rectangle half-perimeter paths (`pathLength="100"`) and three layered strokes (`sweep-bloom`, `sweep-glow`, `sweep-core`) tinted by the active space's `--nt-accent`.
+  - Runs an `840ms ease-in-out` symmetric highlight sweep (`bottom-center → split left & right → wrap up both sides → converge at top-center → fade out`) once on first visible reveal (working for both freshly loaded and preloaded new tabs), cleans back up to `display: none`, stops immediately if results/attachments expand `.composer`, and respects `prefers-reduced-motion: reduce`.
+
 ## [2.122.133] — 2026-12-19
 
 ### Fixed

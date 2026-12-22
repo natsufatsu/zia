@@ -221,6 +221,140 @@ body {
   transition: background-color 180ms var(--nt-ease), border-color 180ms var(--nt-ease);
 }
 
+/* Dia-inspired entrance highlight: ignites at bottom-center, splits symmetrically
+   around both sides, and converges at top-center before fading out. */
+.composer-sweep {
+  display: none;
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  overflow: visible;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  z-index: 3;
+}
+
+:root[data-theme="light"] .composer-sweep {
+  mix-blend-mode: normal;
+}
+
+.composer-sweep.sweeping {
+  display: block;
+}
+
+.composer-sweep .sweep-path {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.composer-sweep .sweep-bloom {
+  stroke: color-mix(in srgb, var(--nt-accent) 72%, white);
+  stroke-width: 4.5;
+  stroke-dasharray: 28 200;
+  filter: url(#composer-sweep-bloom);
+  opacity: 0;
+}
+
+.composer-sweep .sweep-glow {
+  stroke: color-mix(in srgb, var(--nt-accent) 46%, white);
+  stroke-width: 2;
+  stroke-dasharray: 20 200;
+  filter: url(#composer-sweep-glow);
+  opacity: 0;
+}
+
+.composer-sweep .sweep-core {
+  stroke: color-mix(in srgb, var(--nt-accent) 18%, white);
+  stroke-width: 1.15;
+  stroke-dasharray: 12 200;
+  filter: url(#composer-sweep-core);
+  opacity: 0;
+}
+
+:root[data-theme="light"] .composer-sweep .sweep-bloom {
+  stroke: var(--nt-accent);
+  stroke-width: 4;
+}
+
+:root[data-theme="light"] .composer-sweep .sweep-glow {
+  stroke: color-mix(in srgb, var(--nt-accent) 80%, white);
+}
+
+:root[data-theme="light"] .composer-sweep .sweep-core {
+  stroke: color-mix(in srgb, var(--nt-accent) 55%, white);
+}
+
+.composer-sweep.sweeping .sweep-bloom {
+  animation: zia-sweep-bloom 840ms ease-in-out forwards;
+}
+
+.composer-sweep.sweeping .sweep-glow {
+  animation: zia-sweep-glow 840ms ease-in-out forwards;
+}
+
+.composer-sweep.sweeping .sweep-core {
+  animation: zia-sweep-core 840ms ease-in-out forwards;
+}
+
+@keyframes zia-sweep-bloom {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.48;
+  }
+  78% {
+    opacity: 0.42;
+  }
+  100% {
+    stroke-dashoffset: -96;
+    opacity: 0;
+  }
+}
+
+@keyframes zia-sweep-glow {
+  0% {
+    stroke-dashoffset: 17;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.65;
+  }
+  80% {
+    opacity: 0.56;
+  }
+  100% {
+    stroke-dashoffset: -97;
+    opacity: 0;
+  }
+}
+
+@keyframes zia-sweep-core {
+  0% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  82% {
+    opacity: 0.72;
+  }
+  100% {
+    stroke-dashoffset: -98;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-sweep {
+    display: none !important;
+  }
+}
+
 :root[data-theme="light"] .composer:has(.results-wrap:not([hidden])),
 :root[data-theme="light"] .composer:has(.attachments:not([hidden])) {
   background: #fbfcfd;
