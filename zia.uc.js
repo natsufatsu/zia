@@ -35746,6 +35746,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         } else if (typeof splitter.splitTabs === "function") {
           splitter.splitTabs([currentTab, chatTab], "vsep", 1);
           didSplit = true;
+          try {
+            const newView = splitter.currentView >= 0 ? splitter._data?.[splitter.currentView] : null;
+            const tree = newView?.layoutTree;
+            if (tree?.children?.length === 2 && typeof splitter.applyGridLayout === "function") {
+              tree.children[0].sizeInParent = 62;
+              tree.children[1].sizeInParent = 38;
+              splitter.applyGridLayout(tree);
+            }
+          } catch {}
         }
       } catch (err) {
         noteError("chat pane: splitTabs", err);

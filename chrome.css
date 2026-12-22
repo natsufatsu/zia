@@ -12889,6 +12889,12 @@ zen-workspace-creation {
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
+
+/* Prevent in-process chrome:// browsers (Chat & New Tab) from swallowing
+   or rebasing clientX/clientY during Zen's split-pane resize drag */
+#tabbrowser-tabpanels[zen-split-resizing="true"] :is(.browserStack, browser[zia-transparent-newtab="true"]) {
+  pointer-events: none !important;
+}
 /* Zia Settings (zia.uc.js, 28u-settings-page.js), drawn as Zia draws the sidebar and its
    cards: the card as a hover card (its colour, squircle and glass edge), the sections down
    the side as tabs (the one in view lit as the selected tab), the settings as tab rows,

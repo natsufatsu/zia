@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.156] — 2026-12-22
+
+### Fixed
+- **Split-pane resizing jumping super wide when dragging over the Chat (or New Tab) pane** ([`src/css/28z-chat-pane.css`](src/css/28z-chat-pane.css), [`src/js/28z-chat-pane.js`](src/js/28z-chat-pane.js)):
+  - Disabled `pointer-events` on `.browserStack` / in-process `chrome://` browsers while `#tabbrowser-tabpanels[zen-split-resizing="true"]` is active so mousemove events stay in top-level window coordinates instead of rebasing `clientX` to the Chat pane's local origin.
+  - Defaulted newly opened Chat split panes to a comfortable **62% / 38%** Dia-style split (still freely resizable in both directions).
+
 ## [2.122.155] — 2026-12-22
 
 ### Added

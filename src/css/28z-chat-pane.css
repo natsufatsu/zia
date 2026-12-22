@@ -272,3 +272,9 @@
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
+
+/* Prevent in-process chrome:// browsers (Chat & New Tab) from swallowing
+   or rebasing clientX/clientY during Zen's split-pane resize drag */
+#tabbrowser-tabpanels[zen-split-resizing="true"] :is(.browserStack, browser[zia-transparent-newtab="true"]) {
+  pointer-events: none !important;
+}
