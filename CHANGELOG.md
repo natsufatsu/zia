@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.157] — 2026-12-22
+
+### Improved
+- **Smooth split-pane resizing (especially on high-polling-rate mice & translucent Chat panes)** ([`src/js/28z-chat-pane.js`](src/js/28z-chat-pane.js), [`src/css/28z-chat-pane.css`](src/css/28z-chat-pane.css), [`chat/chat.css`](chat/chat.css)):
+  - Coalesced Zen's split-divider `mousemove` handler to strictly one `requestAnimationFrame` per display frame and cached the panel dimension once on `mousedown` (preventing 10–16× back-to-back synchronous reflows per frame on high-polling mice).
+  - Disabled transitions and redundant nested `clip-path` masks while `[zen-split-resizing="true"]` is active, and collapsed the Chat page backdrop from 3 stacked fixed layers down to a single `contain: strict` layer.
+
 ## [2.122.156] — 2026-12-22
 
 ### Fixed

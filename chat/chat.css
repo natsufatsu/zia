@@ -78,42 +78,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- Identical frosted workspace-tinted backdrop as Zia New Tab ---------- */
+/* ---------- Identical frosted workspace-tinted backdrop as Zia New Tab (single composited layer) ---------- */
 .backdrop {
   position: fixed;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
+  contain: strict;
   opacity: var(--nt-backdrop-opacity, 0.78);
   background:
+    radial-gradient(56% 48% at 18% 48%, rgba(var(--nt-accent-a-rgb), 0.055), transparent 72%),
+    radial-gradient(52% 46% at 84% 72%, rgba(var(--nt-accent-b-rgb), 0.045), transparent 74%),
     linear-gradient(180deg, var(--nt-space-a) 0%, var(--nt-bg-base) 56%, var(--nt-space-b) 100%);
 }
 
-.backdrop-wash {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(56% 48% at 18% 48%, rgba(var(--nt-accent-a-rgb), 0.055), transparent 72%),
-    radial-gradient(52% 46% at 84% 72%, rgba(var(--nt-accent-b-rgb), 0.045), transparent 74%);
-}
-
+.backdrop-wash,
 .backdrop-seam {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    42% 65% at 50% 52%,
-    rgba(255, 255, 255, 0.018) 0%,
-    transparent 70%
-  );
-}
-
-:root[data-theme="light"] .backdrop-seam {
-  background: radial-gradient(
-    42% 65% at 50% 52%,
-    rgba(255, 255, 255, 0.22) 0%,
-    transparent 70%
-  );
+  display: none;
 }
 
 /* ---------- Layout shell ---------- */
@@ -124,6 +106,7 @@ body {
   display: flex;
   flex-direction: column;
   padding-top: var(--chat-top-inset);
+  contain: layout style;
 }
 
 /* ---------- Empty state (matches Dia Image 2) ---------- */

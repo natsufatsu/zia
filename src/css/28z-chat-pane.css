@@ -274,7 +274,22 @@
 }
 
 /* Prevent in-process chrome:// browsers (Chat & New Tab) from swallowing
-   or rebasing clientX/clientY during Zen's split-pane resize drag */
-#tabbrowser-tabpanels[zen-split-resizing="true"] :is(.browserStack, browser[zia-transparent-newtab="true"]) {
-  pointer-events: none !important;
+   or rebasing clientX/clientY, and eliminate transitions & redundant triple
+   clip-path masks during Zen's split-pane resize drag */
+#tabbrowser-tabpanels[zen-split-resizing="true"] {
+  & :is(.browserStack, browser[zia-transparent-newtab="true"]) {
+    pointer-events: none !important;
+    clip-path: none !important;
+  }
+
+  & .browserSidebarContainer[zen-split="true"] {
+    transition: none !important;
+    overflow: hidden !important;
+    border-radius: var(--zia-card-radius) !important;
+    clip-path: none !important;
+  }
+
+  & .zia-pane-bar {
+    transition: none !important;
+  }
 }

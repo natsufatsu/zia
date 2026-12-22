@@ -36033,9 +36033,110 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     return btn;
   }
 
+  function installFastSplitResize() {
+    const splitter = window.gZenViewSplitter;
+    if (!splitter || splitter.__ziaFastResizeInstalled || typeof splitter.handleSplitterMouseDown !== "function") {
+      return;
+    }
+    const origHandler = splitter.handleSplitterMouseDown;
+    const fastHandler = (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+      const target = event.target;
+      const splitNode = target?.parentSplitNode;
+      if (!splitNode?.children?.length || !splitter.tabBrowserPanel) {
+        return origHandler(event);
+      }
+      event.preventDefault();
+      splitter.tabBrowserPanel.setAttribute("zen-split-resizing", "true");
+      const isVertical = target.getAttribute("orient") === "vertical";
+      const dimension = isVertical ? "width" : "height";
+      const clientAxis = isVertical ? "clientX" : "clientY";
+      const gridIdx = parseInt(target.getAttribute("gridIdx"), 10);
+      const startPosition = event[clientAxis];
+      const panelSize = splitter.tabBrowserPanel.getBoundingClientRect()[dimension] || 1;
+      const pos = splitNode.positionToRoot || { top: 0, right: 0, bottom: 0, left: 0 };
+      const rootToNodeSize = isVertical
+        ? 100 / Math.max(1, 100 - pos.right - pos.left)
+        : 100 / Math.max(1, 100 - pos.bottom - pos.top);
+      const originalSizes = splitNode.children.map((c) => c.sizeInParent);
+      const minW = typeof splitter.minResizeWidth === "number" ? splitter.minResizeWidth : 10;
+
+      let latestPos = startPosition;
+      let lastAppliedPos = startPosition;
+      let rafId = 0;
+
+      const applyAt = (curPos) => {
+        if (curPos === lastAppliedPos) {
+          return;
+        }
+        lastAppliedPos = curPos;
+        for (let i = 0; i < originalSizes.length; i++) {
+          splitNode.children[i].sizeInParent = originalSizes[i];
+        }
+        const movement = curPos - startPosition;
+        const movementPercent = (movement / panelSize) * rootToNodeSize * 100;
+        let reducingMovement = Math.abs(movementPercent);
+        const dir = movementPercent < 0 ? -1 : 1;
+        for (let i = gridIdx + (movementPercent < 0 ? 0 : 1); i >= 0 && i < originalSizes.length; i += dir) {
+          const current = originalSizes[i];
+          const newSize = Math.max(minW, current - reducingMovement);
+          splitNode.children[i].sizeInParent = newSize;
+          reducingMovement -= current - newSize;
+          if (reducingMovement <= 0) {
+            break;
+          }
+        }
+        const increasingMovement = Math.abs(movementPercent) - reducingMovement;
+        const increaseIndex = gridIdx + (movementPercent < 0 ? 1 : 0);
+        splitNode.children[increaseIndex].sizeInParent = originalSizes[increaseIndex] + increasingMovement;
+        splitter.applyGridLayout(splitNode);
+      };
+
+      const onMove = (dEvent) => {
+        latestPos = dEvent[clientAxis];
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            applyAt(latestPos);
+          });
+        }
+      };
+
+      const finish = () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        applyAt(latestPos);
+        document.removeEventListener("mousemove", onMove, true);
+        document.removeEventListener("mouseup", finish, true);
+        window.removeEventListener("blur", finish);
+        window.setCursor("auto");
+        splitter.tabBrowserPanel.removeAttribute("zen-split-resizing");
+      };
+
+      window.setCursor(isVertical ? "ew-resize" : "ns-resize");
+      document.addEventListener("mousemove", onMove, true);
+      document.addEventListener("mouseup", finish, true);
+      window.addEventListener("blur", finish, { once: true });
+    };
+
+    splitter.handleSplitterMouseDown = fastHandler;
+    splitter.__ziaFastResizeInstalled = true;
+    splitter.__ziaOrigSplitterMouseDown = origHandler;
+    // Rebind any splitters already in the overlay
+    for (const el of splitter.overlay?.querySelectorAll?.(".zen-split-view-splitter") || []) {
+      el.removeEventListener("mousedown", origHandler);
+      el.addEventListener("mousedown", fastHandler);
+    }
+  }
+
   function watchZiaChatPane() {
     syncZiaAddButtonAccent();
     installZiaAddButton();
+    installFastSplitResize();
 
     const onDocReady = (event) => {
       const doc = event.target;
