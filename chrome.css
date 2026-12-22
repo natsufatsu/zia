@@ -1572,6 +1572,43 @@
     opacity: 0.85;
   }
 
+  #urlbar:is([breakout-extend], [zen-floating-urlbar="true"]):not([zia-classic])[zia-urlbar-site-mode="true"] #urlbar-search-mode-indicator {
+    display: none !important;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-clear {
+    appearance: none;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--zia-urlbar-pill-border);
+    background: transparent;
+    color: color-mix(in srgb, currentColor 58%, transparent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1), color 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-clear[hidden] {
+    display: none !important;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-clear:hover {
+    background: var(--zia-urlbar-pill-hover-bg);
+    color: inherit;
+  }
+
   #zia-urlbar-footer .zia-urlbar-go-btn {
     appearance: none;
     flex: none;
@@ -1596,8 +1633,29 @@
   #zia-urlbar-footer .zia-urlbar-go-btn .zia-urlbar-send-go {
     display: none;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     line-height: 1;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-icon {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    display: grid;
+    place-items: center;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-icon[hidden] {
+    display: none !important;
+  }
+
+  #zia-urlbar-footer .zia-urlbar-site-icon img {
+    width: 15px;
+    height: 15px;
+    object-fit: contain;
+    border-radius: 3.5px;
+    -moz-context-properties: fill, fill-opacity;
+    fill: currentColor;
   }
 
   #zia-urlbar-footer .zia-urlbar-go-btn svg {
@@ -1617,6 +1675,13 @@
     cursor: pointer;
   }
 
+  #zia-urlbar-footer .zia-urlbar-go-btn.zia-site-mode:not(:disabled) {
+    padding: 0 13px 0 10px;
+    background: var(--zia-sm-color, var(--zia-urlbar-action-bg));
+    color: var(--zia-sm-ink, #ffffff);
+    box-shadow: none;
+  }
+
   #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled) .zia-urlbar-send-arrow {
     display: none;
   }
@@ -1626,7 +1691,7 @@
   }
 
   #zia-urlbar-footer .zia-urlbar-go-btn:not(:disabled):hover {
-    filter: brightness(1.05);
+    filter: brightness(1.06);
   }
 }
 /* picking a site's toolbar colour (01b); under the id so the squircles beat 00's round corners */

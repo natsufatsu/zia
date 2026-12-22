@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.150] — 2026-12-22
+
+### Added
+- **Flat brand-colored site-search button in Zen's normal URL bar** ([`src/js/14b-urlbar-actions.js`](src/js/14b-urlbar-actions.js), [`src/css/02-address-bar.css`](src/css/02-address-bar.css)):
+  - Brought the same adaptive bottom-right **`(site icon) Search <Site> ↵`** button and circular **`×`** dismiss button to Zen's floating/expanded `#urlbar` footer when entering website or search-engine search mode, hiding Zen's inline `#urlbar-search-mode-indicator` pill while active.
+  - Matches the site's solid brand color (red for YouTube, green for Spotify, orange for Reddit, etc., with offscreen favicon color extraction fallback for custom engines) and auto-contrast label ink (`#ffffff` / `#14151a`), with no glow or border rings.
+- **Website-colored border sweep animation on new tab site search** ([`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Reused the new tab startup `#composer-sweep` animation whenever site/engine search mode is activated on the new tab search box, tinted to the active website's icon/brand color (`--sweep-color`) and dynamically synced to `.composer`'s live height as results expand.
+
 ## [2.122.149] — 2026-12-22
 
 ### Changed

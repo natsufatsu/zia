@@ -13803,6 +13803,18 @@
     addLabel.textContent = "Add image";
     addBtn.append(svgEl(12.5, 12.5, 1.9, ["M12 5v14", "M5 12h14"]), addLabel);
 
+    const rightWrap = document.createElementNS(XHTML_NS, "div");
+    rightWrap.className = "zia-urlbar-footer-right";
+
+    const siteClearBtn = document.createElementNS(XHTML_NS, "button");
+    siteClearBtn.type = "button";
+    siteClearBtn.id = "zia-urlbar-site-clear";
+    siteClearBtn.className = "zia-urlbar-site-clear";
+    siteClearBtn.hidden = true;
+    siteClearBtn.setAttribute("aria-label", "Exit site search");
+    siteClearBtn.setAttribute("title", "Exit site search (Esc or Backspace)");
+    siteClearBtn.append(svgEl(12, 12, 2, ["M6 6l12 12", "M18 6L6 18"]));
+
     const goBtn = document.createElementNS(XHTML_NS, "button");
     goBtn.type = "button";
     goBtn.id = "zia-urlbar-go-btn";
@@ -13816,18 +13828,221 @@
     const goWrap = document.createElementNS(XHTML_NS, "span");
     goWrap.className = "zia-urlbar-send-go";
     goWrap.setAttribute("aria-hidden", "true");
+    const siteIconWrap = document.createElementNS(XHTML_NS, "span");
+    siteIconWrap.id = "zia-urlbar-site-icon";
+    siteIconWrap.className = "zia-urlbar-site-icon";
+    siteIconWrap.hidden = true;
     const goLabel = document.createElementNS(XHTML_NS, "span");
     goLabel.className = "zia-urlbar-send-label";
     goLabel.textContent = "Go";
-    goWrap.append(goLabel, svgEl(12, 12, 2, ["M18 6v7a3 3 0 0 1-3 3H5", "m9 12-4 4 4 4"]));
+    goWrap.append(siteIconWrap, goLabel, svgEl(12, 12, 2, ["M18 6v7a3 3 0 0 1-3 3H5", "m9 12-4 4 4 4"]));
     goBtn.append(arrowSvg, goWrap);
 
-    bar.append(addBtn, goBtn);
+    rightWrap.append(siteClearBtn, goBtn);
+    bar.append(addBtn, rightWrap);
     footer.append(attachments, bar);
     urlbar.append(footer);
 
     let attachedImage = null; // { name, mimeType, rawBytes, objectUrl }
     let errorTimer = 0;
+    let activeSiteKey = "";
+    let activeSiteIconSrc = "";
+    let cachedUrlbarZenSiteSearch = undefined;
+    const extractedSiteColors = new Map();
+
+    const getUrlbarZenSiteSearch = () => {
+      if (cachedUrlbarZenSiteSearch !== undefined) {
+        return cachedUrlbarZenSiteSearch;
+      }
+      try {
+        cachedUrlbarZenSiteSearch =
+          ChromeUtils.importESModule("resource:///modules/ZenSiteSearch.sys.mjs")?.ZenSiteSearch || null;
+      } catch {
+        cachedUrlbarZenSiteSearch = null;
+      }
+      return cachedUrlbarZenSiteSearch;
+    };
+
+    const contrastInkForColor = (colorStr) => {
+      if (!colorStr || typeof colorStr !== "string") {
+        return null;
+      }
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const hex = colorStr.trim().match(/^#([0-9a-f]{6})$/i);
+      if (hex) {
+        r = parseInt(hex[1].slice(0, 2), 16);
+        g = parseInt(hex[1].slice(2, 4), 16);
+        b = parseInt(hex[1].slice(4, 6), 16);
+      } else {
+        const rgb = colorStr.trim().match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+        if (!rgb) {
+          return null;
+        }
+        r = Number(rgb[1]);
+        g = Number(rgb[2]);
+        b = Number(rgb[3]);
+      }
+      return 0.299 * r + 0.587 * g + 0.114 * b > 175 ? "#14151a" : "#ffffff";
+    };
+
+    const extractIconColor = (img) => {
+      try {
+        const canvas = document.createElementNS(XHTML_NS, "canvas");
+        canvas.width = 16;
+        canvas.height = 16;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          return null;
+        }
+        ctx.drawImage(img, 0, 0, 16, 16);
+        const data = ctx.getImageData(0, 0, 16, 16).data;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let wSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          const a = data[i + 3];
+          if (a < 140) {
+            continue;
+          }
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const sat = max > 0 ? (max - min) / max : 0;
+          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+          if (sat < 0.22 || lum > 0.92 || lum < 0.08) {
+            continue;
+          }
+          const w = sat * sat * (a / 255);
+          rSum += r * w;
+          gSum += g * w;
+          bSum += b * w;
+          wSum += w;
+        }
+        if (wSum < 0.4) {
+          return null;
+        }
+        return `rgb(${Math.round(rSum / wSum)}, ${Math.round(gSum / wSum)}, ${Math.round(bSum / wSum)})`;
+      } catch {
+        return null;
+      }
+    };
+
+    const applyGoSiteColor = (colorStr) => {
+      if (colorStr) {
+        goBtn.style.setProperty("--zia-sm-color", colorStr);
+        const ink = contrastInkForColor(colorStr);
+        if (ink) {
+          goBtn.style.setProperty("--zia-sm-ink", ink);
+        } else {
+          goBtn.style.removeProperty("--zia-sm-ink");
+        }
+      } else {
+        goBtn.style.removeProperty("--zia-sm-color");
+        goBtn.style.setProperty("--zia-sm-ink", "var(--zia-urlbar-action-ink)");
+      }
+    };
+
+    const renderUrlbarSiteIcon = (key, iconSrc, hasFixedColor) => {
+      if (!iconSrc) {
+        activeSiteIconSrc = "";
+        siteIconWrap.replaceChildren();
+        siteIconWrap.hidden = true;
+        return;
+      }
+      if (activeSiteIconSrc === iconSrc && siteIconWrap.firstChild) {
+        siteIconWrap.hidden = false;
+        return;
+      }
+      activeSiteIconSrc = iconSrc;
+      siteIconWrap.replaceChildren();
+      const img = document.createElementNS(XHTML_NS, "img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = iconSrc;
+      img.addEventListener(
+        "load",
+        () => {
+          if (activeSiteKey !== key || hasFixedColor) {
+            return;
+          }
+          const extracted = extractIconColor(img);
+          if (extracted) {
+            extractedSiteColors.set(key, extracted);
+            applyGoSiteColor(extracted);
+          }
+        },
+        { once: true }
+      );
+      img.addEventListener(
+        "error",
+        () => {
+          if (activeSiteKey === key) {
+            siteIconWrap.hidden = true;
+          }
+        },
+        { once: true }
+      );
+      siteIconWrap.append(img);
+      siteIconWrap.hidden = false;
+    };
+
+    const resolveUrlbarSiteMode = () => {
+      if (attachedImage || !isOpen()) {
+        return null;
+      }
+      const sm = gURLBar?.searchMode;
+      if (!sm) {
+        return null;
+      }
+      if (sm.zenSiteSearch) {
+        const zss = getUrlbarZenSiteSearch();
+        const site = zss?.getById?.(sm.zenSiteSearch) || null;
+        const name = site?.name || sm.zenSiteSearch;
+        const key = `zenSite:${sm.zenSiteSearch}`;
+        const icon = site && typeof getZenSiteIconSync === "function" ? getZenSiteIconSync(site, null) : null;
+        if (site && typeof warmZenSiteIcon === "function") {
+          warmZenSiteIcon(site, null).then((resolved) => {
+            if (resolved && activeSiteKey === key && activeSiteIconSrc !== resolved) {
+              renderUrlbarSiteIcon(key, resolved, !!site.color);
+            }
+          });
+        }
+        return {
+          key,
+          name,
+          color: site?.color || extractedSiteColors.get(key) || null,
+          hasFixedColor: !!site?.color,
+          icon,
+        };
+      }
+      if (sm.engineName) {
+        const key = `engine:${sm.engineName}`;
+        const cachedIcon =
+          typeof ZIA_NEWTAB_ENGINE_ICONS !== "undefined" && ZIA_NEWTAB_ENGINE_ICONS.has(sm.engineName)
+            ? ZIA_NEWTAB_ENGINE_ICONS.get(sm.engineName)
+            : null;
+        if (!cachedIcon && typeof getEngineIconUrlCached === "function") {
+          getEngineIconUrlCached(sm.engineName).then((resolved) => {
+            if (resolved && activeSiteKey === key && activeSiteIconSrc !== resolved) {
+              renderUrlbarSiteIcon(key, resolved, false);
+            }
+          });
+        }
+        return {
+          key,
+          name: sm.engineName,
+          color: extractedSiteColors.get(key) || null,
+          hasFixedColor: false,
+          icon: cachedIcon,
+        };
+      }
+      return null;
+    };
 
     const isOpen = () =>
       urlbar.hasAttribute("breakout-extend") ||
@@ -13982,13 +14197,39 @@
     const updateActionState = () => {
       const selectedRow = urlbar.querySelector(".urlbarView-row[selected]");
       const typed = (input.value || gURLBar.value || "").trim();
+      const siteMode = resolveUrlbarSiteMode();
       const hasRow = !!selectedRow && !urlbar.hasAttribute("zia-urlbar-has-image");
-      const canSubmit = !!attachedImage || !!typed || hasRow;
+      const canSubmit = !!attachedImage || !!siteMode || !!typed || hasRow;
       goBtn.disabled = !canSubmit;
+
+      if (siteMode) {
+        if (urlbar.getAttribute("zia-urlbar-site-mode") !== "true") {
+          urlbar.setAttribute("zia-urlbar-site-mode", "true");
+        }
+        goBtn.classList.add("zia-site-mode");
+        siteClearBtn.hidden = false;
+        activeSiteKey = siteMode.key;
+        applyGoSiteColor(siteMode.color);
+        renderUrlbarSiteIcon(siteMode.key, siteMode.icon, siteMode.hasFixedColor);
+      } else {
+        if (urlbar.hasAttribute("zia-urlbar-site-mode")) {
+          urlbar.removeAttribute("zia-urlbar-site-mode");
+        }
+        goBtn.classList.remove("zia-site-mode");
+        goBtn.style.removeProperty("--zia-sm-color");
+        goBtn.style.removeProperty("--zia-sm-ink");
+        siteClearBtn.hidden = true;
+        activeSiteKey = "";
+        activeSiteIconSrc = "";
+        siteIconWrap.replaceChildren();
+        siteIconWrap.hidden = true;
+      }
 
       let label = "Go";
       if (attachedImage) {
         label = "Lens";
+      } else if (siteMode) {
+        label = `Search ${siteMode.name}`.trim();
       } else if (hasRow) {
         const type = selectedRow.getAttribute("type") || "";
         if (type === "switchtab") {
@@ -14079,7 +14320,25 @@
       event.stopPropagation();
     };
     addBtn.addEventListener("mousedown", preventBlur);
+    siteClearBtn.addEventListener("mousedown", preventBlur);
     goBtn.addEventListener("mousedown", preventBlur);
+
+    siteClearBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        if (typeof gURLBar.setSearchMode === "function") {
+          gURLBar.setSearchMode(null, gBrowser.selectedBrowser);
+        } else {
+          gURLBar.searchMode = null;
+        }
+        input.focus();
+        gURLBar.focus();
+      } catch (err) {
+        noteError("urlbar: clear site mode", err);
+      }
+      scheduleState();
+    });
 
     addBtn.addEventListener("click", (event) => {
       event.preventDefault();
@@ -14161,7 +14420,7 @@
     const urlbarObserver = new MutationObserver(scheduleState);
     urlbarObserver.observe(urlbar, {
       attributes: true,
-      attributeFilter: ["breakout-extend", "zen-floating-urlbar", "zia-classic", "pageproxystate", "zia-urlbar-has-image"],
+      attributeFilter: ["breakout-extend", "zen-floating-urlbar", "zia-classic", "pageproxystate", "zia-urlbar-has-image", "searchmode"],
     });
 
     const results = document.getElementById("urlbar-results");

@@ -128,6 +128,57 @@
     }
     composerSweep.classList.remove("sweeping");
     composerSweep.style.opacity = "";
+    composerSweep.style.removeProperty("--sweep-color");
+  }
+
+  function syncComposerSweepGeom() {
+    if (!composer || !composerSweep) {
+      return false;
+    }
+    const w = composer.offsetWidth;
+    const h = composer.offsetHeight;
+    if (w < 40 || h < 40) {
+      return false;
+    }
+    if (sweepGeom && sweepGeom.w === w && sweepGeom.h === h) {
+      return true;
+    }
+    const x0 = 0.5;
+    const y0 = 0.5;
+    const r = Math.min(19.5, (h - 1) / 2, (w - 1) / 2);
+    const bot = Math.max(0, w / 2 - (x0 + r));
+    const arc = (Math.PI / 2) * r;
+    const side = Math.max(0, h - 1 - 2 * r);
+    sweepGeom = {
+      w,
+      h,
+      cx: w / 2,
+      x0,
+      y0,
+      y1: h - 0.5,
+      r,
+      bot,
+      arc,
+      side,
+      top: bot,
+      halfLen: bot + arc + side + arc + bot,
+    };
+    composerSweep.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    for (const mask of [sweepRimMask, sweepBloomMask]) {
+      mask?.setAttribute("x", String(-40));
+      mask?.setAttribute("y", String(-40));
+      mask?.setAttribute("width", String(w + 80));
+      mask?.setAttribute("height", String(h + 80));
+    }
+    for (const rect of [sweepBloomRect, sweepRimRect]) {
+      rect?.setAttribute("x", String(x0));
+      rect?.setAttribute("y", String(y0));
+      rect?.setAttribute("width", String(w - 1));
+      rect?.setAttribute("height", String(h - 1));
+      rect?.setAttribute("rx", String(r));
+      rect?.setAttribute("ry", String(r));
+    }
+    return true;
   }
 
   // Exact point + tangent angle along the left half-perimeter of the rounded
@@ -188,9 +239,11 @@
     composerSweep.style.opacity = String(Math.max(0, Math.min(1, alpha)).toFixed(3));
   }
 
-  function playComposerSweep() {
+  function playComposerSweep(opts = null) {
+    const force = !!opts?.force;
+    const color = typeof opts?.color === "string" && opts.color ? opts.color : null;
     if (
-      sweepPlayed ||
+      (!force && sweepPlayed) ||
       !sweepEnabled ||
       !composerSweep ||
       !composer ||
@@ -199,46 +252,20 @@
     ) {
       return;
     }
-    const w = composer.offsetWidth;
-    const h = composer.offsetHeight;
-    if (w < 40 || h < 40) {
+    if (sweepRaf) {
+      cancelAnimationFrame(sweepRaf);
+      sweepRaf = 0;
+    }
+    if (!syncComposerSweepGeom()) {
       return;
     }
-    sweepPlayed = true;
-    const x0 = 0.5;
-    const y0 = 0.5;
-    const r = Math.min(19.5, (h - 1) / 2, (w - 1) / 2);
-    const bot = Math.max(0, w / 2 - (x0 + r));
-    const arc = (Math.PI / 2) * r;
-    const side = Math.max(0, h - 1 - 2 * r);
-    sweepGeom = {
-      w,
-      h,
-      cx: w / 2,
-      x0,
-      y0,
-      y1: h - 0.5,
-      r,
-      bot,
-      arc,
-      side,
-      top: bot,
-      halfLen: bot + arc + side + arc + bot,
-    };
-    composerSweep.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    for (const mask of [sweepRimMask, sweepBloomMask]) {
-      mask?.setAttribute("x", String(-40));
-      mask?.setAttribute("y", String(-40));
-      mask?.setAttribute("width", String(w + 80));
-      mask?.setAttribute("height", String(h + 80));
+    if (!force) {
+      sweepPlayed = true;
     }
-    for (const rect of [sweepBloomRect, sweepRimRect]) {
-      rect?.setAttribute("x", String(x0));
-      rect?.setAttribute("y", String(y0));
-      rect?.setAttribute("width", String(w - 1));
-      rect?.setAttribute("height", String(h - 1));
-      rect?.setAttribute("rx", String(r));
-      rect?.setAttribute("ry", String(r));
+    if (color) {
+      composerSweep.style.setProperty("--sweep-color", color);
+    } else {
+      composerSweep.style.removeProperty("--sweep-color");
     }
     composerSweep.classList.add("sweeping");
     const DURATION_MS = 560;
@@ -250,6 +277,7 @@
         stopComposerSweep();
         return;
       }
+      syncComposerSweepGeom();
       renderComposerSweepAt(p);
       sweepRaf = requestAnimationFrame(tick);
     };
@@ -916,6 +944,9 @@
           if (extracted) {
             modeRef.color = extracted;
             applySendSiteColor(extracted);
+            if (sweepRaf && composerSweep) {
+              composerSweep.style.setProperty("--sweep-color", extracted);
+            }
           }
         },
         { once: true }
@@ -960,6 +991,7 @@
     allowAutofill = false;
     queryAutofilled = false;
     renderSearchModePill();
+    playComposerSweep({ color: activeSearchMode.color || null, force: true });
     input.focus();
     scheduleQuery();
   }
@@ -1489,7 +1521,9 @@
       resultsEl.append(row);
     });
     resultsWrap.hidden = false;
-    stopComposerSweep();
+    if (sweepRaf) {
+      syncComposerSweepGeom();
+    }
     input.setAttribute("aria-expanded", "true");
     updateSendState();
   }
