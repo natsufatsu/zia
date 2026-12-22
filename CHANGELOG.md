@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.148] — 2026-12-22
+
+### Changed
+- **Adaptive brand-tinted site-search action button in the new tab composer** ([`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Removed the inline search-mode tag from the typing line so the search input stays uncluttered and aligned.
+  - Adapted the bottom-right `Search ↵` pill to transform into **`(site icon) Search <Site> ↵`** when site/engine search mode is active, softly tinted with the site's brand color (or dominant color extracted automatically from the site's favicon for custom engines), paired with a subtle circular `×` dismiss button right beside it.
+
 ## [2.122.147] — 2026-12-22
 
 ### Fixed

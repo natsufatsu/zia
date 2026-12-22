@@ -22,16 +22,15 @@
   const sweepBloomL = document.getElementById("sweep-bloom-l");
   const sweepBloomR = document.getElementById("sweep-bloom-r");
   const leadingIcon = document.getElementById("leading-icon");
-  const searchModePill = document.getElementById("search-mode-pill");
-  const searchModeIcon = document.getElementById("search-mode-icon");
-  const searchModeLabel = document.getElementById("search-mode-label");
   const input = document.getElementById("search-input");
   const tabToSearchHint = document.getElementById("tab-to-search-hint");
   const ttsLabel = document.getElementById("tts-label");
   const addImageBtn = document.getElementById("add-image-btn");
   const imageFileInput = document.getElementById("image-file-input");
   const attachmentsEl = document.getElementById("attachments");
+  const searchModeClearBtn = document.getElementById("search-mode-clear");
   const sendBtn = document.getElementById("send-btn");
+  const sendSiteIcon = document.getElementById("send-site-icon");
   const sendGoLabel = sendBtn.querySelector(".send-go-label");
   const resultsWrap = document.getElementById("results-wrap");
   const resultsEl = document.getElementById("results");
@@ -742,13 +741,69 @@
     }
   }
 
+  function extractIconAccentColor(img) {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 16;
+      canvas.height = 16;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) {
+        return null;
+      }
+      ctx.drawImage(img, 0, 0, 16, 16);
+      const data = ctx.getImageData(0, 0, 16, 16).data;
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      let wSum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const a = data[i + 3];
+        if (a < 140) {
+          continue;
+        }
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const max = Math.max(r, g, b);
+        const min = Math.min(r, g, b);
+        const sat = max > 0 ? (max - min) / max : 0;
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        // Skip near-white / near-black / near-gray pixels so brand color dominates
+        if (sat < 0.22 || lum > 0.92 || lum < 0.08) {
+          continue;
+        }
+        const w = sat * sat * (a / 255);
+        rSum += r * w;
+        gSum += g * w;
+        bSum += b * w;
+        wSum += w;
+      }
+      if (wSum < 0.4) {
+        return null;
+      }
+      const rr = Math.round(rSum / wSum);
+      const gg = Math.round(gSum / wSum);
+      const bb = Math.round(bSum / wSum);
+      return `rgb(${rr}, ${gg}, ${bb})`;
+    } catch {
+      return null;
+    }
+  }
+
   function updateSendState() {
     const hasText = !!input.value.trim();
     sendBtn.disabled = !hasText && !attachedImage && !activeSearchMode;
     const active = selectedIndex >= 0 ? items[selectedIndex] : null;
+    const isSiteMode = !!activeSearchMode && !attachedImage;
+    sendBtn.classList.toggle("site-mode", isSiteMode);
+    if (searchModeClearBtn) {
+      searchModeClearBtn.hidden = !isSiteMode;
+    }
     if (sendGoLabel) {
       if (attachedImage) {
         sendGoLabel.textContent = "Lens";
+      } else if (isSiteMode) {
+        sendGoLabel.textContent = `Search ${activeSearchMode.name || activeSearchMode.engineName || ""}`.trim();
       } else if (active?.kind === "tab" || active?.kind === "space") {
         sendGoLabel.textContent = "Switch";
       } else if (active?.kind === "calculator") {
@@ -759,14 +814,17 @@
         active?.kind === "search" ||
         active?.kind === "recent-search" ||
         active?.kind === "engine" ||
-        active?.kind === "site-search" ||
-        activeSearchMode
+        active?.kind === "site-search"
       ) {
         sendGoLabel.textContent = "Search";
       } else {
         sendGoLabel.textContent = "Go";
       }
     }
+    sendBtn.setAttribute(
+      "aria-label",
+      isSiteMode ? `Search ${activeSearchMode.name || activeSearchMode.engineName || ""}`.trim() : "Search"
+    );
   }
 
   function renderSiteSearchHint() {
@@ -783,39 +841,64 @@
   }
 
   function renderSearchModePill() {
-    if (!searchModePill || !searchModeLabel || !searchModeIcon) {
+    if (!sendBtn || !sendSiteIcon) {
       return;
     }
-    if (!activeSearchMode) {
-      searchModePill.hidden = true;
-      searchModePill.style.removeProperty("--sm-color");
+    if (!activeSearchMode || attachedImage) {
+      sendBtn.classList.remove("site-mode");
+      sendBtn.style.removeProperty("--sm-color");
+      sendSiteIcon.replaceChildren();
+      sendSiteIcon.hidden = true;
+      if (searchModeClearBtn) {
+        searchModeClearBtn.hidden = true;
+      }
       leadingIcon.hidden = false;
       updatePlaceholder();
       updateSendState();
       return;
     }
-    searchModeLabel.textContent = activeSearchMode.name || activeSearchMode.engineName || "Search";
-    if (activeSearchMode.color) {
-      searchModePill.style.setProperty("--sm-color", activeSearchMode.color);
+    const modeRef = activeSearchMode;
+    if (modeRef.color) {
+      sendBtn.style.setProperty("--sm-color", modeRef.color);
     } else {
-      searchModePill.style.removeProperty("--sm-color");
+      sendBtn.style.removeProperty("--sm-color");
     }
-    searchModeIcon.replaceChildren();
-    if (activeSearchMode.icon) {
+    sendSiteIcon.replaceChildren();
+    if (modeRef.icon) {
       const img = document.createElement("img");
       img.alt = "";
       img.decoding = "async";
-      img.src = activeSearchMode.icon;
-      img.addEventListener("error", () => {
-        searchModeIcon.hidden = true;
-      }, { once: true });
-      searchModeIcon.append(img);
-      searchModeIcon.hidden = false;
+      img.src = modeRef.icon;
+      img.addEventListener(
+        "load",
+        () => {
+          if (activeSearchMode !== modeRef || modeRef.color) {
+            return;
+          }
+          const extracted = extractIconAccentColor(img);
+          if (extracted) {
+            modeRef.color = extracted;
+            sendBtn.style.setProperty("--sm-color", extracted);
+          }
+        },
+        { once: true }
+      );
+      img.addEventListener(
+        "error",
+        () => {
+          if (activeSearchMode === modeRef) {
+            sendSiteIcon.hidden = true;
+          }
+        },
+        { once: true }
+      );
+      sendSiteIcon.append(img);
+      sendSiteIcon.hidden = false;
     } else {
-      searchModeIcon.hidden = true;
+      sendSiteIcon.hidden = true;
     }
-    leadingIcon.hidden = true;
-    searchModePill.hidden = false;
+    setLeadingIcon(null);
+    leadingIcon.hidden = false;
     renderSiteSearchHint();
     updatePlaceholder();
     updateSendState();
@@ -1226,7 +1309,14 @@
       allowAutofill = false;
     } else if (!queryAutofilled) {
       const top = list[0];
-      if (!typed || !top || top.kind === "search" || top.kind === "recent-search" || top.kind === "calculator") {
+      if (
+        activeSearchMode ||
+        !typed ||
+        !top ||
+        top.kind === "search" ||
+        top.kind === "recent-search" ||
+        top.kind === "calculator"
+      ) {
         setLeadingIcon(null);
       } else if (top.isAutofill || top.heuristic) {
         setLeadingIcon(top.icon || null);
@@ -1955,7 +2045,7 @@
     isComposing = false;
   });
 
-  searchModePill?.addEventListener("click", () => {
+  searchModeClearBtn?.addEventListener("click", () => {
     exitSearchMode();
   });
 
