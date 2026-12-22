@@ -22,7 +22,12 @@
   const sweepBloomL = document.getElementById("sweep-bloom-l");
   const sweepBloomR = document.getElementById("sweep-bloom-r");
   const leadingIcon = document.getElementById("leading-icon");
+  const searchModePill = document.getElementById("search-mode-pill");
+  const searchModeIcon = document.getElementById("search-mode-icon");
+  const searchModeLabel = document.getElementById("search-mode-label");
   const input = document.getElementById("search-input");
+  const tabToSearchHint = document.getElementById("tab-to-search-hint");
+  const ttsLabel = document.getElementById("tts-label");
   const addImageBtn = document.getElementById("add-image-btn");
   const imageFileInput = document.getElementById("image-file-input");
   const attachmentsEl = document.getElementById("attachments");
@@ -83,8 +88,11 @@
   let ctxIndex = -1;
   let editingIndex = -1;
   let lastTyped = "";
+  let activeQueryTyped = "";
   let allowAutofill = false;
   let queryAutofilled = false;
+  let activeSearchMode = null; // { mode: "zenSite"|"engine", siteId?, engineName?, name, color?, icon? }
+  let activeSiteSearchHint = null;
   let isComposing = false;
   let currentLeadingUrl = null;
   let attachedImage = null; // { name, mimeType, dataUrl, base64 }
@@ -578,6 +586,16 @@
     }
   });
 
+  document.addEventListener("ZiaNewTab:QueryUpdate", (event) => {
+    let data;
+    try {
+      data = JSON.parse(event.detail);
+    } catch {
+      return;
+    }
+    handleNativeQueryUpdate(data);
+  });
+
   document.addEventListener("ZiaNewTab:Shortcuts", (event) => {
     try {
       const data = JSON.parse(event.detail);
@@ -715,6 +733,8 @@
   function updatePlaceholder() {
     if (attachedImage) {
       input.placeholder = "Search this image with Google Lens...";
+    } else if (activeSearchMode?.name) {
+      input.placeholder = `Search ${activeSearchMode.name}...`;
     } else if (searchEngineName) {
       input.placeholder = `Search ${searchEngineName} or enter address...`;
     } else {
@@ -724,19 +744,120 @@
 
   function updateSendState() {
     const hasText = !!input.value.trim();
-    sendBtn.disabled = !hasText && !attachedImage;
+    sendBtn.disabled = !hasText && !attachedImage && !activeSearchMode;
     const active = selectedIndex >= 0 ? items[selectedIndex] : null;
     if (sendGoLabel) {
       if (attachedImage) {
         sendGoLabel.textContent = "Lens";
-      } else if (active?.kind === "tab") {
+      } else if (active?.kind === "tab" || active?.kind === "space") {
         sendGoLabel.textContent = "Switch";
-      } else if (active?.kind === "search" || active?.kind === "recent-search" || active?.kind === "engine") {
+      } else if (active?.kind === "calculator") {
+        sendGoLabel.textContent = "Copy";
+      } else if (active?.kind === "action") {
+        sendGoLabel.textContent = "Run";
+      } else if (
+        active?.kind === "search" ||
+        active?.kind === "recent-search" ||
+        active?.kind === "engine" ||
+        active?.kind === "site-search" ||
+        activeSearchMode
+      ) {
         sendGoLabel.textContent = "Search";
       } else {
         sendGoLabel.textContent = "Go";
       }
     }
+  }
+
+  function renderSiteSearchHint() {
+    if (!tabToSearchHint || !ttsLabel) {
+      return;
+    }
+    if (!activeSiteSearchHint || activeSearchMode || attachedImage || !input.value.trim()) {
+      tabToSearchHint.hidden = true;
+      ttsLabel.textContent = "";
+      return;
+    }
+    ttsLabel.textContent = activeSiteSearchHint.label || `Search ${activeSiteSearchHint.name}`;
+    tabToSearchHint.hidden = false;
+  }
+
+  function renderSearchModePill() {
+    if (!searchModePill || !searchModeLabel || !searchModeIcon) {
+      return;
+    }
+    if (!activeSearchMode) {
+      searchModePill.hidden = true;
+      searchModePill.style.removeProperty("--sm-color");
+      leadingIcon.hidden = false;
+      updatePlaceholder();
+      updateSendState();
+      return;
+    }
+    searchModeLabel.textContent = activeSearchMode.name || activeSearchMode.engineName || "Search";
+    if (activeSearchMode.color) {
+      searchModePill.style.setProperty("--sm-color", activeSearchMode.color);
+    } else {
+      searchModePill.style.removeProperty("--sm-color");
+    }
+    searchModeIcon.replaceChildren();
+    if (activeSearchMode.icon) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = activeSearchMode.icon;
+      img.addEventListener("error", () => {
+        searchModeIcon.hidden = true;
+      }, { once: true });
+      searchModeIcon.append(img);
+      searchModeIcon.hidden = false;
+    } else {
+      searchModeIcon.hidden = true;
+    }
+    leadingIcon.hidden = true;
+    searchModePill.hidden = false;
+    renderSiteSearchHint();
+    updatePlaceholder();
+    updateSendState();
+  }
+
+  function enterSearchMode(hint) {
+    if (!hint || attachedImage) {
+      return;
+    }
+    activeSearchMode = {
+      mode: hint.mode,
+      siteId: hint.siteId || null,
+      engineName: hint.engineName || null,
+      name: hint.name || hint.engineName || "Search",
+      color: hint.color || null,
+      icon: hint.icon || null,
+    };
+    activeSiteSearchHint = null;
+    input.value = "";
+    lastTyped = "";
+    activeQueryTyped = "";
+    allowAutofill = false;
+    queryAutofilled = false;
+    renderSearchModePill();
+    input.focus();
+    scheduleQuery();
+  }
+
+  function exitSearchMode() {
+    if (!activeSearchMode) {
+      return;
+    }
+    activeSearchMode = null;
+    activeSiteSearchHint = null;
+    renderSearchModePill();
+    renderSiteSearchHint();
+    if (input.value.trim()) {
+      scheduleQuery();
+    } else {
+      hideResults();
+    }
+    input.focus();
   }
 
   function showAttachmentError(message) {
@@ -790,6 +911,10 @@
     chip.append(thumb, name, remove);
     attachmentsEl.append(chip);
     attachmentsEl.hidden = false;
+    if (activeSearchMode) {
+      activeSearchMode = null;
+      renderSearchModePill();
+    }
     stopComposerSweep();
     hideResults();
     updatePlaceholder();
@@ -922,6 +1047,15 @@
     } else if (kind === "url") {
       add("circle", { cx: "12", cy: "12", r: "9" });
       add("path", { d: "M3.6 9h16.8M3.6 15h16.8M11.5 3a17 17 0 0 0 0 18M12.5 3a17 17 0 0 1 0 18" });
+    } else if (kind === "calculator") {
+      add("rect", { x: "4", y: "3", width: "16", height: "18", rx: "2.5" });
+      add("path", { d: "M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2" });
+    } else if (kind === "action") {
+      add("path", { d: "M13 2 4 14h7l-1 8 9-12h-7l1-8z" });
+    } else if (kind === "space") {
+      add("rect", { x: "3", y: "4", width: "8", height: "7", rx: "1.5" });
+      add("rect", { x: "13", y: "4", width: "8", height: "7", rx: "1.5" });
+      add("rect", { x: "3", y: "13", width: "18", height: "7", rx: "1.5" });
     } else if (kind === "plus") {
       svg.setAttribute("width", "20");
       svg.setAttribute("height", "20");
@@ -1000,11 +1134,14 @@
     items = [];
     selectedIndex = -1;
     userMovedSelection = false;
+    activeSiteSearchHint = null;
+    renderSiteSearchHint();
     resultsEl.replaceChildren();
     resultsWrap.hidden = true;
     input.setAttribute("aria-expanded", "false");
     setLeadingIcon(null);
     updateSendState();
+    request("urlbarCancel");
     request("stopSearchSuggestions");
   }
 
@@ -1019,41 +1156,65 @@
     updateSendState();
   }
 
-  function renderResults(list, typed = "", enableAutofill = true, allowEmptyQuery = false, preserveSelectionKey = null) {
+  function renderResults(
+    list,
+    typed = "",
+    enableAutofill = true,
+    allowEmptyQuery = false,
+    preserveSelectionKey = null,
+    nativeAutofill = null
+  ) {
     items = list;
     selectedIndex = -1;
     resultsEl.replaceChildren();
     const raw = input.value.trim();
-    if (!raw && !allowEmptyQuery) {
+    if (!raw && !allowEmptyQuery && !activeSearchMode) {
       hideResults();
       return;
     }
     if (!list.length) {
-      setLeadingIcon(null);
+      if (!nativeAutofill) {
+        setLeadingIcon(null);
+      }
       resultsWrap.hidden = true;
       input.setAttribute("aria-expanded", "false");
       updateSendState();
       return;
     }
-    let autofilled = false;
-    // Autofill top matching URL tail (selected) on forward typing, just like Dia.
-    // Never mutate input.value unless it still matches the exact query and caret position.
-    if (
+    const canMutateInput =
       enableAutofill &&
       allowAutofill &&
       !isComposing &&
+      !activeSearchMode &&
       typed &&
       document.activeElement === input &&
       input.value === typed &&
       input.selectionStart === typed.length &&
-      input.selectionEnd === typed.length
-    ) {
+      input.selectionEnd === typed.length;
+
+    if (nativeAutofill !== undefined && nativeAutofill !== null) {
+      // Native Zen/Firefox UrlbarProviderAutofill value (e.g. "youtube.com/")
+      if (canMutateInput && nativeAutofill.value) {
+        let displayVal = nativeAutofill.value;
+        if (displayVal.endsWith("/") && displayVal.indexOf("/") === displayVal.length - 1 && !typed.endsWith("/")) {
+          displayVal = displayVal.slice(0, -1);
+        }
+        if (displayVal.length > typed.length && displayVal.toLowerCase().startsWith(typed.toLowerCase())) {
+          const filledText = typed + displayVal.slice(typed.length);
+          input.value = filledText;
+          input.setSelectionRange(typed.length, filledText.length);
+          queryAutofilled = true;
+        }
+        allowAutofill = false;
+      }
+      setLeadingIcon(nativeAutofill.icon || null);
+    } else if (nativeAutofill === undefined && canMutateInput) {
+      // Legacy fallback path only
       const fill = findAutofill(typed, list.filter((it) => it.kind !== "clipboard"));
       if (fill) {
         input.value = fill.text;
         input.setSelectionRange(typed.length, fill.text.length);
         setLeadingIcon(fill.icon);
-        autofilled = true;
         queryAutofilled = true;
       } else {
         setLeadingIcon(
@@ -1063,14 +1224,15 @@
         );
       }
       allowAutofill = false;
-    } else if (typed && enableAutofill) {
-      const top =
-        typed.length >= 2
-          ? list.find((it) => it.icon && it.url?.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase().startsWith(typed.toLowerCase()))
-          : null;
-      setLeadingIcon(top?.icon || null);
-    } else if (!typed) {
-      setLeadingIcon(null);
+    } else if (!queryAutofilled) {
+      const top = list[0];
+      if (!typed || !top || top.kind === "search" || top.kind === "recent-search" || top.kind === "calculator") {
+        setLeadingIcon(null);
+      } else if (top.isAutofill || top.heuristic) {
+        setLeadingIcon(top.icon || null);
+      } else {
+        setLeadingIcon(null);
+      }
     }
 
     if (preserveSelectionKey) {
@@ -1079,8 +1241,8 @@
         selectedIndex = kept;
       }
     }
-    // Highlight the first row by default when it's a search query (like Dia's "y — Google")
-    if (selectedIndex < 0 && !autofilled && list[0]?.kind === "search") {
+    // Highlight the heuristic primary row (autofilled URL, default search, or site-search)
+    if (selectedIndex < 0 && (list[0]?.heuristic || list[0]?.kind === "search" || list[0]?.kind === "site-search")) {
       selectedIndex = 0;
     }
 
@@ -1093,9 +1255,15 @@
             ? "tabs"
             : kind === "clipboard"
               ? "clipboard"
-              : kind === "shortcut" || kind === "url"
-                ? "url"
-                : "search";
+              : kind === "calculator"
+                ? "calculator"
+                : kind === "action"
+                  ? "action"
+                  : kind === "space"
+                    ? "space"
+                    : kind === "shortcut" || kind === "url"
+                      ? "url"
+                      : "search";
 
     list.forEach((item, index) => {
       const row = document.createElement("button");
@@ -1128,12 +1296,18 @@
 
       const suffix =
         item.kind === "tab"
-          ? "Tab"
+          ? "Switch to tab"
           : item.kind === "clipboard"
             ? item.subtitle || "From clipboard"
             : item.kind === "shortcut"
               ? "Shortcut"
-              : item.kind === "search" || item.kind === "recent-search" || item.kind === "engine"
+              : item.kind === "calculator" ||
+                  item.kind === "action" ||
+                  item.kind === "space" ||
+                  item.kind === "site-search" ||
+                  item.kind === "search" ||
+                  item.kind === "recent-search" ||
+                  item.kind === "engine"
                 ? item.subtitle || ""
                 : item.url
                   ? stripUrlForDisplay(item.url)
@@ -1150,24 +1324,24 @@
 
       row.append(iconBox, line);
 
-      if (
-        item.kind === "tab" ||
-        item.kind === "url" ||
-        item.kind === "bookmark" ||
-        item.kind === "history" ||
-        item.kind === "clipboard" ||
-        item.kind === "shortcut" ||
-        item.kind === "engine" ||
-        item.kind === "recent-search"
-      ) {
+      const actionLabel =
+        item.kind === "tab"
+          ? "Switch to tab \u2192"
+          : item.kind === "space"
+            ? "Switch space \u2192"
+            : item.kind === "calculator"
+              ? "Copy"
+              : item.kind === "action"
+                ? "Run \u2192"
+                : item.kind === "site-search" || item.kind === "engine" || item.kind === "recent-search"
+                  ? "Search \u2192"
+                  : item.kind === "url" || item.kind === "bookmark" || item.kind === "history" || item.kind === "clipboard" || item.kind === "shortcut"
+                    ? "Go \u2192"
+                    : null;
+      if (actionLabel) {
         const action = document.createElement("span");
         action.className = "result-action";
-        action.textContent =
-          item.kind === "tab"
-            ? "Switch to tab \u2192"
-            : item.kind === "engine" || item.kind === "recent-search"
-              ? "Search \u2192"
-              : "Go \u2192";
+        action.textContent = actionLabel;
         row.append(action);
       }
 
@@ -1177,12 +1351,12 @@
         updateSelectedRow();
       });
       row.addEventListener("click", (event) => {
-        activateItem(item, event.ctrlKey || event.metaKey || event.button === 1);
+        activateItem(item, event.ctrlKey || event.metaKey || event.button === 1, row);
       });
       row.addEventListener("auxclick", (event) => {
         if (event.button === 1) {
           event.preventDefault();
-          activateItem(item, true);
+          activateItem(item, true, row);
         }
       });
       resultsEl.append(row);
@@ -1193,35 +1367,77 @@
     updateSendState();
   }
 
+  function handleNativeQueryUpdate(data) {
+    if (!data || data.seq !== querySeq || attachedImage) {
+      return;
+    }
+    const list = Array.isArray(data.items) ? data.items : [];
+    activeSiteSearchHint = data.siteSearchHint || null;
+    renderSiteSearchHint();
+    const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
+    const isEmpty = !activeQueryTyped.trim();
+    if (!list.length && !data.autofill && !activeSearchMode) {
+      if (data.done) {
+        resultsEl.replaceChildren();
+        resultsWrap.hidden = true;
+        input.setAttribute("aria-expanded", "false");
+        updateSendState();
+      }
+      return;
+    }
+    renderResults(
+      list.slice(0, 6),
+      activeQueryTyped,
+      !isEmpty && !activeSearchMode,
+      isEmpty || !!activeSearchMode,
+      prevKey,
+      data.autofill || null
+    );
+  }
+
   function scheduleZeroPrefixQuery() {
     if (attachedImage || input.value.trim()) {
       return;
     }
     const seq = ++querySeq;
-    const run = async () => {
-      const data = await request("query", { q: "", scope: "all" });
-      if (seq !== querySeq || input.value.trim()) {
+    activeQueryTyped = "";
+    userMovedSelection = false;
+    queryAutofilled = false;
+    request("urlbarQuery", {
+      seq,
+      q: "",
+      allowAutofill: false,
+      searchMode: activeSearchMode,
+    }).then((res) => {
+      if (seq !== querySeq || !res?.fallback) {
         return;
       }
-      const list = Array.isArray(data?.items) ? data.items : [];
-      if (!list.length) {
-        hideResults();
-        return;
-      }
-      renderResults(list.slice(0, MAX_RESULT_ROWS), "", false, true);
-    };
-    run();
+      request("query", { q: "", scope: "all" }).then((data) => {
+        if (seq !== querySeq || input.value.trim()) {
+          return;
+        }
+        const list = Array.isArray(data?.items) ? data.items : [];
+        if (!list.length) {
+          hideResults();
+          return;
+        }
+        renderResults(list.slice(0, MAX_RESULT_ROWS), "", false, true, null, undefined);
+      });
+    });
   }
 
   function itemSelectionKey(item) {
     if (!item) {
       return null;
     }
-    if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine") {
+    if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine" || item.kind === "site-search") {
       return `${item.kind}:${item.engineName || ""}:${(item.query || item.title || "").toLowerCase()}`;
     }
     if (item.kind === "tab") {
       return `tab:${item.tabKey || item.browserId || item.url}`;
+    }
+    if (item.kind === "calculator") {
+      return `calc:${item.copyValue || item.title}`;
     }
     return `${item.kind}:${item.url || item.title}`;
   }
@@ -1245,9 +1461,6 @@
       return localList.slice(0, MAX_RESULT_ROWS);
     }
 
-    // Strict hierarchy with per-type caps (max 2 tabs, 1 bookmark, 1 history,
-    // search suggestions fill the remaining slots up to MAX_RESULT_ROWS).
-    // The primary "<query> — <Engine>" row sits at the very top unless autofilled.
     const explicitEngines = typed.startsWith("@") ? localList.filter((it) => it.kind === "engine").slice(0, 1) : [];
     const tabs = localList.filter((it) => it.kind === "tab").slice(0, 2);
     const bookmarks = localList.filter((it) => it.kind === "bookmark").slice(0, 1);
@@ -1283,24 +1496,13 @@
     return [...rankedLocal, ...primary, ...remotes, ...recentSearches].slice(0, MAX_RESULT_ROWS);
   }
 
-  function scheduleQuery() {
-    // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
-    const seq = ++querySeq;
-    userMovedSelection = false;
-    queryAutofilled = false;
-    const typed = input.value.trim();
-    if (attachedImage || !typed) {
-      hideResults();
-      return;
-    }
+  function scheduleLegacyQuery(seq, typed) {
     let localList = [];
     let searchPrefs = { searchSuggestions: searchSuggestionsEnabled };
     let remoteList = [];
     let localReady = false;
 
     const localPromise = request("query", { q: typed, scope: "all" });
-    // Fetch remote search suggestions in parallel when not typing a URL,
-    // without delaying the instant local results render.
     const shouldFetchRemote = searchSuggestionsEnabled && !looksLikeUrl(typed) && !typed.startsWith("@");
     const remotePromise = shouldFetchRemote
       ? request("searchSuggestions", { q: typed, limit: 6 })
@@ -1329,7 +1531,7 @@
         input.selectionEnd === typed.length &&
         !!findAutofill(typed, localList.filter((it) => it.kind !== "clipboard"));
       const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs, willAutofill);
-      renderResults(merged, typed, searchPrefs.autoFill !== false, false);
+      renderResults(merged, typed, searchPrefs.autoFill !== false, false, null, undefined);
     });
 
     if (remotePromise) {
@@ -1343,13 +1545,53 @@
         }
         const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
         const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs, queryAutofilled);
-        renderResults(merged, typed, false, false, prevKey);
+        renderResults(merged, typed, false, false, prevKey, undefined);
       });
     }
   }
 
-  function activateItem(item, newTab = false) {
+  function scheduleQuery() {
+    // Invalidate any in-flight query immediately so stale responses cannot overwrite newer typing.
+    const seq = ++querySeq;
+    userMovedSelection = false;
+    queryAutofilled = false;
+    const raw = input.value;
+    const typed = raw.trim();
+    activeQueryTyped = raw;
+    if (attachedImage || (!typed && !activeSearchMode)) {
+      hideResults();
+      return;
+    }
+    request("urlbarQuery", {
+      seq,
+      q: raw,
+      allowAutofill: allowAutofill && !activeSearchMode && !/\s/.test(raw),
+      searchMode: activeSearchMode,
+    }).then((res) => {
+      if (seq !== querySeq || !res?.fallback) {
+        return;
+      }
+      scheduleLegacyQuery(seq, typed);
+    });
+  }
+
+  function activateItem(item, newTab = false, rowEl = null) {
     if (!item) {
+      return;
+    }
+    if (item.nativeId) {
+      request("urlbarPick", {
+        nativeId: item.nativeId,
+        newTab,
+        typed: activeQueryTyped.trim() || input.value.trim(),
+      }).then((res) => {
+        if (res?.copied && rowEl) {
+          const act = rowEl.querySelector(".result-action");
+          if (act) {
+            act.textContent = "Copied";
+          }
+        }
+      });
       return;
     }
     if (item.kind === "tab" && ((typeof item.tabKey === "number" && item.tabKey > 0) || (typeof item.browserId === "number" && item.browserId > 0))) {
@@ -1357,13 +1599,7 @@
       return;
     }
     if (item.kind === "engine" && !item.query) {
-      const prefix = `@${(item.engineName || "").toLowerCase().replace(/\s+/g, "")} `;
-      input.value = prefix;
-      lastTyped = prefix;
-      input.focus();
-      input.setSelectionRange(prefix.length, prefix.length);
-      updateSendState();
-      scheduleQuery();
+      enterSearchMode({ mode: "engine", engineName: item.engineName, name: item.engineName, icon: item.icon || null });
       return;
     }
     if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine") {
@@ -1387,11 +1623,16 @@
       return;
     }
     if (selectedIndex >= 0 && items[selectedIndex]) {
-      activateItem(items[selectedIndex], newTab);
+      const rowEl = resultsEl.querySelectorAll(".result-row")[selectedIndex] || null;
+      activateItem(items[selectedIndex], newTab, rowEl);
       return;
     }
     const raw = input.value.trim();
     if (!raw) {
+      return;
+    }
+    if (activeSearchMode?.mode === "engine" && activeSearchMode.engineName) {
+      request("search", { query: raw, engineName: activeSearchMode.engineName, newTab });
       return;
     }
     if (looksLikeUrl(raw)) {
@@ -1692,18 +1933,50 @@
     isComposing = false;
   });
 
+  searchModePill?.addEventListener("click", () => {
+    exitSearchMode();
+  });
+
+  tabToSearchHint?.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+  });
+  tabToSearchHint?.addEventListener("click", () => {
+    if (activeSiteSearchHint) {
+      enterSearchMode(activeSiteSearchHint);
+    }
+  });
+
   input.addEventListener("input", (event) => {
     const type = event.inputType || "";
     const cur = input.value;
+    // Typing a trailing Space after a keyword trigger (e.g. "yt ", "@ddg ", "github ")
+    // enters site/engine search mode immediately, matching Zen's native urlbar!
+    if (
+      !activeSearchMode &&
+      !attachedImage &&
+      !isComposing &&
+      activeSiteSearchHint?.triggerType === "keyword" &&
+      cur.endsWith(" ") &&
+      cur.trim() === lastTyped.trim() &&
+      cur.trim().length > 0
+    ) {
+      enterSearchMode(activeSiteSearchHint);
+      return;
+    }
     allowAutofill =
       !isComposing &&
+      !activeSearchMode &&
       !type.startsWith("delete") &&
       cur.length > lastTyped.length &&
       input.selectionStart === cur.length &&
       input.selectionEnd === cur.length;
     lastTyped = cur;
+    if (!cur.trim()) {
+      activeSiteSearchHint = null;
+      renderSiteSearchHint();
+    }
     updateSendState();
-    scheduleQuery(false);
+    scheduleQuery();
   });
 
   input.addEventListener("click", () => {
@@ -1731,13 +2004,21 @@
         updateSelectedRow();
       }
     } else if (event.key === "Tab") {
-      if (!resultsWrap.hidden && items.length) {
+      if (!event.shiftKey && !activeSearchMode && activeSiteSearchHint && !attachedImage) {
+        event.preventDefault();
+        enterSearchMode(activeSiteSearchHint);
+      } else if (!resultsWrap.hidden && items.length) {
         event.preventDefault();
         userMovedSelection = true;
         selectedIndex = event.shiftKey
           ? (selectedIndex <= 0 ? items.length - 1 : selectedIndex - 1)
           : (selectedIndex + 1) % items.length;
         updateSelectedRow();
+      }
+    } else if (event.key === "Backspace") {
+      if (activeSearchMode && !input.value && input.selectionStart === 0 && input.selectionEnd === 0) {
+        event.preventDefault();
+        exitSearchMode();
       }
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -1746,14 +2027,21 @@
       if (!resultsWrap.hidden) {
         event.preventDefault();
         hideResults();
+      } else if (input.value) {
+        event.preventDefault();
+        input.value = "";
+        lastTyped = "";
+        activeSiteSearchHint = null;
+        renderSiteSearchHint();
+        updateSendState();
+      } else if (activeSearchMode) {
+        event.preventDefault();
+        exitSearchMode();
       } else if (attachedImage) {
         event.preventDefault();
         attachedImage = null;
         imageFileInput.value = "";
         renderAttachment();
-      } else if (input.value) {
-        input.value = "";
-        updateSendState();
       }
     }
   });

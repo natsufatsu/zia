@@ -3000,6 +3000,642 @@
   let cachedFormHistory = null;
   let cachedFormHistoryField = "searchbar-history";
   const ZIA_NEWTAB_SUGGEST_CTRLS = new WeakMap();
+  const ZIA_NEWTAB_URLBAR_SESSIONS = new WeakMap();
+  const ZIA_NEWTAB_ENGINE_ICONS = new Map();
+  let cachedNativeUrlbarPromise = null;
+
+  async function getNativeUrlbarModules() {
+    if (!cachedNativeUrlbarPromise) {
+      cachedNativeUrlbarPromise = (async () => {
+        try {
+          const { UrlbarParentController } = ChromeUtils.importESModule(
+            "moz-src:///browser/components/urlbar/UrlbarParentController.sys.mjs"
+          );
+          const [{ UrlbarShared }, { UrlbarQueryContext }] = await Promise.all([
+            import("chrome://browser/content/urlbar/UrlbarShared.mjs"),
+            import("chrome://browser/content/urlbar/UrlbarQueryContext.mjs"),
+          ]);
+          if (!UrlbarParentController || !UrlbarShared || !UrlbarQueryContext) {
+            return null;
+          }
+          let ZenSiteSearch = null;
+          try {
+            ZenSiteSearch =
+              ChromeUtils.importESModule("resource:///modules/ZenSiteSearch.sys.mjs")?.ZenSiteSearch || null;
+          } catch {
+            // Optional Zen site search module
+          }
+          return { UrlbarParentController, UrlbarShared, UrlbarQueryContext, ZenSiteSearch };
+        } catch (err) {
+          noteError("newtab: native urlbar modules", err);
+          return null;
+        }
+      })();
+    }
+    return cachedNativeUrlbarPromise;
+  }
+
+  async function getEngineIconUrlCached(engineName) {
+    if (!engineName) {
+      return null;
+    }
+    if (ZIA_NEWTAB_ENGINE_ICONS.has(engineName)) {
+      return ZIA_NEWTAB_ENGINE_ICONS.get(engineName);
+    }
+    let icon = null;
+    try {
+      const search = await getNewTabSearchService();
+      const engine =
+        (typeof search.getEngineByName === "function" ? search.getEngineByName(engineName) : null) ||
+        (await search.getVisibleEngines()).find((e) => e.name === engineName) ||
+        null;
+      if (engine?.getIconURL) {
+        icon = (await engine.getIconURL()) || null;
+      }
+    } catch {
+      icon = null;
+    }
+    ZIA_NEWTAB_ENGINE_ICONS.set(engineName, icon);
+    return icon;
+  }
+
+  function cleanNativeIcon(rawIcon) {
+    if (typeof rawIcon !== "string" || !rawIcon) {
+      return null;
+    }
+    if (rawIcon === "chrome://global/skin/icons/search-glass.svg") {
+      return null;
+    }
+    return rawIcon;
+  }
+
+  function switchToTabByUrl(url, userContextId = null) {
+    if (!url) {
+      return false;
+    }
+    const wantCtx = typeof userContextId === "number" && Number.isFinite(userContextId) ? userContextId : null;
+    const matchInWin = (win, strictCtx) => {
+      for (const tab of win.gBrowser?.tabs || []) {
+        if (tab.closing || !tab.isConnected) {
+          continue;
+        }
+        const browser = tab.linkedBrowser;
+        const spec = browser?.currentURI?.spec;
+        if (spec !== url) {
+          continue;
+        }
+        if (strictCtx && wantCtx !== null) {
+          const ctx = Number(tab.getAttribute("usercontextid")) || 0;
+          if (ctx !== wantCtx) {
+            continue;
+          }
+        }
+        win.gBrowser.selectedTab = tab;
+        win.focus();
+        return true;
+      }
+      return false;
+    };
+    if (matchInWin(window, true) || matchInWin(window, false)) {
+      return true;
+    }
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      if (win === window) {
+        continue;
+      }
+      if (matchInWin(win, true) || matchInWin(win, false)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function pushNativeQueryUpdate(doc, detail) {
+    try {
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:QueryUpdate", { detail: JSON.stringify(detail) }));
+    } catch {
+      destroyNewTabUrlbarSession(doc);
+      ZIA_NEWTAB_DOCS.delete(doc);
+    }
+  }
+
+  function destroyNewTabUrlbarSession(doc) {
+    const session = ZIA_NEWTAB_URLBAR_SESSIONS.get(doc);
+    if (!session) {
+      return;
+    }
+    ZIA_NEWTAB_URLBAR_SESSIONS.delete(doc);
+    session.activeSeq = -1;
+    session.liveMap.clear();
+    try {
+      session.ctrl?.cancelQuery?.();
+      session.ctrl?.destroy?.();
+    } catch {
+      // ignore teardown errors
+    }
+  }
+
+  function resolveNativeSiteSearchHint(mods, typed, autofillValue, nativeResults) {
+    const rawTyped = typeof typed === "string" ? typed.trim() : "";
+    if (!rawTyped) {
+      return null;
+    }
+    const zss = mods.ZenSiteSearch;
+    if (zss?.match) {
+      try {
+        // First check if the typed text itself is an exact keyword match (e.g. "yt", "@ddg", "github")
+        const kwMatch = zss.match(rawTyped, "");
+        if (kwMatch?.id && kwMatch?.searchUrl) {
+          return {
+            mode: "zenSite",
+            siteId: kwMatch.id,
+            name: kwMatch.name,
+            label: `Search ${kwMatch.name}`,
+            color: kwMatch.color || null,
+            icon: kwMatch.domains?.[0] ? `page-icon:https://${kwMatch.domains[0]}/` : null,
+            triggerType: "keyword",
+          };
+        }
+        if (kwMatch?.engineName) {
+          return {
+            mode: "engine",
+            engineName: kwMatch.engineName,
+            name: kwMatch.engineName,
+            label: `Search ${kwMatch.engineName}`,
+            color: null,
+            icon: ZIA_NEWTAB_ENGINE_ICONS.get(kwMatch.engineName) || null,
+            triggerType: "keyword",
+          };
+        }
+        // Next check domain match against the autofilled URL or typed domain (e.g. "you" -> "youtube.com/")
+        const domainCandidate = autofillValue || rawTyped;
+        const domMatch = zss.match("", domainCandidate);
+        if (domMatch?.id && domMatch?.searchUrl) {
+          return {
+            mode: "zenSite",
+            siteId: domMatch.id,
+            name: domMatch.name,
+            label: `Search ${domMatch.name}`,
+            color: domMatch.color || null,
+            icon: domMatch.domains?.[0] ? `page-icon:https://${domMatch.domains[0]}/` : null,
+            triggerType: "domain",
+          };
+        }
+        if (domMatch?.engineName) {
+          return {
+            mode: "engine",
+            engineName: domMatch.engineName,
+            name: domMatch.engineName,
+            label: `Search ${domMatch.engineName}`,
+            color: null,
+            icon: ZIA_NEWTAB_ENGINE_ICONS.get(domMatch.engineName) || null,
+            triggerType: "domain",
+          };
+        }
+      } catch {
+        // ignore ZenSiteSearch errors
+      }
+    }
+    // Fallback to Firefox's native UrlbarProviderTabToSearch result if present
+    for (const r of nativeResults || []) {
+      if (r?.providerName === "UrlbarProviderTabToSearch" && r.payload?.engine) {
+        return {
+          mode: "engine",
+          engineName: r.payload.engine,
+          name: r.payload.engine,
+          label: `Search ${r.payload.engine}`,
+          color: null,
+          icon: cleanNativeIcon(r.payload.icon) || ZIA_NEWTAB_ENGINE_ICONS.get(r.payload.engine) || null,
+          triggerType: "domain",
+        };
+      }
+    }
+    return null;
+  }
+
+  function serializeNativeResults(mods, session, queryContext, typed, searchMode) {
+    const RT = mods.UrlbarShared.RESULT_TYPE;
+    const RS = mods.UrlbarShared.RESULT_SOURCE;
+    const results = Array.isArray(queryContext?.results) ? queryContext.results : [];
+    const liveMap = new Map();
+    let autofill = null;
+    const items = [];
+    let idx = 0;
+
+    // Detect heuristic autofill first so siteSearchHint can match against it
+    for (const r of results) {
+      if (r?.heuristic && r?.autofill?.value) {
+        autofill = {
+          value: String(r.autofill.value),
+          selectionStart: Number(r.autofill.selectionStart) || typed.length,
+          selectionEnd: Number(r.autofill.selectionEnd) || String(r.autofill.value).length,
+          type: r.autofill.type || "origin",
+          url: r.payload?.url || null,
+          title: r.payload?.title || "",
+          icon: cleanNativeIcon(r.payload?.icon),
+        };
+        break;
+      }
+    }
+
+    const siteSearchHint = !searchMode
+      ? resolveNativeSiteSearchHint(mods, typed, autofill?.value || "", results)
+      : null;
+
+    if (siteSearchHint?.mode === "engine" && siteSearchHint.engineName && !siteSearchHint.icon) {
+      getEngineIconUrlCached(siteSearchHint.engineName).catch(() => {});
+    }
+
+    const SKIP_PROVIDERS = new Set([
+      "UrlbarProviderSearchTips",
+      "UrlbarProviderInterventions",
+      "UrlbarProviderAddonsShortcutMoved",
+      "UrlbarProviderTabToSearch",
+    ]);
+
+    for (const r of results) {
+      if (!r || r.type === RT.TIP || SKIP_PROVIDERS.has(r.providerName)) {
+        continue;
+      }
+      const p = r.payload || {};
+      const nativeId = `r${idx++}`;
+      let item = null;
+
+      if (r.type === RT.TAB_SWITCH) {
+        if (!p.url) {
+          continue;
+        }
+        item = {
+          nativeId,
+          kind: "tab",
+          heuristic: !!r.heuristic,
+          title: p.title || p.displayUrl || p.url,
+          subtitle: p.displayUrl || p.url.replace(/^https?:\/\/(www\.)?/i, ""),
+          url: p.url,
+          userContextId: typeof p.userContextId === "number" ? p.userContextId : null,
+          icon: cleanNativeIcon(p.icon) || newTabFaviconCache.get(p.url) || `page-icon:${p.url}`,
+        };
+      } else if (r.type === RT.DYNAMIC) {
+        if (p.dynamicType === "calculator" && p.value != null) {
+          item = {
+            nativeId,
+            kind: "calculator",
+            heuristic: !!r.heuristic,
+            title: `= ${p.value}`,
+            subtitle: p.input || typed,
+            copyValue: String(p.value),
+          };
+        } else if (p.dynamicType === "unitConversion" && p.output != null) {
+          item = {
+            nativeId,
+            kind: "calculator",
+            heuristic: !!r.heuristic,
+            title: `= ${p.output}`,
+            subtitle: p.input || typed,
+            copyValue: String(p.output),
+          };
+        } else if (r.source === RS.ZEN_ACTIONS) {
+          item = {
+            nativeId,
+            kind: "action",
+            heuristic: !!r.heuristic,
+            title: p.title || p.label || p.zenAction || "Zen Action",
+            subtitle: "Action",
+            icon: cleanNativeIcon(p.icon),
+          };
+        } else if (r.source === RS.WORKSPACES) {
+          item = {
+            nativeId,
+            kind: "space",
+            heuristic: !!r.heuristic,
+            title: p.title || p.workspaceName || "Workspace",
+            subtitle: "Switch Space",
+            icon: cleanNativeIcon(p.icon),
+          };
+        } else if (p.url) {
+          item = {
+            nativeId,
+            kind: "url",
+            heuristic: !!r.heuristic,
+            title: p.title || p.displayUrl || p.url,
+            subtitle: p.displayUrl || p.url.replace(/^https?:\/\/(www\.)?/i, ""),
+            url: p.url,
+            icon: cleanNativeIcon(p.icon) || `page-icon:${p.url}`,
+          };
+        }
+      } else if (r.type === RT.SEARCH) {
+        const engineName = p.engine || cachedSearchEngineName || "";
+        const isRecent = r.providerName === "UrlbarProviderRecentSearches";
+        const queryText = typeof p.suggestion === "string" && p.suggestion ? p.suggestion : (p.query || "");
+        if (!queryText && !r.heuristic) {
+          continue;
+        }
+        item = {
+          nativeId,
+          kind: isRecent ? "recent-search" : "search",
+          heuristic: !!r.heuristic,
+          title: queryText || (engineName ? `Search with ${engineName}` : typed),
+          subtitle: isRecent
+            ? `Recent \u00b7 ${engineName || "Search"}`
+            : r.heuristic
+              ? engineName
+                ? `Search with ${engineName}`
+                : "Search"
+              : engineName,
+          query: queryText,
+          engineName,
+          icon: p.icon && p.icon !== "chrome://global/skin/icons/search-glass.svg" && engineName !== cachedSearchEngineName
+            ? p.icon
+            : null,
+        };
+      } else if (r.type === RT.URL || r.type === RT.KEYWORD || r.type === RT.REMOTE_TAB) {
+        if (!p.url) {
+          continue;
+        }
+        const isClipboard = r.providerName === "UrlbarProviderClipboard";
+        const kind = isClipboard
+          ? "clipboard"
+          : r.source === RS.BOOKMARKS
+            ? "bookmark"
+            : r.source === RS.ZEN_SITE_SEARCH
+              ? "site-search"
+              : r.source === RS.HISTORY
+                ? "history"
+                : "url";
+        const cleanDisp = p.displayUrl || p.url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+        item = {
+          nativeId,
+          kind,
+          heuristic: !!r.heuristic,
+          isAutofill: !!(r.heuristic && r.autofill?.value),
+          title: p.title || cleanDisp,
+          subtitle: isClipboard ? "From clipboard" : cleanDisp,
+          url: p.url,
+          icon: cleanNativeIcon(p.icon) || newTabFaviconCache.get(p.url) || `page-icon:${p.url}`,
+        };
+        if (item.isAutofill && autofill) {
+          autofill.nativeId = nativeId;
+        }
+      } else if (r.type === RT.RESTRICT && p.keyword) {
+        // Restrict keyword token (e.g. "* Bookmarks", "^ History") — skip unless explicitly helpful
+        continue;
+      }
+
+      if (item) {
+        liveMap.set(nativeId, { result: r, queryContext });
+        items.push(item);
+        if (items.length >= 6) {
+          break;
+        }
+      }
+    }
+
+    session.liveMap = liveMap;
+    return { items, autofill, siteSearchHint };
+  }
+
+  async function ensureNewTabUrlbarSession(doc) {
+    let session = ZIA_NEWTAB_URLBAR_SESSIONS.get(doc);
+    if (session) {
+      return session;
+    }
+    const mods = await getNativeUrlbarModules();
+    if (!mods) {
+      return null;
+    }
+    const browser = doc.defaultView?.browsingContext?.embedderElement;
+    const isPrivate = cachedPrivateWindow;
+    const stubInput = {
+      window,
+      browserWindow: window,
+      document,
+      sapName: "urlbar",
+      isPrivate,
+      searchMode: null,
+      focused: false,
+      setResultForCurrentValue() {},
+    };
+    const ctrl = new mods.UrlbarParentController({
+      browserWindow: window,
+      sapName: "urlbar",
+      input: stubInput,
+    });
+    session = {
+      mods,
+      ctrl,
+      stubInput,
+      browser,
+      activeSeq: 0,
+      typed: "",
+      searchMode: null,
+      liveMap: new Map(),
+    };
+    ctrl.setChild({
+      notify(name, ...args) {
+        if (!ZIA_NEWTAB_DOCS.has(doc) || ZIA_NEWTAB_URLBAR_SESSIONS.get(doc) !== session) {
+          return;
+        }
+        const N = mods.UrlbarShared.NOTIFICATIONS;
+        if (name === N.QUERY_RESULTS && args[0]) {
+          const qc = args[0];
+          if (qc._ziaSeq !== session.activeSeq) {
+            return;
+          }
+          const serialized = serializeNativeResults(mods, session, qc, session.typed, session.searchMode);
+          pushNativeQueryUpdate(doc, {
+            seq: session.activeSeq,
+            done: false,
+            ...serialized,
+          });
+        } else if (name === N.QUERY_FINISHED && args[0]) {
+          const qc = args[0];
+          if (qc._ziaSeq !== session.activeSeq) {
+            return;
+          }
+          const serialized = serializeNativeResults(mods, session, qc, session.typed, session.searchMode);
+          pushNativeQueryUpdate(doc, {
+            seq: session.activeSeq,
+            done: true,
+            ...serialized,
+          });
+        }
+      },
+    });
+    ZIA_NEWTAB_URLBAR_SESSIONS.set(doc, session);
+    return session;
+  }
+
+  async function startNativeUrlbarQuery(doc, payload) {
+    const session = await ensureNewTabUrlbarSession(doc);
+    if (!session) {
+      return { fallback: true };
+    }
+    const seq = Number(payload?.seq) || 0;
+    const q = typeof payload?.q === "string" ? payload.q : "";
+    const allowAutofill = !!payload?.allowAutofill;
+    const searchMode = payload?.searchMode || null;
+    session.activeSeq = seq;
+    session.typed = q;
+    session.searchMode = searchMode;
+
+    // Zen Site Search mode: build instant native ZenSiteSearch URL directly via ZenSiteSearch.urlFor
+    if (searchMode?.mode === "zenSite" && searchMode.siteId) {
+      session.ctrl.cancelQuery();
+      session.liveMap.clear();
+      const site = session.mods.ZenSiteSearch?.getById?.(searchMode.siteId);
+      if (site) {
+        const cleanQ = q.trim();
+        const url = session.mods.ZenSiteSearch.urlFor(site, cleanQ);
+        const icon = site.domains?.[0] ? `page-icon:https://${site.domains[0]}/` : null;
+        const items = [
+          {
+            nativeId: "zenSite:0",
+            kind: "site-search",
+            heuristic: true,
+            title: cleanQ || `Open ${site.name}`,
+            subtitle: cleanQ ? `Search ${site.name}` : site.domains?.[0] || site.name,
+            url,
+            icon,
+          },
+        ];
+        session.liveMap.set("zenSite:0", { zenSiteUrl: url });
+        pushNativeQueryUpdate(doc, {
+          seq,
+          done: true,
+          items,
+          autofill: null,
+          siteSearchHint: null,
+        });
+        return { ok: true };
+      }
+    }
+
+    const browser = doc.defaultView?.browsingContext?.embedderElement || session.browser;
+    const userContextId = Number(browser?.getAttribute("usercontextid")) || 0;
+    const nativeSearchMode =
+      searchMode?.mode === "engine" && searchMode.engineName
+        ? { engineName: searchMode.engineName, entry: "tabtosearch", isPreview: false }
+        : null;
+    session.stubInput.searchMode = nativeSearchMode;
+
+    const qcOpts = {
+      allowAutofill: allowAutofill && !nativeSearchMode,
+      isPrivate: cachedPrivateWindow,
+      maxResults: 8,
+      sapName: "urlbar",
+      searchString: q,
+      userContextId,
+    };
+    if (nativeSearchMode) {
+      qcOpts.searchMode = nativeSearchMode;
+    }
+    const qc = new session.mods.UrlbarQueryContext(qcOpts);
+    qc._ziaSeq = seq;
+    session.ctrl.startQuery(qc).catch((err) => {
+      if (!String(err).includes("cancel")) {
+        noteError("newtab: native urlbar query", err);
+      }
+    });
+    return { ok: true };
+  }
+
+  function cancelNativeUrlbarQuery(doc) {
+    const session = ZIA_NEWTAB_URLBAR_SESSIONS.get(doc);
+    if (!session) {
+      return;
+    }
+    session.activeSeq = -1;
+    try {
+      session.ctrl.cancelQuery();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function pickNativeUrlbarResult(doc, payload) {
+    const session = ZIA_NEWTAB_URLBAR_SESSIONS.get(doc);
+    const entry = session?.liveMap?.get(payload?.nativeId);
+    const newTab = !!payload?.newTab;
+    const typed = typeof payload?.typed === "string" ? payload.typed.trim() : "";
+    if (!entry) {
+      return { ok: false };
+    }
+    if (entry.zenSiteUrl) {
+      navigateFromNewTab(doc, entry.zenSiteUrl, newTab);
+      return { ok: true };
+    }
+    const { result } = entry;
+    const RT = session.mods.UrlbarShared.RESULT_TYPE;
+    const RS = session.mods.UrlbarShared.RESULT_SOURCE;
+    const p = result?.payload || {};
+
+    if (result.type === RT.TAB_SWITCH) {
+      const switched = switchToTabByUrl(p.url, p.userContextId);
+      if (!switched && p.url) {
+        navigateFromNewTab(doc, p.url, newTab);
+      }
+      return { ok: true };
+    }
+
+    if (result.type === RT.DYNAMIC) {
+      if ((p.dynamicType === "calculator" && p.value != null) || (p.dynamicType === "unitConversion" && p.output != null)) {
+        const str = String(p.dynamicType === "calculator" ? p.value : p.output);
+        try {
+          Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(str);
+        } catch (err) {
+          noteError("newtab: copy calc", err);
+        }
+        return { ok: true, copied: str };
+      }
+      if (result.source === RS.WORKSPACES) {
+        try {
+          if (p.workspaceId) {
+            window.gZenWorkspaces?.changeWorkspaceWithID?.(p.workspaceId);
+          }
+        } catch (err) {
+          noteError("newtab: workspace switch", err);
+        }
+        return { ok: true };
+      }
+      if (result.source === RS.ZEN_ACTIONS) {
+        try {
+          if (typeof p.zenCommand === "function") {
+            p.zenCommand(window);
+          } else if (p.extensionId) {
+            const action = window.gUnifiedExtensions?.browserActionFor?.(
+              window.WebExtensionPolicy?.getByID?.(p.extensionId)
+            );
+            action?.triggerAction?.(window);
+          } else if (typeof p.zenCommand === "string" && p.zenCommand) {
+            document.getElementById(p.zenCommand)?.doCommand?.();
+          }
+        } catch (err) {
+          noteError("newtab: zen action", err);
+        }
+        return { ok: true };
+      }
+    }
+
+    if (result.type === RT.SEARCH) {
+      const qText = (typeof p.suggestion === "string" && p.suggestion) || p.query || typed;
+      await searchFromNewTab(doc, qText, newTab, p.engine || null);
+      return { ok: true };
+    }
+
+    if (p.url) {
+      if (!cachedPrivateWindow && typed) {
+        try {
+          session.ctrl.addToInputHistory?.(p.url, typed);
+        } catch {
+          // ignore
+        }
+      }
+      navigateFromNewTab(doc, p.url, newTab);
+      return { ok: true };
+    }
+
+    return { ok: false };
+  }
 
   function getNewTabSuggestController(doc) {
     let ctrl = ZIA_NEWTAB_SUGGEST_CTRLS.get(doc);
@@ -4810,6 +5446,15 @@
         ZIA_NEWTAB_DOC_SPACE.set(doc, spaceId);
         const shortcuts = await resetNewTabShortcuts(spaceId, doc);
         respondToNewTab(doc, id, { shortcuts });
+      } else if (type === "urlbarQuery") {
+        const res = await startNativeUrlbarQuery(doc, payload);
+        respondToNewTab(doc, id, res);
+      } else if (type === "urlbarCancel") {
+        cancelNativeUrlbarQuery(doc);
+        respondToNewTab(doc, id, { ok: true });
+      } else if (type === "urlbarPick") {
+        const res = await pickNativeUrlbarResult(doc, payload);
+        respondToNewTab(doc, id, res);
       } else if (type === "query") {
         const q = typeof payload.q === "string" ? payload.q.trim() : "";
         const scope = payload.scope || "all";
@@ -4885,6 +5530,7 @@
 
     const detachWindowDrag = attachNewTabWindowDrag(doc);
     const detach = () => {
+      destroyNewTabUrlbarSession(doc);
       stopNewTabSearchSuggestions(doc);
       ZIA_NEWTAB_SUGGEST_CTRLS.delete(doc);
       ZIA_NEWTAB_DOCS.delete(doc);
@@ -5391,6 +6037,9 @@
           } catch {
             // ignore
           }
+        }
+        for (const doc of [...ZIA_NEWTAB_DOCS]) {
+          destroyNewTabUrlbarSession(doc);
         }
         ZIA_NEWTAB_DOCS.clear();
       },

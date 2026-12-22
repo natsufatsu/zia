@@ -233,6 +233,11 @@
               <path d="m20 20-3.5-3.5"/>
             </svg>
           </span>
+          <button type="button" class="search-mode-pill" id="search-mode-pill" hidden aria-label="Exit search mode">
+            <span class="search-mode-icon" id="search-mode-icon" aria-hidden="true"></span>
+            <span class="search-mode-label" id="search-mode-label"></span>
+            <span class="search-mode-x" aria-hidden="true">&times;</span>
+          </button>
           <input
             id="search-input"
             class="search-input"
@@ -245,6 +250,10 @@
             aria-controls="results"
             aria-expanded="false"
           />
+          <button type="button" class="tab-to-search-hint" id="tab-to-search-hint" hidden tabindex="-1">
+            <span class="tts-label" id="tts-label"></span>
+            <kbd class="tts-kbd">Press Tab</kbd>
+          </button>
         </div>
 
         <div class="attachments" id="attachments" hidden></div>

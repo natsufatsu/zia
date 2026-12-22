@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.146] — 2026-12-22
+
+### Changed
+- **Native Zen Urlbar engine powering the new tab search box** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/index.html`](newtab/index.html), [`newtab/newtab.css`](newtab/newtab.css), [`newtab/newtab.js`](newtab/newtab.js)):
+  - Connected Zia's Dia new tab search box directly to a standalone native `UrlbarParentController` (`ProvidersManager.getInstanceForSap("urlbar")`) + `ZenSiteSearch`, keeping 100% of our Dia styling, border glow sweep, and Google Lens image upload intact while inheriting all 33 native Zen/Firefox urlbar providers.
+  - Fixed origin autofill (e.g. typing `you` now cleanly autofills `youtube.com` via `UrlbarProviderAutofill` instead of latching onto an open video tab or history page, and records adaptive input history on selection).
+  - Added Zen-style inline **`Search <Site> [Press Tab]`** hints and a tinted search-mode pill inside the Dia composer — press `Tab` on any autofilled site/engine (or type a keyword/alias + `Space`, like `yt ` or `@ddg `) to search that site/engine directly, and press `Backspace` on an empty input (or click `×`) to exit.
+  - Added native support for inline calculator & unit conversion results (click/Enter to copy), Zen quick actions, workspace switching, and all Firefox/Zen urlbar suggestions and ranking.
+
 ## [2.122.145] — 2026-12-22
 
 ### Added
