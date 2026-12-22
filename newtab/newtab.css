@@ -1,17 +1,17 @@
 /* Zia's Dia-inspired new tab page (newtab/index.html) */
 :root {
   color-scheme: dark;
-  --nt-accent: #9b93a0;
-  --nt-accent-rgb: 155, 147, 160;
+  --nt-accent: #8f95a3;
+  --nt-accent-rgb: 143, 149, 163;
   --nt-accent-a-rgb: var(--nt-accent-rgb);
   --nt-accent-b-rgb: var(--nt-accent-rgb);
-  --nt-bg-base: #1f1c20;
-  --nt-space-a: #282328;
-  --nt-space-b: #19161a;
+  --nt-bg-base: #1f2026;
+  --nt-space-a: #24252c;
+  --nt-space-b: #1a1b20;
 
   /* Matte tinted composer surface (no harsh shadow, no thick glow ring) */
-  --nt-card-bg: #2f2a2f;
-  --nt-card-bg-focus: #342f34;
+  --nt-card-bg: #303036;
+  --nt-card-bg-focus: #35353c;
   --nt-card-border: rgba(255, 255, 255, 0.13);
   --nt-card-border-hover: rgba(255, 255, 255, 0.18);
   --nt-card-border-focus: rgba(255, 255, 255, 0.24);
@@ -30,7 +30,7 @@
   --nt-send-bg: rgba(255, 255, 255, 0.09);
   --nt-send-ink: rgba(255, 255, 255, 0.46);
   --nt-send-ready-bg: rgba(255, 255, 255, 0.88);
-  --nt-send-ready-ink: #1b181c;
+  --nt-send-ready-ink: #1a1b20;
 
   --nt-row-hover: rgba(255, 255, 255, 0.065);
   --nt-row-active: rgba(255, 255, 255, 0.115);
@@ -41,7 +41,7 @@
   --nt-add-hover-bg: rgba(255, 255, 255, 0.06);
   --nt-add-hover-border: rgba(255, 255, 255, 0.26);
 
-  --nt-menu-bg: rgba(30, 27, 32, 0.96);
+  --nt-menu-bg: rgba(31, 32, 38, 0.96);
   --nt-menu-border: rgba(255, 255, 255, 0.12);
   --nt-scrim: rgba(0, 0, 0, 0.48);
 

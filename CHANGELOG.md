@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.137] — 2026-12-22
+
+### Changed
+- **Neutral cool slate-charcoal palette for uncolored dark workspaces** ([`src/js/05b-newtab-page.js`](src/js/05b-newtab-page.js), [`newtab/newtab.css`](newtab/newtab.css)):
+  - Replaced the plum/purple-tinted uncolored dark fallback colors (`#302b30` / `#353035` composer, `#201d21` / `#252125` / `#1a171b` backdrop, `#9b93a0` accent) with neutral cool slate-charcoal matching Dia (`#303036` / `#35353c` composer, `#1f2026` / `#24252c` / `#1a1b20` backdrop, `#8f95a3` accent).
+
 ## [2.122.136] — 2026-12-22
 
 ### Changed
