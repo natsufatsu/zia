@@ -13234,8 +13234,8 @@
         cleanupAllSiblingSlides();
         gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
         container.removeAttribute("zia-pane-drag-placeholder");
-        root.removeAttribute("zia-split-dragging");
         refreshPanes();
+        root.removeAttribute("zia-split-dragging");
         activeCard.remove();
         schedulePanes();
       };
@@ -13942,6 +13942,7 @@
         items.push({
           kind: "import",
           label: importBtn.label || importBtn.getAttribute("label") || "Import bookmarks\u2026",
+          image: "chrome://browser/skin/import.svg",
         });
       }
     }
@@ -14164,7 +14165,9 @@
           img.setAttribute("src", item.image);
           img.setAttribute("alt", "");
           img.addEventListener("error", () => {
-            img.replaceWith(makeBmSvg(item.kind === "folder" ? "folder" : "globe"));
+            const svg = makeBmSvg(item.kind === "import" ? "import" : item.kind === "folder" ? "folder" : "globe");
+            svg.classList.add("zia-bm-icon");
+            img.replaceWith(svg);
           });
           btn.appendChild(img);
         } else {

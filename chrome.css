@@ -7202,7 +7202,7 @@ findbar {
     --toolbarbutton-icon-fill: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
     --zia-toolbar-ink: var(--zia-dark-ink, rgb(167, 167, 167));
     --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.09) !important;
-    transition: background-color var(--zia-color-fade) ease, opacity 120ms ease !important;
+    transition: background-color var(--zia-color-fade) ease !important;
 
     & toolbarbutton {
       color: inherit !important;
@@ -7237,6 +7237,7 @@ findbar {
     visibility: hidden !important;
     opacity: 0 !important;
     pointer-events: none !important;
+    transition: none !important;
   }
 
   &[zia-split-bookmarks="docked"]:not([zia-urlbar-position="bottom"]) {
@@ -7351,10 +7352,17 @@ findbar {
       display: block !important;
       object-fit: contain !important;
       color: inherit !important;
+      pointer-events: none !important;
+    }
+
+    & img.zia-bm-icon {
       -moz-context-properties: fill, fill-opacity !important;
       fill: currentColor !important;
       fill-opacity: 1 !important;
-      pointer-events: none !important;
+    }
+
+    & svg.zia-bm-icon {
+      fill: none !important;
     }
 
     & .zia-bm-label {

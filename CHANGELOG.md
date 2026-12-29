@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.235] — 2026-12-29
+
+### Fixed
+- **Eliminated 1-frame bookmarks background flash on split drop and fixed `Import bookmarks…` icon on unfocused panes (`src/css/12-split-panes-and-bottom-address-bar.css`, `src/js/11-split-panes.js`):**
+  - Removed the `opacity 120ms ease` transition from `#PersonalToolbar` in split view (and disabled transitions while `[zia-split-dragging="true"]`, flushing `refreshPanes()` before clearing `zia-split-dragging` and removing `.zia-drag-card`) so `#PersonalToolbar` restores at `opacity: 1` on frame 0 without exposing Zen's background behind the bar.
+  - Scoped `fill: currentColor` strictly to `img.zia-bm-icon` (keeping inline `svg.zia-bm-icon` stroke-only with `fill: none`) and switched the mirror's `Import bookmarks…` button to Firefox's native `chrome://browser/skin/import.svg` so it looks identical on both focused and unfocused panes.
+
 ## [2.122.234] — 2026-12-29
 
 ### Fixed
