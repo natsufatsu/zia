@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.244] — 2026-12-29
+
+### Changed
+- **Use native macOS Liquid Glass `<panel type="arrow">` for the Add popover on macOS only (`src/js/28z-chat-pane.js`, `src/css/28z-chat-pane.css`):**
+  - On macOS when `widget.macos.native-popovers` is enabled, `#zia-add-popover` is now mounted inside a native XUL `<panel id="zia-add-popover-panel" type="arrow" role="group" flip="both">` in `#mainPopupSet` and opened via `openPopup(...)` with a transparent inner surface and hidden custom CSS arrow, so macOS renders its native Tahoe Liquid Glass material, specular rim, shadow, and curved arrow (matching Zen's native site-data / extensions panel).
+  - Syncs `color-scheme` on `#zia-add-popover-panel` with light/dark workspaces (`[zia-light-host="true"]`), focuses the input on `popupshown`, and lets native macOS dismissal handle outside clicks / Escape / window blur.
+  - Windows and Linux are completely untouched and keep the existing standalone HTML popover unchanged.
+
 ## [2.122.243] — 2026-12-29
 
 ### Fixed

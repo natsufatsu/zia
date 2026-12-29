@@ -41930,8 +41930,21 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   }
 
   let ziaAddPopover = null;
+  let ziaAddPopoverPanel = null;
+  let ziaAddPopoverClosedAt = 0;
   let ziaAddPopoverInput = null;
   let ziaAddPopoverAnchor = null;
+
+  function useMacNativeAddPopover() {
+    if (window.AppConstants?.platform !== "macosx") {
+      return false;
+    }
+    try {
+      return Services.prefs.getBoolPref("widget.macos.native-popovers", true);
+    } catch {
+      return true;
+    }
+  }
   let ziaAddMainView = null;
   let ziaAddEssentialsView = null;
   let ziaAddCustomizeView = null;
@@ -41963,8 +41976,8 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
   }
 
-  function closeZiaAddPopover() {
-    if (!ziaAddPopover || ziaAddPopover.hidden) {
+  function finalizeZiaAddPopoverClose() {
+    if (!ziaAddPopover) {
       return;
     }
     ziaAddPopover.hidden = true;
@@ -41979,6 +41992,21 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       ziaAddPopoverAnchor.setAttribute("aria-expanded", "false");
       ziaAddPopoverAnchor = null;
     }
+  }
+
+  function closeZiaAddPopover() {
+    if (ziaAddPopoverPanel) {
+      if (ziaAddPopoverPanel.state !== "closed") {
+        ziaAddPopoverPanel.hidePopup();
+      } else if (ziaAddPopover && !ziaAddPopover.hidden) {
+        finalizeZiaAddPopoverClose();
+      }
+      return;
+    }
+    if (!ziaAddPopover || ziaAddPopover.hidden) {
+      return;
+    }
+    finalizeZiaAddPopoverClose();
   }
 
   function makeWebpageStickerSvg() {
@@ -42646,7 +42674,29 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     pop.append(arrow, mainView, essentialsView, customView);
     pop.addEventListener("mousedown", (event) => event.stopPropagation());
 
-    document.documentElement.append(pop);
+    if (useMacNativeAddPopover()) {
+      const popupSet = document.getElementById("mainPopupSet") || document.documentElement;
+      const panel = document.createXULElement("panel");
+      panel.id = "zia-add-popover-panel";
+      panel.className = "panel-no-padding zia-add-popover-panel";
+      panel.setAttribute("type", "arrow");
+      panel.setAttribute("role", "group");
+      panel.setAttribute("flip", "both");
+      panel.addEventListener("popupshown", () => {
+        requestAnimationFrame(() => {
+          ziaAddPopoverInput?.focus();
+        });
+      });
+      panel.addEventListener("popuphidden", () => {
+        ziaAddPopoverClosedAt = performance.now();
+        finalizeZiaAddPopoverClose();
+      });
+      panel.appendChild(pop);
+      popupSet.appendChild(panel);
+      ziaAddPopoverPanel = panel;
+    } else {
+      document.documentElement.append(pop);
+    }
     ziaAddPopover = pop;
     ziaAddPopoverInput = input;
     ziaAddMainView = mainView;
@@ -42666,7 +42716,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
 
   function toggleZiaAddPopover(anchorBtn) {
     const pop = ensureZiaAddPopover();
-    if (!pop.hidden && ziaAddPopoverAnchor === anchorBtn) {
+    if (ziaAddPopoverPanel) {
+      if (ziaAddPopoverPanel.state !== "closed") {
+        closeZiaAddPopover();
+        return;
+      }
+      if (performance.now() - ziaAddPopoverClosedAt < 180) {
+        return;
+      }
+    } else if (!pop.hidden && ziaAddPopoverAnchor === anchorBtn) {
       closeZiaAddPopover();
       return;
     }
@@ -42685,6 +42743,25 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     pop.setAttribute("open", "true");
     ziaAddPopoverAnchor = anchorBtn;
     anchorBtn?.setAttribute("aria-expanded", "true");
+
+    if (ziaAddPopoverPanel) {
+      const isSingle = root.getAttribute("zen-single-toolbar") === "true";
+      const rightSide = root.getAttribute("zen-right-side") === "true";
+      if (root.hasAttribute("zia-light")) {
+        pop.setAttribute("zia-light-host", "true");
+        ziaAddPopoverPanel.style.colorScheme = "light";
+      } else {
+        pop.removeAttribute("zia-light-host");
+        ziaAddPopoverPanel.style.colorScheme = "dark";
+      }
+      const position = isSingle
+        ? rightSide
+          ? "topleft topright"
+          : "topright topleft"
+        : "bottomright topright";
+      ziaAddPopoverPanel.openPopup(anchorBtn, position, 0, 0, false, false);
+      return;
+    }
 
     const rect = anchorBtn.getBoundingClientRect();
     const popW = pop.offsetWidth || 376;
@@ -43068,7 +43145,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     gBrowser.tabContainer.addEventListener("TabAttrModified", onContextChange);
 
     const onDocMouseDown = (event) => {
-      if (!ziaAddPopover || ziaAddPopover.hidden) {
+      if (ziaAddPopoverPanel || !ziaAddPopover || ziaAddPopover.hidden) {
         return;
       }
       if (ziaAddPopover.contains(event.target) || ziaAddPopoverAnchor?.contains(event.target)) {
@@ -43077,11 +43154,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       closeZiaAddPopover();
     };
     const onWinKeyDown = (event) => {
-      if (event.key === "Escape" && ziaAddPopover && !ziaAddPopover.hidden) {
+      if (!ziaAddPopoverPanel && event.key === "Escape" && ziaAddPopover && !ziaAddPopover.hidden) {
         closeZiaAddPopover();
       }
     };
-    const onWinBlur = () => closeZiaAddPopover();
+    const onWinBlur = () => {
+      if (!ziaAddPopoverPanel) {
+        closeZiaAddPopover();
+      }
+    };
     const onToolbarSnipToggle = () => {
       closeZiaAddPopover();
       if (activeChatSnip) {
@@ -43204,6 +43285,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         window.removeEventListener("ZenWorkspacesUIUpdate", onWsUpdate);
         window.removeEventListener("aftercustomization", installZiaAddButton);
         singleToolbarObserver.disconnect();
+        ziaAddPopoverPanel?.remove();
         ziaAddPopover?.remove();
         ZIA_CHAT_DOCS.clear();
       },

@@ -13663,6 +13663,51 @@ zen-workspace-creation {
   border-color: rgba(20, 24, 34, 0.12);
 }
 
+/* On macOS with native popovers (Tahoe Liquid Glass), #zia-add-popover is
+   mounted inside a native XUL <panel type="arrow"> (#zia-add-popover-panel)
+   so macOS renders its native Liquid Glass material, rim, shadow and arrow
+   (same as #zen-unified-site-data-panel). Windows/Linux stay untouched. */
+@media (-moz-platform: macos) and -moz-pref("widget.macos.native-popovers") {
+  #zia-add-popover-panel {
+    --panel-padding: 0px !important;
+    --panel-background-color: transparent !important;
+    --panel-border-color: transparent !important;
+    --panel-box-shadow: none !important;
+    --panel-box-shadow-margin: 0px !important;
+    --arrowpanel-border-color: transparent !important;
+    background-color: transparent !important;
+    color-scheme: dark;
+
+    &:has(> #zia-add-popover[zia-light-host="true"]) {
+      color-scheme: light;
+    }
+
+    &::part(content) {
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+  }
+
+  #zia-add-popover-panel > #zia-add-popover {
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
+    transform: none !important;
+
+    & > .zia-add-popover-arrow {
+      display: none !important;
+    }
+  }
+}
+
 .zia-add-popover-input-wrap {
   position: relative;
   z-index: 1;
