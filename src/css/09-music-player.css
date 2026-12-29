@@ -563,7 +563,7 @@
 }
 
 /* Per-card dark-space ink when viewing a light workspace */
-:root[zia-light] #zen-media-controls-toolbar .zen-media-card[zia-ws-tone="dark"] {
+#zen-media-controls-toolbar[zia-light-host="true"] .zen-media-card[zia-ws-tone="dark"] {
   box-shadow: var(--zia-media-edge, var(--zia-glass-edge)) !important;
 
   & .zen-media-title {

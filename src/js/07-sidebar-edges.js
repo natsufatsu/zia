@@ -61,6 +61,24 @@
     return edgeTab;
   }
 
+  // Native tag-name lookup avoids CSS selector matching across thousands of tab
+  // nodes inside a workspace when collecting zen-folder / non-split tab-groups.
+  function foldersIn(container) {
+    if (!container) {
+      return [];
+    }
+    const out = [];
+    for (const f of container.getElementsByTagName("zen-folder")) {
+      out.push(f);
+    }
+    for (const g of container.getElementsByTagName("tab-group")) {
+      if (!g.hasAttribute("split-view-group")) {
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   function alignRightEdges() {
     edgeFrame = null;
     const sidebar = document.getElementById("navigator-toolbox");
@@ -69,7 +87,7 @@
     }
     // the slide is already relaying out every tab row; a pass of ours in the
     // middle of it (or while a workspace switch or tab drag is active) only forces
-    // an extra full-strip layout and :root custom-property restyle across every tab
+    // an extra full-strip layout and custom-property restyle across every tab
     if (
       compactSliding() ||
       window.gZenWorkspaces?._animatingChange ||
@@ -80,6 +98,24 @@
       retryEdgeAlignSoon();
       return;
     }
+
+    const space = gZenWorkspaces?.activeWorkspaceElement || sidebar;
+    const fixNames = ["--zia-tab-right-fix", "--zia-folder-right-fix", "--zia-folder-left-fix"];
+    const setSpaceProp = (name, value) => {
+      if (space.style.getPropertyValue(name) !== value) {
+        space.style.setProperty(name, value);
+      }
+    };
+    const clearSpaceProps = () => {
+      for (const name of fixNames) {
+        if (space.style.getPropertyValue(name)) {
+          space.style.removeProperty(name);
+        }
+        if (root.style.getPropertyValue(name)) {
+          root.style.removeProperty(name);
+        }
+      }
+    };
 
     let essentialsRight = null;
     let essentialsLeft = null;
@@ -96,19 +132,19 @@
       }
     }
     if (essentialsRight === null) {
-      for (const name of ["--zia-tab-right-fix", "--zia-folder-right-fix", "--zia-folder-left-fix"]) {
-        root.style.removeProperty(name);
-      }
-      alignFolderBottoms(gZenWorkspaces?.activeWorkspaceElement || sidebar);
+      // Read folder bottoms BEFORE mutating custom properties so we never force a
+      // synchronous layout flush immediately after dirtying style.
+      const bottomPlan = planFolderBottoms(space);
+      clearSpaceProps();
+      applyFolderBottoms(bottomPlan.updates);
       return;
     }
 
-    const space = gZenWorkspaces?.activeWorkspaceElement || sidebar;
     if ((isSliding(space) || isSliding(essentialTile)) && edgeRetries < EDGE_MAX_RETRIES) {
       retryEdgeAlignSoon();
       return;
     }
-    const currentFix = (name) => parseFloat(root.style.getPropertyValue(name)) || 0;
+    const currentFix = (name) => parseFloat(space.style.getPropertyValue(name)) || 0;
     let suspicious = false;
     const tab = edgeMeasureTab(space);
     // (a tab still opening is measured once it's in place: measured as it
@@ -118,23 +154,21 @@
       retryEdgeAlignSoon();
       return;
     }
-    const setRootProp = (name, value) => {
-      if (root.style.getPropertyValue(name) !== value) {
-        root.style.setProperty(name, value);
-      }
-    };
+
+    const pendingProps = [];
     if (tab) {
       const rect = visibleRect(tab.querySelector(".tab-background"));
       const fix = rect.right + currentFix("--zia-tab-right-fix") - essentialsRight;
       if (Math.abs(fix) <= EDGE_MAX_FIX) {
-        setRootProp("--zia-tab-right-fix", halfPx(fix));
+        pendingProps.push(["--zia-tab-right-fix", halfPx(fix)]);
       } else {
         suspicious = true;
       }
     }
 
+    const spaceFolders = foldersIn(space);
     let folder = null;
-    for (const f of space.querySelectorAll(FOLDER_SELECTOR)) {
+    for (const f of spaceFolders) {
       if (!f.parentElement?.closest(FOLDER_SELECTOR) && visibleRect(f)) {
         folder = f;
         break;
@@ -145,16 +179,23 @@
       const rightFix = rect.right - essentialsRight;
       const leftFix = essentialsLeft - rect.left;
       if (Math.abs(rightFix) <= EDGE_MAX_FIX && Math.abs(leftFix) <= EDGE_MAX_FIX) {
-        setRootProp("--zia-folder-right-fix", halfPx(rightFix));
-        setRootProp("--zia-folder-left-fix", halfPx(leftFix));
+        pendingProps.push(["--zia-folder-right-fix", halfPx(rightFix)]);
+        pendingProps.push(["--zia-folder-left-fix", halfPx(leftFix)]);
       } else {
         suspicious = true;
       }
     }
 
-    if (!alignFolderBottoms(space)) {
+    // Batch all geometry reads before applying custom-property writes to avoid
+    // read-after-write layout thrashing across large workspaces.
+    const bottomPlan = planFolderBottoms(space, spaceFolders);
+    if (!bottomPlan.ok) {
       suspicious = true;
     }
+    for (const [name, value] of pendingProps) {
+      setSpaceProp(name, value);
+    }
+    applyFolderBottoms(bottomPlan.updates);
 
     if (suspicious) {
       retryEdgeAlignSoon();
@@ -163,10 +204,10 @@
     }
   }
 
-  function alignFolderBottoms(space) {
+  function planFolderBottoms(space, preloadedFolders = null) {
     let ok = true;
     const updates = [];
-    for (const folder of space.querySelectorAll(FOLDER_SELECTOR)) {
+    for (const folder of preloadedFolders || foldersIn(space)) {
       const rect = visibleRect(folder);
       const open = folder.hasAttribute("collapsed") === false;
       const container = folder.querySelector(":scope > .tab-group-container");
@@ -203,6 +244,10 @@
         updates.push([folder, `${extra}px`]);
       }
     }
+    return { ok, updates };
+  }
+
+  function applyFolderBottoms(updates) {
     for (const [folder, value] of updates) {
       if (value === null) {
         folder.style.removeProperty("--zia-folder-bottom-extra");
@@ -210,7 +255,6 @@
         folder.style.setProperty("--zia-folder-bottom-extra", value);
       }
     }
-    return ok;
   }
 
   function scheduleEdgeAlign(isRetry = false) {
@@ -256,7 +300,13 @@
     }
     gBrowser.tabContainer.addEventListener("TabSelect", () => scheduleEdgeAlign());
     for (const type of ["TabOpen", "TabClose"]) {
-      gBrowser.tabContainer.addEventListener(type, () => scheduleEdgeAlignAfterSwitch());
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (event.target?.closest?.(FOLDER_SELECTOR) || !edgeTab?.isConnected) {
+          scheduleEdgeAlignAfterSwitch();
+        } else {
+          scheduleEdgeAlign();
+        }
+      });
     }
     const onSpaceSwitch = () => scheduleEdgeAlignAfterSwitch();
     for (const type of ["TabGroupExpand", "TabGroupCollapse", "TabGrouped", "TabUngrouped"]) {

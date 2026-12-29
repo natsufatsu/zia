@@ -15,16 +15,19 @@
    the material is light already, and the base hid it, the sidebar solid where Zen's
    is see-through. */
 @media (-moz-platform: windows) {
-  :root[zia-light][zen-should-be-dark-mode="false"]:not([privatebrowsingmode="temporary"]):not(#zia-none) #zen-main-app-wrapper {
+  :root:not(#zia-none) #zen-main-app-wrapper[zia-light-bg="true"] {
     background-color: rgba(246, 246, 248, 0.86) !important;
   }
 }
 
-/* Global light-space variables & outside-workspace chrome (:root[zia-light]).
-   Inside-workspace tabs, folders, separators, and badges are scoped per
-   zen-workspace[zia-ws-light] below so contrasting workspaces keep their own
-   text and surface polarity simultaneously while sliding past each other. */
-:root[zia-light]:not(#zia-none):not(#zia-none-2) {
+/* Scoped light-space custom properties stamped onto non-tabbar chrome hosts
+   (via [zia-light-host="true"] in 25-sidebar-paint-and-window-buttons.js).
+   Using a direct attribute on those narrow hosts instead of :root[zia-light]
+   keeps Gecko/Stylo from cascading custom properties or evaluating descendant
+   invalidation lists across all tab nodes inside #tabbrowser-tabs on workspace
+   switches; inside-workspace tabs, folders, separators, and badges get their
+   own permanent variables on zen-workspace[zia-ws-light] below. */
+[zia-light-host="true"]:not(#zia-none):not(#zia-none-2) {
   --zia-sidebar-ink: rgb(28, 28, 32);
   --zia-active-tab-bg: rgba(255, 255, 255, 0.78);
   /* an open folder a shade darker than the sidebar, as in Dia, with its
@@ -53,30 +56,34 @@
      dark mode, the near-black under it turned it a muddy grey) */
   --zia-media-bg: var(--zia-active-tab-bg);
   --zia-media-card-base: rgb(235, 235, 235);
+}
 
+/* Outside-workspace light-space chrome overrides (scoped to [zia-light-host="true"]
+   containers instead of :root[zia-light] so Stylo never walks #tabbrowser-tabs). */
+:root:not(#zia-none):not(#zia-none-2) {
   /* the space's name in the top row, tinted towards dark */
-  & #zia-workspace-slot .zen-current-workspace-indicator-name {
+  & #zia-workspace-slot[zia-light-host="true"] .zen-current-workspace-indicator-name {
     color: var(--zia-sidebar-ink) !important;
   }
 
-  & #zia-space-label {
+  & #zen-sidebar-top-buttons[zia-light-host="true"] #zia-space-label {
     color: var(--zia-sidebar-ink);
   }
 
-  &[zia-space-colored="true"] #zia-workspace-slot .zen-current-workspace-indicator-name {
+  &[zia-space-colored="true"] #zia-workspace-slot[zia-light-host="true"] .zen-current-workspace-indicator-name {
     color: color-mix(in srgb, var(--zen-primary-color, var(--zia-sidebar-ink)) var(--zia-space-name-tint), var(--zia-sidebar-ink)) !important;
   }
 
-  &[zia-space-colored="true"] #zia-space-label {
+  &[zia-space-colored="true"] #zen-sidebar-top-buttons[zia-light-host="true"] #zia-space-label {
     color: color-mix(in srgb, var(--zen-primary-color, var(--zia-sidebar-ink)) var(--zia-space-name-tint), var(--zia-sidebar-ink));
   }
 
-  & #zia-workspace-slot > .zen-current-workspace-indicator > #zia-space-label:hover {
+  & #zia-workspace-slot[zia-light-host="true"] > .zen-current-workspace-indicator > #zia-space-label:hover {
     background-color: rgba(0, 0, 0, 0.06) !important;
   }
 
   /* essentials: the open one a white card */
-  & .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack > .tab-background {
+  & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack > .tab-background {
     --zen-essential-tab-selected-bg: rgba(255, 255, 255, 0.82) !important;
     --zen-essential-tab-selected-bg-hover: rgba(255, 255, 255, 0.9) !important;
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06) !important;
@@ -89,30 +96,30 @@
   }
 
   /* essential tab numbers: dark outlines and digits */
-  & .tabbrowser-tab[zen-essential] > .tab-stack > .tab-content > .zia-tab-number:not([zia-target]) {
+  & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential] > .tab-stack > .tab-content > .zia-tab-number:not([zia-target]) {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
     color: rgba(0, 0, 0, 0.62);
     background-color: rgba(255, 255, 255, 0.72);
   }
 
-  & .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack > .tab-content > .zia-tab-number:not([zia-target]) {
+  & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential][visuallyselected] > .tab-stack > .tab-content > .zia-tab-number:not([zia-target]) {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
     color: rgba(0, 0, 0, 0.8);
   }
 
   /* essential sound badge */
   @media -moz-pref("zia.tabs.sound-bars") {
-    & #zen-essentials .tabbrowser-tab[zen-essential][soundplaying]:not([muted]) .zen-media-notes {
+    & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential][soundplaying]:not([muted]) .zen-media-notes {
       color: var(--zia-sidebar-ink) !important;
     }
 
-    & #zen-essentials .tab-icon-overlay:not([crashed]):is([muted], [activemedia-blocked]) {
+    & #zen-essentials[zia-light-host="true"] .tab-icon-overlay:not([crashed]):is([muted], [activemedia-blocked]) {
       filter: invert(1) !important;
     }
   }
 
   @media (not -moz-pref("zia.tabs.sound-bars")) {
-    & #zen-essentials .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
+    & #zen-essentials[zia-light-host="true"] .tab-icon-overlay:not([crashed]):is([soundplaying], [muted], [activemedia-blocked]) {
       fill: var(--zia-sidebar-ink) !important;
       background-color: rgba(255, 255, 255, 0.94) !important;
       outline-color: rgba(0, 0, 0, 0.08) !important;
@@ -129,7 +136,7 @@
   }
 
   /* the space dots */
-  & #zen-workspaces-button toolbarbutton {
+  & #zen-sidebar-foot-buttons[zia-light-host="true"] #zen-workspaces-button toolbarbutton {
     & > .zen-workspace-icon[no-icon="true"] {
       background: rgba(0, 0, 0, 0.22) !important;
     }
@@ -144,7 +151,7 @@
   }
 
   @media -moz-pref("zia.spaces.pill") {
-    & #zen-workspaces-button {
+    & #zen-sidebar-foot-buttons[zia-light-host="true"] #zen-workspaces-button {
       background-color: rgba(0, 0, 0, 0.08) !important;
 
       & toolbarbutton.subviewbutton:not(:has(> .zen-workspace-icon[no-icon="true"])) {
@@ -163,9 +170,9 @@
   /* essentials (and in single-toolbar mode, the sidebar URL bar and pinned
      extensions under it): a fine dark edge round each tile, or with Zia's
      glass on, the glass's own light edge, as the dark spaces have */
-  & .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
-  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
-  &:is([zen-single-toolbar="true"], [zia-sidebar-extensions="true"]) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button {
+  & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential]:not([visuallyselected]) > .tab-stack > .tab-background,
+  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar[zia-light-host="true"]:not([breakout-extend], [zen-floating-urlbar="true"]) > .urlbar-background,
+  &:is([zen-single-toolbar="true"], [zia-sidebar-extensions="true"]) #zen-overflow-extensions-list[zia-light-host="true"]:not(:empty) .unified-extensions-item-action-button {
     box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.07) !important;
 
     @media -moz-pref("zia.glass") {
@@ -173,14 +180,14 @@
     }
   }
 
-  & .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background,
-  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]):is(:hover, [focused]) > .urlbar-background,
-  &:is([zen-single-toolbar="true"], [zia-sidebar-extensions="true"]) #zen-overflow-extensions-list:not(:empty) .unified-extensions-item-action-button:is(:hover, [open], [checked]) {
+  & #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential]:not([visuallyselected]):hover > .tab-stack > .tab-background,
+  &[zen-single-toolbar="true"]:not([popup-window], [zen-little-window]) #urlbar[zia-light-host="true"]:not([breakout-extend], [zen-floating-urlbar="true"]):is(:hover, [focused]) > .urlbar-background,
+  &:is([zen-single-toolbar="true"], [zia-sidebar-extensions="true"]) #zen-overflow-extensions-list[zia-light-host="true"]:not(:empty) .unified-extensions-item-action-button:is(:hover, [open], [checked]) {
     background: rgba(255, 255, 255, 0.72) !important;
   }
 
   /* the music card: white, with a fine edge and the dark ink */
-  & #zen-media-controls-toolbar {
+  & #zen-media-controls-toolbar[zia-light-host="true"] {
     & .zen-media-card {
       box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.08) !important;
 

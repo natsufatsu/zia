@@ -259,12 +259,15 @@
   const wasEmpty = new WeakMap();
 
   function markEmptyFolders() {
+    const scope = document.getElementById("tabbrowser-tabs") || document;
     if (!glassFoldersOn()) {
       clearTimeout(slotDashesTimer);
-      for (const folder of document.querySelectorAll("zen-folder[zia-empty]")) {
-        folder.removeAttribute("zia-empty");
-        folder.style.removeProperty("--zia-slot-dashes-image");
-        folder.ziaSlotDashes = "";
+      for (const folder of scope.getElementsByTagName("zen-folder")) {
+        if (folder.hasAttribute("zia-empty")) {
+          folder.removeAttribute("zia-empty");
+          folder.style.removeProperty("--zia-slot-dashes-image");
+          folder.ziaSlotDashes = "";
+        }
       }
       for (const canvas of slotCanvases) {
         canvas.remove();
@@ -273,9 +276,11 @@
       return;
     }
     let open = false;
-    for (const folder of document.querySelectorAll("zen-folder")) {
+    for (const folder of scope.getElementsByTagName("zen-folder")) {
       const empty = isEmptyFolder(folder);
-      folder.toggleAttribute("zia-empty", empty);
+      if (folder.hasAttribute("zia-empty") !== empty) {
+        folder.toggleAttribute("zia-empty", empty);
+      }
       if (empty && wasEmpty.get(folder) === false && !folder.hasAttribute("collapsed")) {
         try {
           folder.collapsed = true;
@@ -309,7 +314,30 @@
         });
       }
     };
-    new MutationObserver(schedule).observe(tabs, { childList: true, subtree: true });
+    const isOrInFolder = (node) => !!(node?.nodeType === 1 && (node.localName === "zen-folder" || node.closest?.("zen-folder")));
+    new MutationObserver((records) => {
+      if (!glassFoldersOn()) {
+        return;
+      }
+      for (const r of records) {
+        if (isOrInFolder(r.target)) {
+          schedule();
+          return;
+        }
+        for (const n of r.addedNodes) {
+          if (n.nodeType === 1 && n.localName === "zen-folder") {
+            schedule();
+            return;
+          }
+        }
+        for (const n of r.removedNodes) {
+          if (n.nodeType === 1 && n.localName === "zen-folder") {
+            schedule();
+            return;
+          }
+        }
+      }
+    }).observe(tabs, { childList: true, subtree: true });
     // (the slot's canvas takes its dashes' colour: redrawn when a folder's
     // colour changes, or the space turns light or dark)
     new MutationObserver(schedule).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["zia-folder-color"] });
@@ -339,8 +367,15 @@
       },
       true
     );
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabClose", "TabMove", "TabGroupExpand"]) {
+    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupExpand"]) {
       gBrowser.tabContainer.addEventListener(type, schedule);
+    }
+    for (const type of ["TabClose", "TabMove"]) {
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (isOrInFolder(event.target)) {
+          schedule();
+        }
+      });
     }
     window.addEventListener("ZenWorkspacesUIUpdate", schedule);
     // The sidebar's width changes a tab's size

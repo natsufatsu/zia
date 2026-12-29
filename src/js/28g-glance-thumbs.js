@@ -20,12 +20,34 @@
   // The sink waits out that rebuild, or the strip work eats into it and
   // the drop looks quicker than a close or an expand.
   const glanceClosing = new WeakSet();
+  const activeGlanceTabs = new Set();
   let glanceSplitOpen = false;
 
+  function isNestedNormalGlance(tab) {
+    if (!tab?.isConnected || !tab.hasAttribute("zen-glance-tab")) {
+      return false;
+    }
+    const content = tab.parentElement;
+    const stack = content?.classList?.contains("tab-content") ? content.parentElement : null;
+    const host = stack?.classList?.contains("tab-stack") ? stack.parentElement : null;
+    return !!(host?.classList?.contains("tabbrowser-tab") && !host.hasAttribute("zen-essential"));
+  }
+
   function glanceTabsOnNormalTabs() {
-    return [...gBrowser.tabContainer.querySelectorAll(
-      ".tabbrowser-tab:not([zen-essential]) > .tab-stack > .tab-content > .tabbrowser-tab[zen-glance-tab]"
-    )];
+    if (!activeGlanceTabs.size) {
+      return [];
+    }
+    const out = [];
+    for (const tab of activeGlanceTabs) {
+      if (!tab.isConnected || !tab.hasAttribute("zen-glance-tab")) {
+        activeGlanceTabs.delete(tab);
+        continue;
+      }
+      if (isNestedNormalGlance(tab)) {
+        out.push(tab);
+      }
+    }
+    return out;
   }
 
   // Where the tab the glance sits on ends, so the picture is cut off there
@@ -307,6 +329,12 @@
       }
     };
 
+    // Seed any pre-existing glance tabs once at startup so the 3s timer and
+    // TabSelect handler never rescan #tabbrowser-tabs when no glances exist.
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zen-glance-tab]")) {
+      activeGlanceTabs.add(tab);
+    }
+
     // A glance opening: photographed as it appears, as it loads, and after.
     // Opening it into a normal tab takes the mark off the same tab; the
     // picture sinks back into the tab it came from.
@@ -318,8 +346,10 @@
           continue;
         }
         if (tab.hasAttribute("zen-glance-tab")) {
+          activeGlanceTabs.add(tab);
           opened = true;
         } else {
+          activeGlanceTabs.delete(tab);
           const splitting = glanceSplitOpen;
           glanceSplitOpen = false;
           sinkGlanceThumb(tab, false, splitting);

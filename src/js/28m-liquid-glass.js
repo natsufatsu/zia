@@ -23,16 +23,16 @@
     // needs the colours registered with @property, which Zen's stylesheets
     // for mods don't take, so the light only ever snapped off.
     const shines = new Map();
-    const rgba = (name) => {
-      const parts = getComputedStyle(root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
+    const rgba = (name, target) => {
+      const parts = getComputedStyle(target || root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
       return parts.length > 3 ? parts : [...parts, 1];
     };
     const shine = (owner, to, ms, done) => {
       const run = shines.get(owner) || { level: 0, frame: 0 };
       cancelAnimationFrame(run.frame);
       shines.set(owner, run);
-      const light = rgba("--zia-glass-press-light");
-      const wash = rgba("--zia-glass-press-wash");
+      const light = rgba("--zia-glass-press-light", owner);
+      const wash = rgba("--zia-glass-press-wash", owner);
       const from = run.level;
       const start = performance.now();
       const step = (now) => {

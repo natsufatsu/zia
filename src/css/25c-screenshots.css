@@ -34,7 +34,7 @@
   }
 }
 
-:root[zia-light]:not(#zia-none) screenshots-buttons {
+:root:not(#zia-none) screenshots-buttons[zia-light-host="true"] {
   color: rgb(28, 28, 32) !important;
   color-scheme: light;
 }

@@ -585,7 +585,7 @@
   }
 }
 
-:root[zia-light] .zia-pane-sidebar-pill {
+#zen-appcontent-wrapper[zia-light-host="true"] .zia-pane-sidebar-pill {
   background: var(--zia-active-tab-bg, rgba(255, 255, 255, 0.78)) !important;
   color: var(--zia-sidebar-ink, rgb(28, 28, 32)) !important;
   box-shadow:

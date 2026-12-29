@@ -292,7 +292,7 @@
     corner-shape: var(--zia-squircle) !important;
   }
 
-  :root[zia-light] #statuspanel-label {
+  #zen-appcontent-wrapper[zia-light-host="true"] #statuspanel-label {
     background: rgba(248, 248, 250, 0.9) !important;
     box-shadow: var(--zia-glass-edge-light), 0 6px 18px rgba(0, 0, 0, 0.14) !important;
     color: rgba(28, 28, 32, 0.9) !important;
@@ -381,7 +381,7 @@
 
 /* light: a lighter grey over the window, as in Dia, and a white row with
    dark ink */
-:root[zia-light] #zia-download-flight {
+#zia-download-flight[zia-light-host="true"] {
   & > .zia-df-dim {
     background: rgba(40, 40, 50, 0.16);
   }

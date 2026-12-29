@@ -66,7 +66,7 @@
     border-bottom-color: transparent !important;
   }
 
-  &[zia-light]:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-light-host="true"][zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
     background-color: color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) var(--zia-newtab-alpha, 84%), transparent) !important;
   }
 

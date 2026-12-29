@@ -347,7 +347,7 @@
   }
 }
 
-:root[zia-light]:not([inDOMFullscreen="true"]) #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
+:root:not([inDOMFullscreen="true"]) #zen-appcontent-wrapper[zia-light-host="true"] #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] > .browserSidebarContainer[zen-split="true"]:not(.zen-glance-overlay) {
   outline: 1px solid rgba(0, 0, 0, 0.08) !important;
 
   &.deck-selected {

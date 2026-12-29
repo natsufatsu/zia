@@ -366,8 +366,18 @@
 
   // every playing tab's bars redrawn (tabs whose colours haven't changed are left alone)
   function repaintSoundTabs() {
-    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])")) {
-      paintTabSoundBars(tab);
+    const seen = new Set();
+    for (const tab of gBrowser?.tabs || []) {
+      if (tab.hasAttribute("soundplaying") || tab.hasAttribute("muted") || tab.hasAttribute("zia-sound-bars")) {
+        seen.add(tab);
+        paintTabSoundBars(tab);
+      }
+    }
+    const ess = document.getElementById("zen-essentials");
+    for (const tab of ess?.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])") || []) {
+      if (!seen.has(tab)) {
+        paintTabSoundBars(tab);
+      }
     }
   }
 
@@ -486,7 +496,8 @@
         paintTabSoundBars(event.target);
       }
       if (changed.includes("image")) {
-        for (const element of document.querySelectorAll(".zen-media-card")) {
+        const toolbar = document.getElementById("zen-media-controls-toolbar");
+        for (const element of toolbar?.querySelectorAll(".zen-media-card") || []) {
           const card = element.__ziaCard;
           if (card?.browser === event.target.linkedBrowser) {
             try {

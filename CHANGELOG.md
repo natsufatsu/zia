@@ -4,6 +4,18 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.240] — 2026-12-29
+
+### Performance
+- **Eliminated full-DOM restyles and hot `querySelectorAll` scans on large tab counts (4,900+ tabs / 120k+ tabbar nodes):**
+  - **Scoped light-space CSS off `:root[zia-light]` (`src/js/25-sidebar-paint-and-window-buttons.js`, `src/css/23-light-spaces.css`, `src/css/27-liquid-glass.css`, `src/css/07-hover-cards.css`, `src/css/28z-chat-pane.css`, and related light-mode stylesheets):** Stamped `[zia-light-host="true"]` directly onto the narrow non-tabbar chrome hosts (`#zen-appcontent-wrapper`, `#zen-essentials`, `#zen-sidebar-top-buttons`, `#zen-sidebar-foot-buttons`, `#zen-media-controls-toolbar`, `#nav-bar`, `#urlbar`, overlays, and popovers) while keeping workspace tab styling on `zen-workspace[zia-ws-light]`, cutting dark ↔ light workspace restyle latency from `~105ms` to `~13.5–14.4ms` (`~8×` faster).
+  - **Moved `--zia-chat-accent` / `--zia-chat-surface` / `--zia-chat-bg-top` off `:root` (`src/js/28z-chat-pane.js`):** Scoped `syncZiaAddButtonAccent()` to narrow chat UI hosts (`#zen-appcontent-wrapper`, `#zia-add-pane-btn`, `#zia-add-popover`, `#zia-snip-overlay`) with change guards, cutting `~58ms × 14` workspace-switch restyles down to `~0.4ms`.
+  - **Scoped sidebar edge-alignment variables and batched geometry reads (`src/js/07-sidebar-edges.js`):** Moved `--zia-tab-right-fix`, `--zia-folder-right-fix`, and `--zia-folder-left-fix` off `:root` onto the active `zen-workspace`, replaced `querySelectorAll(FOLDER_SELECTOR)` with native `getElementsByTagName`, and read `planFolderBottoms()` before writing styles — eliminating `~92ms` `:root` restyles and `~88.5ms` forced synchronous layout flushes.
+  - **Removed repeated full-document / full-tabbar `querySelectorAll` scans on new tabs, tab switches, drags, and workspace switches:**
+    - `src/js/08-music-and-sound-bars.js`: Scoped `TabAttrModified("image")` `.zen-media-card` lookup to `#zen-media-controls-toolbar` and switched `repaintSoundTabs()` from `#tabbrowser-tabs` `querySelectorAll` to `gBrowser.tabs` + `#zen-essentials`.
+    - `src/js/23c-folder-icon.js` & `src/js/23-folder-empty.js`: Replaced full-document `querySelectorAll` with `getElementsByTagName` and filtered folder observers/events so plain top-level tab events do not rescan all folders.
+    - `src/js/28g-glance-thumbs.js` & `src/js/24b-split-essentials.js`: Tracked active glance tabs and split-essential tiles in live `Set`s so `glanceTabsOnNormalTabs()` and `sweepReleased()` run in `O(1)` (`0ms`) when none are active.
+
 ## [2.122.239] — 2026-12-29
 
 ### Fixed

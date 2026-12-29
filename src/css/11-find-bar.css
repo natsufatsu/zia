@@ -189,13 +189,13 @@ findbar {
   backdrop-filter: none;
 }
 
-:root[zia-video][zia-light] findbar {
+:root[zia-video] #zen-appcontent-wrapper[zia-light-host="true"] findbar {
   background: rgb(248, 248, 250) !important;
 }
 
 /* Light mode (a light space, or no space colour in light mode): a pale
    frosted bar with dark ink, as the sidebar and the page are */
-:root[zia-light] findbar {
+#zen-appcontent-wrapper[zia-light-host="true"] findbar {
   background: rgba(248, 248, 250, 0.82) !important;
   box-shadow: var(--zia-glass-edge-soft-light), 0 10px 30px rgba(0, 0, 0, 0.16);
   color: rgba(28, 28, 32, 0.92) !important;

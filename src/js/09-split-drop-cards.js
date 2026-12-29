@@ -675,7 +675,8 @@
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
 
-    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
+    const fallbackHost = document.getElementById("zen-appcontent-wrapper") || root;
+    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(fallbackHost).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
     const card = document.createElementNS(XHTML_NS, "div");
     card.className = "zia-drag-card zia-split-create-card";
     card.style.left = "0px";

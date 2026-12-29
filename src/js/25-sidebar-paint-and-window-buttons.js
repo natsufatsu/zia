@@ -172,6 +172,72 @@
     }
   }
 
+  const LIGHT_HOST_IDS = [
+    "zen-appcontent-wrapper",
+    "zen-essentials",
+    "zen-sidebar-top-buttons",
+    "zen-sidebar-foot-buttons",
+    "zia-workspace-slot",
+    "zen-media-controls-toolbar",
+    "zen-overflow-extensions-list",
+    "nav-bar",
+    "urlbar",
+    "zia-rename-card",
+    "zia-settings",
+    "zia-welcome",
+    "zia-tab-card",
+    "zia-folder-card",
+    "zia-tip-card",
+    "zia-add-popover",
+    "zia-snip-overlay",
+    "zia-media-preview",
+    "zia-swipe",
+    "zia-split-drop",
+    "zia-download-flight",
+    "mainPopupSet",
+  ];
+  const LIGHT_HOST_ID_SET = new Set(LIGHT_HOST_IDS);
+  const LIGHT_HOST_TAGS = new Set(["zen-library", "zen-workspace-creation", "screenshots-buttons"]);
+
+  function applyLightHostAttr(el, light) {
+    if (!el || el.nodeType !== 1) {
+      return;
+    }
+    const on = el.getAttribute("zia-light-host") === "true";
+    if (light && !on) {
+      el.setAttribute("zia-light-host", "true");
+    } else if (!light && on) {
+      el.removeAttribute("zia-light-host");
+    }
+  }
+
+  function syncLightHosts(light) {
+    for (const id of LIGHT_HOST_IDS) {
+      applyLightHostAttr(document.getElementById(id), light);
+    }
+    for (const tag of LIGHT_HOST_TAGS) {
+      for (const el of document.getElementsByTagName(tag)) {
+        applyLightHostAttr(el, light);
+      }
+    }
+    for (const bg of document.getElementsByClassName("zen-toolbar-background")) {
+      applyLightHostAttr(bg, light);
+    }
+    const mainWrap = document.getElementById("zen-main-app-wrapper");
+    if (mainWrap) {
+      const wantBg =
+        light &&
+        root.getAttribute("zen-should-be-dark-mode") === "false" &&
+        root.getAttribute("privatebrowsingmode") !== "temporary";
+      const hasBg = mainWrap.getAttribute("zia-light-bg") === "true";
+      if (wantBg && !hasBg) {
+        mainWrap.setAttribute("zia-light-bg", "true");
+      } else if (!wantBg && hasBg) {
+        mainWrap.removeAttribute("zia-light-bg");
+      }
+    }
+  }
+
   function syncRootLightSpace() {
     const mark = root.getAttribute("zen-should-be-dark-mode");
     let light = mark === "false";
@@ -185,6 +251,7 @@
     if (root.hasAttribute("zia-light") !== light) {
       root.toggleAttribute("zia-light", light);
     }
+    syncLightHosts(light);
     const wsManager = window.gZenWorkspaces;
     if (wsManager && !wsManager._animatingChange && !wsManager.isChangingWorkspace) {
       const activeWs = wsManager.getActiveWorkspace?.();
@@ -242,6 +309,38 @@
       Promise.resolve(window.gZenThemePicker.promiseInitialized).then(onWsEvent, () => {});
     }
     new MutationObserver(syncRootLightSpace).observe(root, { attributes: true, attributeFilter: ["zen-should-be-dark-mode", "zen-default-theme"] });
+    new MutationObserver(() => syncLightHosts(root.hasAttribute("zia-light"))).observe(root, {
+      attributes: true,
+      attributeFilter: ["zia-light"],
+    });
+    // Shallow childList observer on top-level containers so dynamically mounted
+    // overlays/dialogs/library receive zia-light-host without touching #tabbrowser-tabs.
+    const onTopMount = (records) => {
+      const light = root.hasAttribute("zia-light");
+      for (const r of records) {
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) {
+            continue;
+          }
+          if (
+            LIGHT_HOST_ID_SET.has(node.id) ||
+            LIGHT_HOST_TAGS.has(node.localName) ||
+            node.classList?.contains("zen-toolbar-background")
+          ) {
+            applyLightHostAttr(node, light);
+          }
+        }
+      }
+    };
+    const mountObserver = new MutationObserver(onTopMount);
+    mountObserver.observe(root, { childList: true });
+    if (document.body) {
+      mountObserver.observe(document.body, { childList: true });
+    }
+    const mainWrap = document.getElementById("zen-main-app-wrapper");
+    if (mainWrap) {
+      mountObserver.observe(mainWrap, { childList: true });
+    }
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     mq.addEventListener("change", onSystemChange);
     Services.obs.addObserver(onThemeObs, "zen-theme-change");

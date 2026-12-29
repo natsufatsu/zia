@@ -312,12 +312,26 @@
     }, FOLDER_ICON_DROP_MS);
   }
 
+  function allFolderElements() {
+    const scope = gBrowser?.tabContainer || document;
+    const out = [];
+    for (const f of scope.getElementsByTagName("zen-folder")) {
+      out.push(f);
+    }
+    for (const g of scope.getElementsByTagName("tab-group")) {
+      if (!g.hasAttribute("split-view-group")) {
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   function countAllFolderSheets() {
     if (!glassFoldersOn()) {
-      for (const icon of document.querySelectorAll(".tab-group-folder-icon > .zia-fi")) {
+      for (const icon of (gBrowser?.tabContainer || document).querySelectorAll(".tab-group-folder-icon > .zia-fi")) {
         icon.remove();
       }
-      for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+      for (const folder of allFolderElements()) {
         clearTimeout(folder.ziaBoxMorphTimer);
         folder.removeAttribute("zia-fi-marked");
         folder.removeAttribute("zia-fi-full");
@@ -329,7 +343,9 @@
       }
       return;
     }
-    document.querySelectorAll("zen-folder, tab-group:not([split-view-group])").forEach(countFolderSheets);
+    for (const folder of allFolderElements()) {
+      countFolderSheets(folder);
+    }
   }
 
   // Counted once the folders have stopped changing: while Zen drops a tab
@@ -339,6 +355,11 @@
 
   function watchFolderIcon() {
     let timer = null;
+    const isFolderNode = (node) =>
+      node?.nodeType === 1 &&
+      (node.localName === "zen-folder" || (node.localName === "tab-group" && !node.hasAttribute("split-view-group")));
+    const touchesFolder = (node) =>
+      !!(node && (isFolderNode(node) || node.closest?.("zen-folder, tab-group:not([split-view-group])")));
     const recount = () => {
       if (!glassFoldersOn()) {
         return;
@@ -346,13 +367,42 @@
       clearTimeout(timer);
       timer = setTimeout(countAllFolderSheets, FOLDER_ICON_SETTLE_MS);
     };
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabOpen", "TabClose", "TabMove", "TabGroupRemoved"]) {
+    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) {
       gBrowser.tabContainer.addEventListener(type, recount);
+    }
+    for (const type of ["TabOpen", "TabClose", "TabMove"]) {
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (touchesFolder(event.target)) {
+          recount();
+        }
+      });
     }
     window.addEventListener("ZenWorkspacesUIUpdate", recount);
     // tabs moved in and out by Zen's own drag and drop, without an event;
     // and a folder given an icon, or its icon changed
-    new MutationObserver(recount).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
+    new MutationObserver((records) => {
+      if (!glassFoldersOn()) {
+        return;
+      }
+      for (const r of records) {
+        if (touchesFolder(r.target)) {
+          recount();
+          return;
+        }
+        for (const n of r.addedNodes) {
+          if (isFolderNode(n)) {
+            recount();
+            return;
+          }
+        }
+        for (const n of r.removedNodes) {
+          if (isFolderNode(n)) {
+            recount();
+            return;
+          }
+        }
+      }
+    }).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
     // (the old per-folder "icon only" choice is the default now)
     Services.prefs.clearUserPref("zia.folder-icon-only");
     restoreIconOnFolder();
@@ -366,7 +416,7 @@
     addIconOnFolderMenuItem();
     watchPrefs([GLASS_FOLDERS_PREF, FOLDER_FILING_BOX_PREF], () => {
       clearTimeout(timer);
-      for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+      for (const folder of allFolderElements()) {
         folder.ziaFolderItems = null;
       }
       restoreIconOnFolder();

@@ -387,7 +387,7 @@
     }
   }
 
-  :root[zia-light]:not(#zia-none):not(#zia-none-2) #zen-essentials .tabbrowser-tab[zen-essential][pending]:not([selected], [visuallyselected]) :is(.tab-icon-stack, .tab-icon-image) {
+  :root:not(#zia-none):not(#zia-none-2) #zen-essentials[zia-light-host="true"] .tabbrowser-tab[zen-essential][pending]:not([selected], [visuallyselected]) :is(.tab-icon-stack, .tab-icon-image) {
     filter: opacity(0.75);
   }
 

@@ -583,7 +583,7 @@
   }
 
   /* light: a darker field, and the opt-in a light card */
-  :root[zia-light]:not(#zia-none) zen-library {
+  :root:not(#zia-none) zen-library[zia-light-host="true"] {
     --zia-lib-field: rgba(0, 0, 0, 0.05);
 
     & :is(.zen-library-filter-chip[active], .zen-library-routing-save) {

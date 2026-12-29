@@ -999,7 +999,7 @@
     background-color: color-mix(in srgb, currentColor 9%, transparent);
   }
 
-  :root[zia-space-colored="true"]:not([zia-light]) #urlbar:not([zia-classic], [zia-pop-site="light"]) #zia-urlbar-footer .zia-urlbar-img-row[selected] {
+  :root[zia-space-colored="true"] #urlbar:not([zia-light-host="true"], [zia-classic], [zia-pop-site="light"]) #zia-urlbar-footer .zia-urlbar-img-row[selected] {
     background-color: color-mix(in srgb, var(--zen-primary-color, white) 12%, rgb(61, 61, 61));
   }
 
@@ -1290,12 +1290,12 @@
     color: color-mix(in srgb, currentColor 58%, transparent) !important;
   }
 
-  :root:not([zia-light]) #urlbar:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
+  :root #urlbar:not([zia-light-host="true"], [zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
     filter: invert(1);
     opacity: 0.78;
   }
 
-  :root[zia-light] #urlbar:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
+  :root #urlbar[zia-light-host="true"]:not([zia-classic]) .urlbarView-row[zia-ask] .urlbarView-favicon {
     opacity: 0.72;
   }
 

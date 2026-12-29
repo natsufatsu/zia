@@ -231,7 +231,7 @@
 
 /* In a light space the bubble and its card of pages are light, so their arrow
    and text are dark (they stayed white on it) */
-:root[zia-light] #zia-swipe {
+#zia-swipe[zia-light-host="true"] {
   color: rgba(0, 0, 0, 0.85);
 
   & .zia-swipe-arrow {

@@ -265,7 +265,7 @@
         }
       }
 
-      &[zia-light] #zen-appcontent-navbar-wrapper {
+      & #zen-appcontent-wrapper[zia-light-host="true"] #zen-appcontent-navbar-wrapper {
         --zia-gap-ink: var(--zia-sidebar-ink);
         --zia-urlbar-hover-bg: rgba(0, 0, 0, 0.06);
         --zen-toolbar-element-bg: rgba(0, 0, 0, 0.06) !important;

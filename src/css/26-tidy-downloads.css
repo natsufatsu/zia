@@ -166,7 +166,7 @@
 }
 
 /* light: the light pop-up's glass, a dark edge and row */
-:root[zia-light] #zia-rename-card {
+#zia-rename-card[zia-light-host="true"] {
   --zia-rc-row: rgba(0, 0, 0, 0.05);
   --zia-rc-hover: rgba(0, 0, 0, 0.06);
   box-shadow: var(--zia-glass-edge), 0 10px 30px rgba(0, 0, 0, 0.14);

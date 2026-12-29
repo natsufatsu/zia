@@ -46,6 +46,8 @@
     }
   }
 
+  const knownSplitTiles = new Set();
+
   function splitDataOf(tab) {
     if (!tab?.hasAttribute?.("zen-essential")) {
       return null;
@@ -57,11 +59,20 @@
         tab.ziaSplit = null;
       }
     }
-    return tab.ziaSplit?.id ? tab.ziaSplit : null;
+    if (tab.ziaSplit?.id) {
+      knownSplitTiles.add(tab);
+      return tab.ziaSplit;
+    }
+    return null;
   }
 
   function saveSplitData(tab, data) {
     tab.ziaSplit = data;
+    if (data?.id) {
+      knownSplitTiles.add(tab);
+    } else {
+      knownSplitTiles.delete(tab);
+    }
     setSessionValue(tab, SPLIT_DATA, data ? JSON.stringify(data) : "");
   }
 
@@ -510,8 +521,16 @@
     // and after any drag, or on switching tabs, anything missed is tidied.
     const sweepReleased = () => {
       clearDeadRows();
-      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zia-split-tile]:not([zen-essential])")) {
-        if (tab.ziaSplit?.id && !tab.closing) {
+      if (!knownSplitTiles.size) {
+        return;
+      }
+      for (const tab of [...knownSplitTiles]) {
+        if (!tab.isConnected || !tab.ziaSplit?.id) {
+          knownSplitTiles.delete(tab);
+          continue;
+        }
+        if (!tab.hasAttribute("zen-essential") && !tab.closing) {
+          knownSplitTiles.delete(tab);
           splitBackToList(tab);
         }
       }

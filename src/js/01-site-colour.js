@@ -253,13 +253,15 @@
   }
 
   let cachedFallbackColor = null;
-  let cachedFallbackScheme = null;
+  let cachedFallbackKey = null;
   function fallbackColor() {
     const scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    if (cachedFallbackColor && cachedFallbackScheme === scheme) {
+    const key = `${scheme}|${root.hasAttribute("zia-light") ? "1" : "0"}`;
+    if (cachedFallbackColor && cachedFallbackKey === key) {
       return cachedFallbackColor;
     }
-    const text = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim();
+    const host = document.getElementById("zen-appcontent-wrapper") || root;
+    const text = getComputedStyle(host).getPropertyValue("--zia-fallback-bg").trim();
     const hex = rgbOfHex(text);
     let resolved;
     if (hex) {
@@ -269,7 +271,7 @@
       resolved = parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
     }
     cachedFallbackColor = resolved;
-    cachedFallbackScheme = scheme;
+    cachedFallbackKey = key;
     return resolved;
   }
 

@@ -953,16 +953,33 @@
     }
   }
 
+  let lastChatThemeVars = { accent: "#c46a82", surface: "", bgTop: "" };
+
+  function applyChatThemeVarsTo(el) {
+    if (!el?.style) {
+      return;
+    }
+    const setIfChanged = (name, val) => {
+      if (val && el.style.getPropertyValue(name) !== val) {
+        el.style.setProperty(name, val);
+      }
+    };
+    setIfChanged("--zia-chat-accent", lastChatThemeVars.accent);
+    setIfChanged("--zia-chat-surface", lastChatThemeVars.surface);
+    setIfChanged("--zia-chat-bg-top", lastChatThemeVars.bgTop);
+  }
+
   function syncZiaAddButtonAccent(theme = null) {
     try {
       const resolved = theme || currentNewTabTheme();
       const accent = resolved?.accent || "#c46a82";
-      root.style.setProperty("--zia-chat-accent", accent);
-      if (resolved?.cardBg) {
-        root.style.setProperty("--zia-chat-surface", resolved.cardBg);
-      }
-      if (resolved?.spaceA) {
-        root.style.setProperty("--zia-chat-bg-top", resolved.spaceA);
+      const surface = resolved?.cardBg || "";
+      const bgTop = resolved?.spaceA || "";
+      lastChatThemeVars = { accent, surface, bgTop };
+      // Set on narrow chat UI hosts instead of :root so workspace switches do not
+      // trigger a full-document custom-property restyle across #tabbrowser-tabs.
+      for (const id of ["zen-appcontent-wrapper", "zia-add-pane-btn", "zia-add-popover", "zia-snip-overlay"]) {
+        applyChatThemeVarsTo(document.getElementById(id));
       }
     } catch {}
   }
@@ -1706,9 +1723,10 @@
     hint.append(hintText, hintKbd);
 
     overlay.append(canvas, hint);
+    applyChatThemeVarsTo(overlay);
     document.documentElement.appendChild(overlay);
 
-    const accentRaw = getComputedStyle(root).getPropertyValue("--zia-chat-accent").trim() || "#7aa2ff";
+    const accentRaw = lastChatThemeVars.accent || getComputedStyle(document.getElementById("zen-appcontent-wrapper") || root).getPropertyValue("--zia-chat-accent").trim() || "#7aa2ff";
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = window.innerWidth;
     let viewH = window.innerHeight;
@@ -4643,6 +4661,7 @@
     pop.setAttribute("aria-label", "Add pane");
     pop.setAttribute("data-view", "main");
     pop.hidden = true;
+    applyChatThemeVarsTo(pop);
 
     const arrow = document.createElementNS(XHTML_NS, "div");
     arrow.className = "zia-add-popover-arrow";

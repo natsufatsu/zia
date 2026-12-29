@@ -84,7 +84,10 @@
   --zia-glass-press-wash: rgba(255, 255, 255, 0.03);
 }
 
-:root[zia-light] {
+/* Scoped onto narrow non-tabbar hosts ([zia-light-host="true"]) so toggling
+   :root[zia-light] does not cascade custom properties or run descendant
+   invalidations across every tab node in #tabbrowser-tabs. */
+[zia-light-host="true"] {
   --zia-glass-edge: var(--zia-glass-edge-light);
   --zia-glass-edge-lit: var(--zia-glass-edge-soft-light);
   --zia-glass-edge-thick: var(--zia-glass-edge-thick-light);

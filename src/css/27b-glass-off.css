@@ -151,7 +151,7 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
   }
 
-  :root[zia-light] findbar {
+  #zen-appcontent-wrapper[zia-light-host="true"] findbar {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), inset 0 0 0 0.5px rgba(0, 0, 0, 0.1);
   }
 }

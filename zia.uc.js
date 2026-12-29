@@ -373,13 +373,15 @@
   }
 
   let cachedFallbackColor = null;
-  let cachedFallbackScheme = null;
+  let cachedFallbackKey = null;
   function fallbackColor() {
     const scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    if (cachedFallbackColor && cachedFallbackScheme === scheme) {
+    const key = `${scheme}|${root.hasAttribute("zia-light") ? "1" : "0"}`;
+    if (cachedFallbackColor && cachedFallbackKey === key) {
       return cachedFallbackColor;
     }
-    const text = getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim();
+    const host = document.getElementById("zen-appcontent-wrapper") || root;
+    const text = getComputedStyle(host).getPropertyValue("--zia-fallback-bg").trim();
     const hex = rgbOfHex(text);
     let resolved;
     if (hex) {
@@ -389,7 +391,7 @@
       resolved = parsed[3] ? parsed.slice(0, 3) : [18, 18, 18];
     }
     cachedFallbackColor = resolved;
-    cachedFallbackScheme = scheme;
+    cachedFallbackKey = key;
     return resolved;
   }
 
@@ -7812,6 +7814,24 @@
     return edgeTab;
   }
 
+  // Native tag-name lookup avoids CSS selector matching across thousands of tab
+  // nodes inside a workspace when collecting zen-folder / non-split tab-groups.
+  function foldersIn(container) {
+    if (!container) {
+      return [];
+    }
+    const out = [];
+    for (const f of container.getElementsByTagName("zen-folder")) {
+      out.push(f);
+    }
+    for (const g of container.getElementsByTagName("tab-group")) {
+      if (!g.hasAttribute("split-view-group")) {
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   function alignRightEdges() {
     edgeFrame = null;
     const sidebar = document.getElementById("navigator-toolbox");
@@ -7820,7 +7840,7 @@
     }
     // the slide is already relaying out every tab row; a pass of ours in the
     // middle of it (or while a workspace switch or tab drag is active) only forces
-    // an extra full-strip layout and :root custom-property restyle across every tab
+    // an extra full-strip layout and custom-property restyle across every tab
     if (
       compactSliding() ||
       window.gZenWorkspaces?._animatingChange ||
@@ -7831,6 +7851,24 @@
       retryEdgeAlignSoon();
       return;
     }
+
+    const space = gZenWorkspaces?.activeWorkspaceElement || sidebar;
+    const fixNames = ["--zia-tab-right-fix", "--zia-folder-right-fix", "--zia-folder-left-fix"];
+    const setSpaceProp = (name, value) => {
+      if (space.style.getPropertyValue(name) !== value) {
+        space.style.setProperty(name, value);
+      }
+    };
+    const clearSpaceProps = () => {
+      for (const name of fixNames) {
+        if (space.style.getPropertyValue(name)) {
+          space.style.removeProperty(name);
+        }
+        if (root.style.getPropertyValue(name)) {
+          root.style.removeProperty(name);
+        }
+      }
+    };
 
     let essentialsRight = null;
     let essentialsLeft = null;
@@ -7847,19 +7885,19 @@
       }
     }
     if (essentialsRight === null) {
-      for (const name of ["--zia-tab-right-fix", "--zia-folder-right-fix", "--zia-folder-left-fix"]) {
-        root.style.removeProperty(name);
-      }
-      alignFolderBottoms(gZenWorkspaces?.activeWorkspaceElement || sidebar);
+      // Read folder bottoms BEFORE mutating custom properties so we never force a
+      // synchronous layout flush immediately after dirtying style.
+      const bottomPlan = planFolderBottoms(space);
+      clearSpaceProps();
+      applyFolderBottoms(bottomPlan.updates);
       return;
     }
 
-    const space = gZenWorkspaces?.activeWorkspaceElement || sidebar;
     if ((isSliding(space) || isSliding(essentialTile)) && edgeRetries < EDGE_MAX_RETRIES) {
       retryEdgeAlignSoon();
       return;
     }
-    const currentFix = (name) => parseFloat(root.style.getPropertyValue(name)) || 0;
+    const currentFix = (name) => parseFloat(space.style.getPropertyValue(name)) || 0;
     let suspicious = false;
     const tab = edgeMeasureTab(space);
     // (a tab still opening is measured once it's in place: measured as it
@@ -7869,23 +7907,21 @@
       retryEdgeAlignSoon();
       return;
     }
-    const setRootProp = (name, value) => {
-      if (root.style.getPropertyValue(name) !== value) {
-        root.style.setProperty(name, value);
-      }
-    };
+
+    const pendingProps = [];
     if (tab) {
       const rect = visibleRect(tab.querySelector(".tab-background"));
       const fix = rect.right + currentFix("--zia-tab-right-fix") - essentialsRight;
       if (Math.abs(fix) <= EDGE_MAX_FIX) {
-        setRootProp("--zia-tab-right-fix", halfPx(fix));
+        pendingProps.push(["--zia-tab-right-fix", halfPx(fix)]);
       } else {
         suspicious = true;
       }
     }
 
+    const spaceFolders = foldersIn(space);
     let folder = null;
-    for (const f of space.querySelectorAll(FOLDER_SELECTOR)) {
+    for (const f of spaceFolders) {
       if (!f.parentElement?.closest(FOLDER_SELECTOR) && visibleRect(f)) {
         folder = f;
         break;
@@ -7896,16 +7932,23 @@
       const rightFix = rect.right - essentialsRight;
       const leftFix = essentialsLeft - rect.left;
       if (Math.abs(rightFix) <= EDGE_MAX_FIX && Math.abs(leftFix) <= EDGE_MAX_FIX) {
-        setRootProp("--zia-folder-right-fix", halfPx(rightFix));
-        setRootProp("--zia-folder-left-fix", halfPx(leftFix));
+        pendingProps.push(["--zia-folder-right-fix", halfPx(rightFix)]);
+        pendingProps.push(["--zia-folder-left-fix", halfPx(leftFix)]);
       } else {
         suspicious = true;
       }
     }
 
-    if (!alignFolderBottoms(space)) {
+    // Batch all geometry reads before applying custom-property writes to avoid
+    // read-after-write layout thrashing across large workspaces.
+    const bottomPlan = planFolderBottoms(space, spaceFolders);
+    if (!bottomPlan.ok) {
       suspicious = true;
     }
+    for (const [name, value] of pendingProps) {
+      setSpaceProp(name, value);
+    }
+    applyFolderBottoms(bottomPlan.updates);
 
     if (suspicious) {
       retryEdgeAlignSoon();
@@ -7914,10 +7957,10 @@
     }
   }
 
-  function alignFolderBottoms(space) {
+  function planFolderBottoms(space, preloadedFolders = null) {
     let ok = true;
     const updates = [];
-    for (const folder of space.querySelectorAll(FOLDER_SELECTOR)) {
+    for (const folder of preloadedFolders || foldersIn(space)) {
       const rect = visibleRect(folder);
       const open = folder.hasAttribute("collapsed") === false;
       const container = folder.querySelector(":scope > .tab-group-container");
@@ -7954,6 +7997,10 @@
         updates.push([folder, `${extra}px`]);
       }
     }
+    return { ok, updates };
+  }
+
+  function applyFolderBottoms(updates) {
     for (const [folder, value] of updates) {
       if (value === null) {
         folder.style.removeProperty("--zia-folder-bottom-extra");
@@ -7961,7 +8008,6 @@
         folder.style.setProperty("--zia-folder-bottom-extra", value);
       }
     }
-    return ok;
   }
 
   function scheduleEdgeAlign(isRetry = false) {
@@ -8007,7 +8053,13 @@
     }
     gBrowser.tabContainer.addEventListener("TabSelect", () => scheduleEdgeAlign());
     for (const type of ["TabOpen", "TabClose"]) {
-      gBrowser.tabContainer.addEventListener(type, () => scheduleEdgeAlignAfterSwitch());
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (event.target?.closest?.(FOLDER_SELECTOR) || !edgeTab?.isConnected) {
+          scheduleEdgeAlignAfterSwitch();
+        } else {
+          scheduleEdgeAlign();
+        }
+      });
     }
     const onSpaceSwitch = () => scheduleEdgeAlignAfterSwitch();
     for (const type of ["TabGroupExpand", "TabGroupCollapse", "TabGrouped", "TabUngrouped"]) {
@@ -8431,8 +8483,18 @@
 
   // every playing tab's bars redrawn (tabs whose colours haven't changed are left alone)
   function repaintSoundTabs() {
-    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])")) {
-      paintTabSoundBars(tab);
+    const seen = new Set();
+    for (const tab of gBrowser?.tabs || []) {
+      if (tab.hasAttribute("soundplaying") || tab.hasAttribute("muted") || tab.hasAttribute("zia-sound-bars")) {
+        seen.add(tab);
+        paintTabSoundBars(tab);
+      }
+    }
+    const ess = document.getElementById("zen-essentials");
+    for (const tab of ess?.querySelectorAll(".tabbrowser-tab:is([soundplaying], [muted], [zia-sound-bars])") || []) {
+      if (!seen.has(tab)) {
+        paintTabSoundBars(tab);
+      }
     }
   }
 
@@ -8551,7 +8613,8 @@
         paintTabSoundBars(event.target);
       }
       if (changed.includes("image")) {
-        for (const element of document.querySelectorAll(".zen-media-card")) {
+        const toolbar = document.getElementById("zen-media-controls-toolbar");
+        for (const element of toolbar?.querySelectorAll(".zen-media-card") || []) {
           const card = element.__ziaCard;
           if (card?.browser === event.target.linkedBrowser) {
             try {
@@ -10106,7 +10169,8 @@
     const pivotX = paneW / 2;
     const pivotY = Math.min(44, paneH * 0.12);
 
-    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(root).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
+    const fallbackHost = document.getElementById("zen-appcontent-wrapper") || root;
+    const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(fallbackHost).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
     const card = document.createElementNS(XHTML_NS, "div");
     card.className = "zia-drag-card zia-split-create-card";
     card.style.left = "0px";
@@ -19849,12 +19913,15 @@
   const wasEmpty = new WeakMap();
 
   function markEmptyFolders() {
+    const scope = document.getElementById("tabbrowser-tabs") || document;
     if (!glassFoldersOn()) {
       clearTimeout(slotDashesTimer);
-      for (const folder of document.querySelectorAll("zen-folder[zia-empty]")) {
-        folder.removeAttribute("zia-empty");
-        folder.style.removeProperty("--zia-slot-dashes-image");
-        folder.ziaSlotDashes = "";
+      for (const folder of scope.getElementsByTagName("zen-folder")) {
+        if (folder.hasAttribute("zia-empty")) {
+          folder.removeAttribute("zia-empty");
+          folder.style.removeProperty("--zia-slot-dashes-image");
+          folder.ziaSlotDashes = "";
+        }
       }
       for (const canvas of slotCanvases) {
         canvas.remove();
@@ -19863,9 +19930,11 @@
       return;
     }
     let open = false;
-    for (const folder of document.querySelectorAll("zen-folder")) {
+    for (const folder of scope.getElementsByTagName("zen-folder")) {
       const empty = isEmptyFolder(folder);
-      folder.toggleAttribute("zia-empty", empty);
+      if (folder.hasAttribute("zia-empty") !== empty) {
+        folder.toggleAttribute("zia-empty", empty);
+      }
       if (empty && wasEmpty.get(folder) === false && !folder.hasAttribute("collapsed")) {
         try {
           folder.collapsed = true;
@@ -19899,7 +19968,30 @@
         });
       }
     };
-    new MutationObserver(schedule).observe(tabs, { childList: true, subtree: true });
+    const isOrInFolder = (node) => !!(node?.nodeType === 1 && (node.localName === "zen-folder" || node.closest?.("zen-folder")));
+    new MutationObserver((records) => {
+      if (!glassFoldersOn()) {
+        return;
+      }
+      for (const r of records) {
+        if (isOrInFolder(r.target)) {
+          schedule();
+          return;
+        }
+        for (const n of r.addedNodes) {
+          if (n.nodeType === 1 && n.localName === "zen-folder") {
+            schedule();
+            return;
+          }
+        }
+        for (const n of r.removedNodes) {
+          if (n.nodeType === 1 && n.localName === "zen-folder") {
+            schedule();
+            return;
+          }
+        }
+      }
+    }).observe(tabs, { childList: true, subtree: true });
     // (the slot's canvas takes its dashes' colour: redrawn when a folder's
     // colour changes, or the space turns light or dark)
     new MutationObserver(schedule).observe(tabs, { subtree: true, attributes: true, attributeFilter: ["zia-folder-color"] });
@@ -19929,8 +20021,15 @@
       },
       true
     );
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabClose", "TabMove", "TabGroupExpand"]) {
+    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupExpand"]) {
       gBrowser.tabContainer.addEventListener(type, schedule);
+    }
+    for (const type of ["TabClose", "TabMove"]) {
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (isOrInFolder(event.target)) {
+          schedule();
+        }
+      });
     }
     window.addEventListener("ZenWorkspacesUIUpdate", schedule);
     // The sidebar's width changes a tab's size
@@ -20259,12 +20358,26 @@
     }, FOLDER_ICON_DROP_MS);
   }
 
+  function allFolderElements() {
+    const scope = gBrowser?.tabContainer || document;
+    const out = [];
+    for (const f of scope.getElementsByTagName("zen-folder")) {
+      out.push(f);
+    }
+    for (const g of scope.getElementsByTagName("tab-group")) {
+      if (!g.hasAttribute("split-view-group")) {
+        out.push(g);
+      }
+    }
+    return out;
+  }
+
   function countAllFolderSheets() {
     if (!glassFoldersOn()) {
-      for (const icon of document.querySelectorAll(".tab-group-folder-icon > .zia-fi")) {
+      for (const icon of (gBrowser?.tabContainer || document).querySelectorAll(".tab-group-folder-icon > .zia-fi")) {
         icon.remove();
       }
-      for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+      for (const folder of allFolderElements()) {
         clearTimeout(folder.ziaBoxMorphTimer);
         folder.removeAttribute("zia-fi-marked");
         folder.removeAttribute("zia-fi-full");
@@ -20276,7 +20389,9 @@
       }
       return;
     }
-    document.querySelectorAll("zen-folder, tab-group:not([split-view-group])").forEach(countFolderSheets);
+    for (const folder of allFolderElements()) {
+      countFolderSheets(folder);
+    }
   }
 
   // Counted once the folders have stopped changing: while Zen drops a tab
@@ -20286,6 +20401,11 @@
 
   function watchFolderIcon() {
     let timer = null;
+    const isFolderNode = (node) =>
+      node?.nodeType === 1 &&
+      (node.localName === "zen-folder" || (node.localName === "tab-group" && !node.hasAttribute("split-view-group")));
+    const touchesFolder = (node) =>
+      !!(node && (isFolderNode(node) || node.closest?.("zen-folder, tab-group:not([split-view-group])")));
     const recount = () => {
       if (!glassFoldersOn()) {
         return;
@@ -20293,13 +20413,42 @@
       clearTimeout(timer);
       timer = setTimeout(countAllFolderSheets, FOLDER_ICON_SETTLE_MS);
     };
-    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabOpen", "TabClose", "TabMove", "TabGroupRemoved"]) {
+    for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) {
       gBrowser.tabContainer.addEventListener(type, recount);
+    }
+    for (const type of ["TabOpen", "TabClose", "TabMove"]) {
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        if (touchesFolder(event.target)) {
+          recount();
+        }
+      });
     }
     window.addEventListener("ZenWorkspacesUIUpdate", recount);
     // tabs moved in and out by Zen's own drag and drop, without an event;
     // and a folder given an icon, or its icon changed
-    new MutationObserver(recount).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
+    new MutationObserver((records) => {
+      if (!glassFoldersOn()) {
+        return;
+      }
+      for (const r of records) {
+        if (touchesFolder(r.target)) {
+          recount();
+          return;
+        }
+        for (const n of r.addedNodes) {
+          if (isFolderNode(n)) {
+            recount();
+            return;
+          }
+        }
+        for (const n of r.removedNodes) {
+          if (isFolderNode(n)) {
+            recount();
+            return;
+          }
+        }
+      }
+    }).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
     // (the old per-folder "icon only" choice is the default now)
     Services.prefs.clearUserPref("zia.folder-icon-only");
     restoreIconOnFolder();
@@ -20313,7 +20462,7 @@
     addIconOnFolderMenuItem();
     watchPrefs([GLASS_FOLDERS_PREF, FOLDER_FILING_BOX_PREF], () => {
       clearTimeout(timer);
-      for (const folder of document.querySelectorAll("zen-folder, tab-group:not([split-view-group])")) {
+      for (const folder of allFolderElements()) {
         folder.ziaFolderItems = null;
       }
       restoreIconOnFolder();
@@ -20733,6 +20882,8 @@
     }
   }
 
+  const knownSplitTiles = new Set();
+
   function splitDataOf(tab) {
     if (!tab?.hasAttribute?.("zen-essential")) {
       return null;
@@ -20744,11 +20895,20 @@
         tab.ziaSplit = null;
       }
     }
-    return tab.ziaSplit?.id ? tab.ziaSplit : null;
+    if (tab.ziaSplit?.id) {
+      knownSplitTiles.add(tab);
+      return tab.ziaSplit;
+    }
+    return null;
   }
 
   function saveSplitData(tab, data) {
     tab.ziaSplit = data;
+    if (data?.id) {
+      knownSplitTiles.add(tab);
+    } else {
+      knownSplitTiles.delete(tab);
+    }
     setSessionValue(tab, SPLIT_DATA, data ? JSON.stringify(data) : "");
   }
 
@@ -21197,8 +21357,16 @@
     // and after any drag, or on switching tabs, anything missed is tidied.
     const sweepReleased = () => {
       clearDeadRows();
-      for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zia-split-tile]:not([zen-essential])")) {
-        if (tab.ziaSplit?.id && !tab.closing) {
+      if (!knownSplitTiles.size) {
+        return;
+      }
+      for (const tab of [...knownSplitTiles]) {
+        if (!tab.isConnected || !tab.ziaSplit?.id) {
+          knownSplitTiles.delete(tab);
+          continue;
+        }
+        if (!tab.hasAttribute("zen-essential") && !tab.closing) {
+          knownSplitTiles.delete(tab);
           splitBackToList(tab);
         }
       }
@@ -21462,6 +21630,72 @@
     }
   }
 
+  const LIGHT_HOST_IDS = [
+    "zen-appcontent-wrapper",
+    "zen-essentials",
+    "zen-sidebar-top-buttons",
+    "zen-sidebar-foot-buttons",
+    "zia-workspace-slot",
+    "zen-media-controls-toolbar",
+    "zen-overflow-extensions-list",
+    "nav-bar",
+    "urlbar",
+    "zia-rename-card",
+    "zia-settings",
+    "zia-welcome",
+    "zia-tab-card",
+    "zia-folder-card",
+    "zia-tip-card",
+    "zia-add-popover",
+    "zia-snip-overlay",
+    "zia-media-preview",
+    "zia-swipe",
+    "zia-split-drop",
+    "zia-download-flight",
+    "mainPopupSet",
+  ];
+  const LIGHT_HOST_ID_SET = new Set(LIGHT_HOST_IDS);
+  const LIGHT_HOST_TAGS = new Set(["zen-library", "zen-workspace-creation", "screenshots-buttons"]);
+
+  function applyLightHostAttr(el, light) {
+    if (!el || el.nodeType !== 1) {
+      return;
+    }
+    const on = el.getAttribute("zia-light-host") === "true";
+    if (light && !on) {
+      el.setAttribute("zia-light-host", "true");
+    } else if (!light && on) {
+      el.removeAttribute("zia-light-host");
+    }
+  }
+
+  function syncLightHosts(light) {
+    for (const id of LIGHT_HOST_IDS) {
+      applyLightHostAttr(document.getElementById(id), light);
+    }
+    for (const tag of LIGHT_HOST_TAGS) {
+      for (const el of document.getElementsByTagName(tag)) {
+        applyLightHostAttr(el, light);
+      }
+    }
+    for (const bg of document.getElementsByClassName("zen-toolbar-background")) {
+      applyLightHostAttr(bg, light);
+    }
+    const mainWrap = document.getElementById("zen-main-app-wrapper");
+    if (mainWrap) {
+      const wantBg =
+        light &&
+        root.getAttribute("zen-should-be-dark-mode") === "false" &&
+        root.getAttribute("privatebrowsingmode") !== "temporary";
+      const hasBg = mainWrap.getAttribute("zia-light-bg") === "true";
+      if (wantBg && !hasBg) {
+        mainWrap.setAttribute("zia-light-bg", "true");
+      } else if (!wantBg && hasBg) {
+        mainWrap.removeAttribute("zia-light-bg");
+      }
+    }
+  }
+
   function syncRootLightSpace() {
     const mark = root.getAttribute("zen-should-be-dark-mode");
     let light = mark === "false";
@@ -21475,6 +21709,7 @@
     if (root.hasAttribute("zia-light") !== light) {
       root.toggleAttribute("zia-light", light);
     }
+    syncLightHosts(light);
     const wsManager = window.gZenWorkspaces;
     if (wsManager && !wsManager._animatingChange && !wsManager.isChangingWorkspace) {
       const activeWs = wsManager.getActiveWorkspace?.();
@@ -21532,6 +21767,38 @@
       Promise.resolve(window.gZenThemePicker.promiseInitialized).then(onWsEvent, () => {});
     }
     new MutationObserver(syncRootLightSpace).observe(root, { attributes: true, attributeFilter: ["zen-should-be-dark-mode", "zen-default-theme"] });
+    new MutationObserver(() => syncLightHosts(root.hasAttribute("zia-light"))).observe(root, {
+      attributes: true,
+      attributeFilter: ["zia-light"],
+    });
+    // Shallow childList observer on top-level containers so dynamically mounted
+    // overlays/dialogs/library receive zia-light-host without touching #tabbrowser-tabs.
+    const onTopMount = (records) => {
+      const light = root.hasAttribute("zia-light");
+      for (const r of records) {
+        for (const node of r.addedNodes) {
+          if (node.nodeType !== 1) {
+            continue;
+          }
+          if (
+            LIGHT_HOST_ID_SET.has(node.id) ||
+            LIGHT_HOST_TAGS.has(node.localName) ||
+            node.classList?.contains("zen-toolbar-background")
+          ) {
+            applyLightHostAttr(node, light);
+          }
+        }
+      }
+    };
+    const mountObserver = new MutationObserver(onTopMount);
+    mountObserver.observe(root, { childList: true });
+    if (document.body) {
+      mountObserver.observe(document.body, { childList: true });
+    }
+    const mainWrap = document.getElementById("zen-main-app-wrapper");
+    if (mainWrap) {
+      mountObserver.observe(mainWrap, { childList: true });
+    }
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     mq.addEventListener("change", onSystemChange);
     Services.obs.addObserver(onThemeObs, "zen-theme-change");
@@ -29321,12 +29588,34 @@
   // The sink waits out that rebuild, or the strip work eats into it and
   // the drop looks quicker than a close or an expand.
   const glanceClosing = new WeakSet();
+  const activeGlanceTabs = new Set();
   let glanceSplitOpen = false;
 
+  function isNestedNormalGlance(tab) {
+    if (!tab?.isConnected || !tab.hasAttribute("zen-glance-tab")) {
+      return false;
+    }
+    const content = tab.parentElement;
+    const stack = content?.classList?.contains("tab-content") ? content.parentElement : null;
+    const host = stack?.classList?.contains("tab-stack") ? stack.parentElement : null;
+    return !!(host?.classList?.contains("tabbrowser-tab") && !host.hasAttribute("zen-essential"));
+  }
+
   function glanceTabsOnNormalTabs() {
-    return [...gBrowser.tabContainer.querySelectorAll(
-      ".tabbrowser-tab:not([zen-essential]) > .tab-stack > .tab-content > .tabbrowser-tab[zen-glance-tab]"
-    )];
+    if (!activeGlanceTabs.size) {
+      return [];
+    }
+    const out = [];
+    for (const tab of activeGlanceTabs) {
+      if (!tab.isConnected || !tab.hasAttribute("zen-glance-tab")) {
+        activeGlanceTabs.delete(tab);
+        continue;
+      }
+      if (isNestedNormalGlance(tab)) {
+        out.push(tab);
+      }
+    }
+    return out;
   }
 
   // Where the tab the glance sits on ends, so the picture is cut off there
@@ -29608,6 +29897,12 @@
       }
     };
 
+    // Seed any pre-existing glance tabs once at startup so the 3s timer and
+    // TabSelect handler never rescan #tabbrowser-tabs when no glances exist.
+    for (const tab of gBrowser.tabContainer.querySelectorAll(".tabbrowser-tab[zen-glance-tab]")) {
+      activeGlanceTabs.add(tab);
+    }
+
     // A glance opening: photographed as it appears, as it loads, and after.
     // Opening it into a normal tab takes the mark off the same tab; the
     // picture sinks back into the tab it came from.
@@ -29619,8 +29914,10 @@
           continue;
         }
         if (tab.hasAttribute("zen-glance-tab")) {
+          activeGlanceTabs.add(tab);
           opened = true;
         } else {
+          activeGlanceTabs.delete(tab);
           const splitting = glanceSplitOpen;
           glanceSplitOpen = false;
           sinkGlanceThumb(tab, false, splitting);
@@ -29733,8 +30030,8 @@
       "--zia-row-text": labelColor(tabs.find((t) => !t.selected && !t.hasAttribute("visuallyselected"))) || "rgba(255, 255, 255, 0.8)",
       "--zia-row-text-selected": labelColor(gBrowser.selectedTab?.hasAttribute("zen-essential") ? null : gBrowser.selectedTab) || "rgb(255, 255, 255)",
       "--zia-row-inset": `${Math.max(0, Math.min(16, inset))}px`,
-      "--zia-row-hover-bg": getComputedStyle(root).getPropertyValue("--zia-tab-hover-bg").trim() || "rgba(255, 255, 255, 0.115)",
-      "--zia-row-selected-bg": getComputedStyle(root).getPropertyValue("--zia-active-tab-bg").trim() || "rgba(0, 0, 0, 0.1)",
+      "--zia-row-hover-bg": getComputedStyle(tab).getPropertyValue("--zia-tab-hover-bg").trim() || "rgba(255, 255, 255, 0.115)",
+      "--zia-row-selected-bg": getComputedStyle(tab).getPropertyValue("--zia-active-tab-bg").trim() || "rgba(0, 0, 0, 0.1)",
       "--zia-row-indent": `${folderIndent(tab, tabs)}px`,
       "--zia-row-icon-gap": `${within(icon ? label.getBoundingClientRect().left - icon.getBoundingClientRect().right : NaN, 2, 16, 8)}px`,
     };
@@ -32874,16 +33171,16 @@
     // needs the colours registered with @property, which Zen's stylesheets
     // for mods don't take, so the light only ever snapped off.
     const shines = new Map();
-    const rgba = (name) => {
-      const parts = getComputedStyle(root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
+    const rgba = (name, target) => {
+      const parts = getComputedStyle(target || root).getPropertyValue(name).match(/[\d.]+/g)?.map(Number) || [255, 255, 255, 0];
       return parts.length > 3 ? parts : [...parts, 1];
     };
     const shine = (owner, to, ms, done) => {
       const run = shines.get(owner) || { level: 0, frame: 0 };
       cancelAnimationFrame(run.frame);
       shines.set(owner, run);
-      const light = rgba("--zia-glass-press-light");
-      const wash = rgba("--zia-glass-press-wash");
+      const light = rgba("--zia-glass-press-light", owner);
+      const wash = rgba("--zia-glass-press-wash", owner);
       const from = run.level;
       const start = performance.now();
       const step = (now) => {
@@ -38398,16 +38695,33 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
   }
 
+  let lastChatThemeVars = { accent: "#c46a82", surface: "", bgTop: "" };
+
+  function applyChatThemeVarsTo(el) {
+    if (!el?.style) {
+      return;
+    }
+    const setIfChanged = (name, val) => {
+      if (val && el.style.getPropertyValue(name) !== val) {
+        el.style.setProperty(name, val);
+      }
+    };
+    setIfChanged("--zia-chat-accent", lastChatThemeVars.accent);
+    setIfChanged("--zia-chat-surface", lastChatThemeVars.surface);
+    setIfChanged("--zia-chat-bg-top", lastChatThemeVars.bgTop);
+  }
+
   function syncZiaAddButtonAccent(theme = null) {
     try {
       const resolved = theme || currentNewTabTheme();
       const accent = resolved?.accent || "#c46a82";
-      root.style.setProperty("--zia-chat-accent", accent);
-      if (resolved?.cardBg) {
-        root.style.setProperty("--zia-chat-surface", resolved.cardBg);
-      }
-      if (resolved?.spaceA) {
-        root.style.setProperty("--zia-chat-bg-top", resolved.spaceA);
+      const surface = resolved?.cardBg || "";
+      const bgTop = resolved?.spaceA || "";
+      lastChatThemeVars = { accent, surface, bgTop };
+      // Set on narrow chat UI hosts instead of :root so workspace switches do not
+      // trigger a full-document custom-property restyle across #tabbrowser-tabs.
+      for (const id of ["zen-appcontent-wrapper", "zia-add-pane-btn", "zia-add-popover", "zia-snip-overlay"]) {
+        applyChatThemeVarsTo(document.getElementById(id));
       }
     } catch {}
   }
@@ -39151,9 +39465,10 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     hint.append(hintText, hintKbd);
 
     overlay.append(canvas, hint);
+    applyChatThemeVarsTo(overlay);
     document.documentElement.appendChild(overlay);
 
-    const accentRaw = getComputedStyle(root).getPropertyValue("--zia-chat-accent").trim() || "#7aa2ff";
+    const accentRaw = lastChatThemeVars.accent || getComputedStyle(document.getElementById("zen-appcontent-wrapper") || root).getPropertyValue("--zia-chat-accent").trim() || "#7aa2ff";
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let viewW = window.innerWidth;
     let viewH = window.innerHeight;
@@ -42088,6 +42403,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     pop.setAttribute("aria-label", "Add pane");
     pop.setAttribute("data-view", "main");
     pop.hidden = true;
+    applyChatThemeVarsTo(pop);
 
     const arrow = document.createElementNS(XHTML_NS, "div");
     arrow.className = "zia-add-popover-arrow";
