@@ -121,7 +121,15 @@
 
   const DRAG_CARD_SHADOW_PAD = 44;
 
-  async function capturePaneBitmap(browser, fallbackBg, scaleFactor = 1) {
+  function useBakedSplitDragCard() {
+    try {
+      return Services.prefs.getStringPref("zia.perf.split-drag-mode", "live") === "baked";
+    } catch {
+      return false;
+    }
+  }
+
+  async function capturePaneBitmap(browser, fallbackBg, scaleFactor = 1, dprCap = 1) {
     if (!browser) {
       return { bitmap: null, transparent: false };
     }
@@ -131,7 +139,7 @@
     const zoom = Math.max(0.1, Number(browser.fullZoom) || 1);
     const cssW = pageW / zoom;
     const cssH = pageH / zoom;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1) * scaleFactor;
+    const dpr = Math.min(window.devicePixelRatio || 1, dprCap) * scaleFactor;
     const scroll = (typeof scrollPositions !== "undefined" && scrollPositions?.get?.(browser)) || { x: 0, y: 0 };
     const transparent = browser.getAttribute("transparent") === "true";
     const backing = transparent ? "transparent" : fallbackBg || "rgb(28, 28, 30)";
@@ -394,7 +402,7 @@
     if (!browser || !canvas) {
       return;
     }
-    const { bitmap } = await capturePaneBitmap(browser, fallbackBg, 1);
+    const { bitmap } = await capturePaneBitmap(browser, fallbackBg, 1, 1.5);
     if (!bitmap) {
       return false;
     }
@@ -638,42 +646,10 @@
     const bar = container.querySelector(".zia-pane-bar");
     const browser = paneBrowser(container);
     const barBg = (bar && getComputedStyle(bar).backgroundColor) || "rgb(28, 28, 30)";
-    const isLightBar = !!(bar && bar.hasAttribute("light"));
-    const isOverlayBar = !!(bar && (bar.hasAttribute("zia-newtab-pane") || bar.hasAttribute("zia-chat-pane")));
-    const isBottomBar = root.getAttribute("zia-urlbar-position") === "bottom";
-    const hasBm =
-      root.getAttribute("zia-split-bookmarks") === "docked" &&
-      container.hasAttribute("zia-pane-has-bookmarks");
-    const bmMirror = hasBm ? container.querySelector(".zia-pane-bookmarks-mirror") : null;
-    const preRect = container.getBoundingClientRect();
-    const preBarH = bar ? bar.getBoundingClientRect().height : 0;
-    const preBmH = bmMirror ? bmMirror.getBoundingClientRect().height : 0;
-    const cardRadius = parseFloat(getComputedStyle(root).getPropertyValue("--zia-card-radius")) || 12;
-    const urlText = bar?.querySelector?.(".zia-pane-address, .zia-pane-url")?.textContent || "";
-    let bmFg = "";
-    const bmLabels = [];
-    if (bmMirror) {
-      const ptSample = container.hasAttribute("zia-pane-bookmarks-host")
-        ? document.querySelector("#PersonalToolbar toolbarbutton.bookmark-item, #PersonalToolbar #import-button")
-        : null;
-      bmFg = getComputedStyle(ptSample || bmMirror).color || "";
-      for (const item of bmMirror.querySelectorAll(".zia-bm-item, toolbarbutton")) {
-        const lbl = (item.textContent || item.getAttribute("label") || "").trim();
-        if (lbl) {
-          bmLabels.push(lbl);
-          if (bmLabels.length >= 12) {
-            break;
-          }
-        }
-      }
-    }
+    const useBaked = useBakedSplitDragCard();
 
-    // Kick off snapshot + single static PNG pre-bake immediately on pointerdown so
-    // it is ready when crossing the 4px drag threshold (eliminates rotated live
-    // 70px box-shadow and live DOM glyph/SVG cache thrashing during 120Hz drags).
-    const bakedImg = document.createElementNS(XHTML_NS, "img");
-    bakedImg.className = "zia-drag-card-baked";
-    bakedImg.setAttribute("alt", "");
+    let shotCanvas = null;
+    let bakedImg = null;
     let bakedUrl = null;
     let dragDisposed = false;
     let shotReady = false;
@@ -688,49 +664,95 @@
         bakedUrl = null;
       }
     };
-    (async () => {
-      const { bitmap, transparent } = await capturePaneBitmap(browser, barBg, 0.66);
-      try {
-        if (dragDisposed) {
-          return;
-        }
-        const baked = await bakeSplitDragCardImage({
-          paneW: preRect.width,
-          paneH: preRect.height,
-          radius: cardRadius,
-          barBg,
-          isLight: isLightBar,
-          isBottomBar,
-          isOverlayBar,
-          barH: preBarH,
-          urlText,
-          bmH: preBmH,
-          bmLabels,
-          bmFg,
-          bitmap,
-          transparent,
-          scale: 0.66,
-        });
-        if (!baked || dragDisposed) {
-          if (baked?.url) {
-            try {
-              URL.revokeObjectURL(baked.url);
-            } catch {}
+
+    if (useBaked) {
+      const isLightBar = !!(bar && bar.hasAttribute("light"));
+      const isOverlayBar = !!(bar && (bar.hasAttribute("zia-newtab-pane") || bar.hasAttribute("zia-chat-pane")));
+      const isBottomBar = root.getAttribute("zia-urlbar-position") === "bottom";
+      const hasBm =
+        root.getAttribute("zia-split-bookmarks") === "docked" &&
+        container.hasAttribute("zia-pane-has-bookmarks");
+      const bmMirror = hasBm ? container.querySelector(".zia-pane-bookmarks-mirror") : null;
+      const preRect = container.getBoundingClientRect();
+      const preBarH = bar ? bar.getBoundingClientRect().height : 0;
+      const preBmH = bmMirror ? bmMirror.getBoundingClientRect().height : 0;
+      const cardRadius = parseFloat(getComputedStyle(root).getPropertyValue("--zia-card-radius")) || 12;
+      const urlText = bar?.querySelector?.(".zia-pane-address, .zia-pane-url")?.textContent || "";
+      let bmFg = "";
+      const bmLabels = [];
+      if (bmMirror) {
+        const ptSample = container.hasAttribute("zia-pane-bookmarks-host")
+          ? document.querySelector("#PersonalToolbar toolbarbutton.bookmark-item, #PersonalToolbar #import-button")
+          : null;
+        bmFg = getComputedStyle(ptSample || bmMirror).color || "";
+        for (const item of bmMirror.querySelectorAll(".zia-bm-item, toolbarbutton")) {
+          const lbl = (item.textContent || item.getAttribute("label") || "").trim();
+          if (lbl) {
+            bmLabels.push(lbl);
+            if (bmLabels.length >= 12) {
+              break;
+            }
           }
-          return;
         }
-        bakedUrl = baked.url;
-        bakedImg.src = baked.url;
-        try {
-          await bakedImg.decode();
-        } catch {}
-      } finally {
-        bitmap?.close?.();
       }
-    })().finally(() => {
-      shotReady = true;
-      onShotReady?.();
-    });
+
+      bakedImg = document.createElementNS(XHTML_NS, "img");
+      bakedImg.className = "zia-drag-card-baked";
+      bakedImg.setAttribute("alt", "");
+      (async () => {
+        const { bitmap, transparent } = await capturePaneBitmap(browser, barBg, 0.66, 1);
+        try {
+          if (dragDisposed) {
+            return;
+          }
+          const baked = await bakeSplitDragCardImage({
+            paneW: preRect.width,
+            paneH: preRect.height,
+            radius: cardRadius,
+            barBg,
+            isLight: isLightBar,
+            isBottomBar,
+            isOverlayBar,
+            barH: preBarH,
+            urlText,
+            bmH: preBmH,
+            bmLabels,
+            bmFg,
+            bitmap,
+            transparent,
+            scale: 0.66,
+          });
+          if (!baked || dragDisposed) {
+            if (baked?.url) {
+              try {
+                URL.revokeObjectURL(baked.url);
+              } catch {}
+            }
+            return;
+          }
+          bakedUrl = baked.url;
+          bakedImg.src = baked.url;
+          try {
+            await bakedImg.decode();
+          } catch {}
+        } finally {
+          bitmap?.close?.();
+        }
+      })().finally(() => {
+        shotReady = true;
+        onShotReady?.();
+      });
+    } else {
+      // Default: full live card with high-res page snapshot canvas
+      shotCanvas = document.createElementNS(XHTML_NS, "canvas");
+      shotCanvas.className = "zia-drag-card-shot";
+      shotCanvas.__ziaPending = true;
+      shotCanvas.style.backgroundColor = barBg;
+      paintPaneSnapshot(browser, shotCanvas, barBg).finally(() => {
+        shotReady = true;
+        onShotReady?.();
+      });
+    }
 
     let active = false;
     let rafId = 0;
@@ -1956,18 +1978,72 @@
       shield.className = "zia-drag-shield";
 
       card = document.createElementNS(XHTML_NS, "div");
-      card.className = "zia-drag-card zia-drag-card-baked-mode";
+      card.className = useBaked ? "zia-drag-card zia-drag-card-baked-mode" : "zia-drag-card";
       card.style.left = `${startRect.left.toFixed(1)}px`;
       card.style.top = `${startRect.top.toFixed(1)}px`;
       card.style.width = `${startRect.width.toFixed(1)}px`;
       card.style.height = `${startRect.height.toFixed(1)}px`;
       card.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
 
-      bakedImg.style.left = `${-DRAG_CARD_SHADOW_PAD}px`;
-      bakedImg.style.top = `${-DRAG_CARD_SHADOW_PAD}px`;
-      bakedImg.style.width = `${(startRect.width + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
-      bakedImg.style.height = `${(startRect.height + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
-      card.appendChild(bakedImg);
+      if (useBaked) {
+        bakedImg.style.left = `${-DRAG_CARD_SHADOW_PAD}px`;
+        bakedImg.style.top = `${-DRAG_CARD_SHADOW_PAD}px`;
+        bakedImg.style.width = `${(startRect.width + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
+        bakedImg.style.height = `${(startRect.height + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
+        card.appendChild(bakedImg);
+      } else {
+        card.style.backgroundColor = barBg;
+
+        const isBottomBar = root.getAttribute("zia-urlbar-position") === "bottom";
+        const hasBm =
+          root.getAttribute("zia-split-bookmarks") === "docked" &&
+          container.hasAttribute("zia-pane-has-bookmarks");
+        const bmMirror = hasBm ? container.querySelector(".zia-pane-bookmarks-mirror") : null;
+
+        let barClone = null;
+        if (bar) {
+          const barH = bar.getBoundingClientRect().height;
+          barClone = bar.cloneNode(true);
+          barClone.style.setProperty("--zia-pane-bg", barBg);
+          if (barH > 0) {
+            barClone.style.height = `${barH.toFixed(2)}px`;
+          }
+          if (hasBm && !isBottomBar) {
+            barClone.style.setProperty("border-bottom-color", "transparent", "important");
+          }
+          barClone.setAttribute("active", "true");
+          barClone.removeAttribute("window-buttons");
+        }
+
+        let bmClone = null;
+        if (bmMirror) {
+          const bmH = bmMirror.getBoundingClientRect().height;
+          const ptSample = container.hasAttribute("zia-pane-bookmarks-host")
+            ? document.querySelector("#PersonalToolbar toolbarbutton.bookmark-item, #PersonalToolbar #import-button")
+            : null;
+          const bmFg = getComputedStyle(ptSample || bmMirror).color;
+          bmClone = bmMirror.cloneNode(true);
+          bmClone.style.setProperty("--zia-pane-bg", barBg);
+          if (bmFg) {
+            bmClone.style.setProperty("--zia-bm-fg", bmFg);
+          }
+          if (bmH > 0) {
+            bmClone.style.height = `${bmH.toFixed(2)}px`;
+          }
+          bmClone.style.removeProperty("visibility");
+          bmClone.style.removeProperty("opacity");
+        }
+
+        if (isBottomBar) {
+          if (bmClone) card.appendChild(bmClone);
+          card.appendChild(shotCanvas);
+          if (barClone) card.appendChild(barClone);
+        } else {
+          if (barClone) card.appendChild(barClone);
+          if (bmClone) card.appendChild(bmClone);
+          card.appendChild(shotCanvas);
+        }
+      }
 
       const revealCard = () => {
         if (cardRevealed || !active || !card) {
@@ -1997,7 +2073,7 @@
         card.style.visibility = "hidden";
         root.appendChild(card);
         onShotReady = revealCard;
-        revealTimer = setTimeout(revealCard, 120);
+        revealTimer = setTimeout(revealCard, useBaked ? 120 : 80);
       }
     };
 
@@ -2007,6 +2083,9 @@
       window.removeEventListener("pointercancel", onCancel, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("blur", onBlur, false);
+      if (shotCanvas) {
+        shotCanvas.__ziaPending = false;
+      }
       onShotReady = null;
       if (revealTimer) {
         clearTimeout(revealTimer);

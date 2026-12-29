@@ -1700,6 +1700,28 @@
   },
   {
     "type": "separator",
+    "label": "Performance",
+    "id": "zia-section-performance"
+  },
+  {
+    "type": "dropdown",
+    "label": "Split-pane drag rendering (Default: full live card; Pre-baked static image: flattens the dragged card once to lower GPU and CPU usage)",
+    "property": "zia.perf.split-drag-mode",
+    "since": "2.122.248",
+    "defaultValue": "live",
+    "options": [
+      {
+        "label": "Default (full visual quality)",
+        "value": "live"
+      },
+      {
+        "label": "Pre-baked static image (lower GPU/CPU)",
+        "value": "baked"
+      }
+    ]
+  },
+  {
+    "type": "separator",
     "label": "Install count",
     "id": "zia-section-install-count"
   },

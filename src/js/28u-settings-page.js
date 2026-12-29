@@ -175,6 +175,7 @@
     "zia.chat.codex-path": ["Codex binary path", "Optional override if codex isn't on PATH."],
     "zia.chat.agy-path": ["Antigravity binary path", "Optional override if agy isn't on PATH."],
     "zia.chat.opencode-path": ["OpenCode binary path", "Optional override if opencode isn't on PATH."],
+    "zia.perf.split-drag-mode": ["Split-pane drag rendering", "Default keeps the full live card and shadow. Pre-baked static image flattens the card once on drag start to lower GPU and CPU usage."],
     "zia.install-count": ["Count this install", "Once a day, with nothing about you or your browsing. Helps show how many use Zia."],
     "zia.welcome.show": ["Tour after updates", "Shows the welcome tour when an update brings something new."],
     "zia.welcome.again": ["Show the welcome tour", "Turns itself back off."],

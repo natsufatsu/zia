@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.248] — 2026-12-29
+
+### Changed
+- **Restored default full live split-pane drag cards and moved the pre-baked static `<img>` mode behind a new `Performance` section in Zia Settings (`preferences.json`, `src/js/28u-settings-page.js`, `src/js/11-split-panes.js`, `src/js/09-split-drop-cards.js`):**
+  - Added a new **Performance** section (`zia-section-performance`) in Zia Settings with a **Split-pane drag rendering** dropdown (`zia.perf.split-drag-mode`, default `"live"`).
+  - By default (`"live"`), both split-pane dragging (`startPaneDrag`) and sidebar-to-split dragging (`startDiaSplitCard`) use the original full-quality live card (`barClone`, `bmClone`, `1.5×` DPR snapshot canvas, and CSS shadow).
+  - Switching to `"baked"` opts into the pre-baked static `<img>` card (`bakeSplitDragCardImage`) for lower GPU/CPU usage.
+
 ## [2.122.247] — 2026-12-29
 
 ### Performance
