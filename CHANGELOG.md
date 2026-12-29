@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.241] — 2026-12-29
+
+### Fixed
+- **Aligned single-toolbar `#zen-sidebar-top-buttons` vertically with multi-toolbar mode and split-view `.zia-pane-bar` (`src/css/06-folders-and-sidebar.css`):**
+  - Extended the `--zia-toolbar-height` (`40px`) + `margin-block-start: var(--zia-card-top-gap)` + `align-items: center` alignment rules to single-toolbar mode (previously gated behind `:not([zen-single-toolbar="true"])`, which left the top sidebar toolbar sitting `4px` higher at `cy: 23` vs `cy: 27`).
+  - Kept `margin-block-end: 2px` above the sidebar `#urlbar` in non-split single-toolbar mode and `-2px` in split view so top-row buttons and split-pane URL bars share the exact same `top` (`6px`), `height` (`40px`), and `cy` (`26px`, `0.0px` delta).
+
 ## [2.122.240] — 2026-12-29
 
 ### Performance

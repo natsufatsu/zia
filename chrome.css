@@ -3562,25 +3562,31 @@ zen-split-fake-tab {
   margin-block: calc(var(--zia-top-row-space) - 2.5px) !important;
 }
 
-/* Multiple-toolbar expanded mode: match #nav-bar's exact height (--zia-toolbar-height)
-   and vertical centering so the workspace indicator and sidebar toolbar buttons share
-   the exact same top edge and center line as #nav-bar / #urlbar across all OSes,
-   window modes, gaps, and toolbar heights (no magic offsets).
-   Keep margin-block-end at -2px so the bottom of the 40px row lands at the same
-   B + --zia-card-top-gap + 38px divider plane as before (flush with the navbar border). */
-:root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"]) #zen-sidebar-top-buttons {
+/* Expanded sidebar (both multiple-toolbar and single-toolbar modes): match
+   #nav-bar / split-view .zia-pane-bar's exact height (--zia-toolbar-height) and
+   vertical centering so the workspace indicator and sidebar toolbar buttons share
+   the exact same top edge and center line as #nav-bar / .zia-pane-bar across all
+   OSes, window modes, gaps, and toolbar heights (no magic offsets).
+   Keep margin-block-end at -2px in multi-toolbar (and single-toolbar split view)
+   so the bottom of the 40px row lands flush with the navbar border plane; keep a
+   small 2px gap above the sidebar #urlbar in non-split single-toolbar mode. */
+:root[zen-sidebar-expanded="true"] #zen-sidebar-top-buttons {
   --zen-toolbar-height: var(--zia-toolbar-height) !important;
   align-items: center !important;
 }
 
-:root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"]) #zen-sidebar-top-buttons:not([zia-top-empty="true"]) {
+:root[zen-sidebar-expanded="true"] #zen-sidebar-top-buttons:not([zia-top-empty="true"]) {
   height: var(--zia-toolbar-height) !important;
   min-height: var(--zia-toolbar-height) !important;
   max-height: var(--zia-toolbar-height) !important;
   margin-block-end: -2px !important;
 }
 
-:root[zen-sidebar-expanded="true"]:not([zen-single-toolbar="true"], [zen-compact-mode="true"]) #zen-sidebar-top-buttons {
+:root[zen-sidebar-expanded="true"][zen-single-toolbar="true"]:not([zia-split="true"]) #zen-sidebar-top-buttons:not([zia-top-empty="true"]) {
+  margin-block-end: 2px !important;
+}
+
+:root[zen-sidebar-expanded="true"]:not([zen-compact-mode="true"]) #zen-sidebar-top-buttons {
   margin-block-start: var(--zia-card-top-gap) !important;
 }
 
