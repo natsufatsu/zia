@@ -235,7 +235,7 @@
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
     if (!urlbar?.hasAttribute("breakout-extend") || urlbarAtBottom()) {
       popBottomTrim = null;
-      root.removeAttribute("zia-pop-scrolls");
+      setFlag("zia-pop-scrolls", false);
       urlbar?.style.removeProperty("--zia-pop-bottom-trim");
       urlbar?.style.removeProperty("--zia-pop-reach-bottom");
       return;
@@ -251,7 +251,7 @@
     if (!view || !background || !last) {
       if (footerHeight && urlbar.hasAttribute("zia-urlbar-has-image")) {
         popBottomTrim = 0;
-        root.removeAttribute("zia-pop-scrolls");
+        setFlag("zia-pop-scrolls", false);
         urlbar.style.setProperty("--zia-pop-bottom-trim", "0px");
         setStyle(urlbar, "--zia-pop-reach-bottom", null);
       }
@@ -259,9 +259,14 @@
     }
     const bottomGap = footerHeight ? 4 + footerHeight : POP_BOTTOM_WANT;
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
-    const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
+    const scrollerCandidates = [
+      view,
+      view.querySelector(".urlbarView-body-outer"),
+      document.getElementById("urlbar-results"),
+    ].filter(Boolean);
+    const scroller = scrollerCandidates.find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
-      root.setAttribute("zia-pop-scrolls", "true");
+      setFlag("zia-pop-scrolls", true);
       // A list that scrolls is cut off at the pop-up's edge, and how far down
       // that falls is up to Zen (it changed with Zen 1.23). Trimmed by a set
       // amount, the last whole row could end well above the edge, or the next
@@ -290,7 +295,7 @@
       }
       return;
     }
-    root.removeAttribute("zia-pop-scrolls");
+    setFlag("zia-pop-scrolls", false);
     const error = popUpBottom(background) - last.getBoundingClientRect().bottom - bottomGap;
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
@@ -320,21 +325,45 @@
 
     const results = document.getElementById("urlbar-results");
     if (results) {
+      let popFrame = 0;
+      let popNeedResults = false;
+      const schedulePopupFit = (withResults = false) => {
+        if (withResults) {
+          popNeedResults = true;
+        }
+        if (popFrame) {
+          return;
+        }
+        popFrame = requestAnimationFrame(() => {
+          popFrame = 0;
+          const doResults = popNeedResults;
+          popNeedResults = false;
+          if (urlbar.hasAttribute("zia-classic")) {
+            return;
+          }
+          if (doResults) {
+            shortenEngineActions(results);
+            fillRowIcons(results);
+            alignTypedTextWithRows(results);
+          }
+          fitPopoverBottom();
+        });
+      };
+
       new MutationObserver(() => {
         if (urlbar.hasAttribute("zia-classic")) {
           return;
         }
-        shortenEngineActions(results);
-        fillRowIcons(results);
-        alignTypedTextWithRows(results);
-        fitPopoverBottom();
-        requestAnimationFrame(() => {
-          alignTypedTextWithRows(results);
-          fitPopoverBottom();
-        });
+        schedulePopupFit(true);
       }).observe(results, { childList: true, subtree: true, characterData: true });
 
-      new MutationObserver(() => fitPopoverBottom()).observe(urlbar, {
+      new MutationObserver(() => {
+        if (!urlbar.hasAttribute("breakout-extend")) {
+          fitPopoverBottom();
+        } else {
+          schedulePopupFit(false);
+        }
+      }).observe(urlbar, {
         attributes: true,
         attributeFilter: ["breakout-extend"],
       });
@@ -342,7 +371,7 @@
       // their icons and text arrive, or the pop-up re-laid out)
       new ResizeObserver(() => {
         if (urlbar.hasAttribute("breakout-extend") && !urlbar.hasAttribute("zia-classic")) {
-          fitPopoverBottom();
+          schedulePopupFit(false);
         }
       }).observe(results);
     }

@@ -102,7 +102,9 @@
       });
     }
 
+    let lastPlacedWsId = null;
     const onSpaceSwitch = () => setTimeout(() => {
+      lastPlacedWsId = window.gZenWorkspaces?.activeWorkspace || null;
       placeWorkspaceIndicator();
       if (document.documentElement.getAttribute("zen-single-toolbar") === "true") {
         requestAnimationFrame(() => {
@@ -113,7 +115,13 @@
     watchPrefs(SPACE_LABEL_PREF, onSpaceSwitch);
     new MutationObserver(onSpaceSwitch).observe(document.documentElement, { attributes: true, attributeFilter: ["zen-sidebar-expanded", "zen-single-toolbar"] });
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
-    gBrowser.tabContainer.addEventListener("TabSelect", onSpaceSwitch);
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      const activeId = window.gZenWorkspaces?.activeWorkspace || null;
+      if (activeId && activeId === lastPlacedWsId && movedIndicator?.isConnected) {
+        return;
+      }
+      onSpaceSwitch();
+    });
     prewarmSpaceSvgs();
     placeWorkspaceIndicator();
     setTimeout(() => {
@@ -157,7 +165,14 @@
       label.appendChild(text);
     }
     const cleanName = (workspace.name || "").replace(blank, "");
-    text.textContent = cleanName;
+    const labelKey = `${workspace.uuid || ""}\0${cleanName}\0${hasIcon ? icon : ""}`;
+    if (label.dataset.ziaLabelKey === labelKey) {
+      return;
+    }
+    label.dataset.ziaLabelKey = labelKey;
+    if (text.textContent !== cleanName) {
+      text.textContent = cleanName;
+    }
     setAttr(label, "title", cleanName || null);
 
     const mark = label.querySelector(".zia-space-svg");

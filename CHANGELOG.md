@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.246] — 2026-12-29
+
+### Performance
+- **120Hz ProMotion & high-refresh UI optimizations (`src/css/16-compact-mode.css`, `src/js/21-compact-mode.js`, `src/js/27-hover-cards.js`, `src/js/14-address-pop-up.js`, `src/js/04-space-label.js`, `src/js/07-sidebar-edges.js`, `src/js/23c-folder-icon.js`):**
+  - **Compact sidebar GPU & reflow (macOS):** Lowered macOS Retina compact-sidebar blur from `28px` to `16px` (`saturate(1.4)`), paused blur + visible-pane `.browserSidebarContainer` layer promotion during active compact slides (`[zia-compact-sliding="true"]` via `transitionrun`/`transitionend`), scoped macOS `.browserSidebarContainer` promotion strictly to visible panes (`.deck-selected`, `[zen-split="true"]`, `[data-zia-ess-peek-pane="true"]`), cached `cover()` keyframes/nodes, and moved the `0.02px` macOS traffic-lights tick from `#navigator-toolbox` onto the single leaf `#zen-sidebar-top-buttons > .titlebar-buttonbox-container` (verified via live macOS `screencapture` that all 3 traffic lights still track smoothly mid-slide). Compact slide FPS improved `+23%` static (`80.7 → 99.4 FPS`, `p95` `-48.7%`) and `+35%` over animating pages (`65.7 → 88.8 FPS`, `max` `-65.9%`).
+  - **Tab hover cards (`zia.cards.page-picture`):** Cached canvas dimensions, added an in-memory `ImageBitmap` cache (`liveThumbCache`), debounced live captures by `75ms` during rapid sweeps, and moved `canvas.toBlob("image/webp")` disk saves into `requestIdleCallback`. Eliminated 100% of hover-sweep frame drops (`105.1 → 118.7 FPS`, `p95` `16.81ms → 8.77ms`, `0` frames `>10ms`) while keeping live thumbnails intact.
+  - **URL bar pop-up:** Replaced `view.querySelectorAll("*")` scroller scans with direct container checks, coalesced `MutationObserver` + `ResizeObserver` work into one rAF per frame, and guarded `zia-pop-scrolls` via `setFlag`. Cut sync reflows `-81.8%` (`672 → 122`), `Styles` time `-62.6%`, and `max` frame time `-54.1%` (`108.9ms → 50.0ms`).
+  - **Tab & workspace switches:** Skipped redundant same-workspace `TabSelect` passes in `04-space-label.js` and `07-sidebar-edges.js`, memoized `syncSpaceLabel` DOM writes, and switched `23c-folder-icon.js` from full-39-folder recounts to per-folder dirty tracking (cutting `Styles` flushes `-37%` on tab switches and `-15.7%` on workspace switches).
+
 ## [2.122.245] — 2026-12-29
 
 ### Fixed

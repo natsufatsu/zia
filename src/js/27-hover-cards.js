@@ -212,12 +212,28 @@
     return pictureMemo.get(name);
   }
 
+  let cachedThumbDims = null;
+  let thumbCaptureTimer = 0;
+  const liveThumbCache = new WeakMap();
+  const LIVE_THUMB_TTL_MS = 15000;
+  const LIVE_THUMB_ACTIVE_TTL_MS = 2500;
+  const THUMB_CAPTURE_DEBOUNCE_MS = 75;
+
   function sizeThumbCanvas(canvas) {
     const ratio = Math.max(1, window.devicePixelRatio || 1);
-    // (the card's set width: it may still be hidden)
-    const width = (parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260) - 2 * TAB_THUMB_INSET;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(width * TAB_THUMB_RATIO * ratio);
+    if (!cachedThumbDims || cachedThumbDims.ratio !== ratio) {
+      // (the card's set width: it may still be hidden)
+      const width = (parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260) - 2 * TAB_THUMB_INSET;
+      cachedThumbDims = {
+        ratio,
+        w: Math.round(width * ratio),
+        h: Math.round(width * TAB_THUMB_RATIO * ratio),
+      };
+    }
+    if (canvas.width !== cachedThumbDims.w || canvas.height !== cachedThumbDims.h) {
+      canvas.width = cachedThumbDims.w;
+      canvas.height = cachedThumbDims.h;
+    }
   }
 
   // a loaded tab's page drawn into the canvas, there and then; true if it was
@@ -291,27 +307,83 @@
   async function drawTabThumb(canvas, tab, token) {
     const stale = () => token !== thumbToken || !canvas.isConnected;
     const ctx = canvas.getContext("2d");
+    const url = tabAddress(tab);
+    if (thumbCaptureTimer) {
+      clearTimeout(thumbCaptureTimer);
+      thumbCaptureTimer = 0;
+    }
     if (asleep(tab)) {
-      const picture = await loadPicture(tabAddress(tab));
+      const picture = await loadPicture(url);
       if (picture && !stale()) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
       }
       return;
     }
+
+    // Serve fresh in-memory ImageBitmap immediately (0ms, zero IPC/WebP stall).
+    const cached = liveThumbCache.get(tab);
+    const ttl = tab.selected ? LIVE_THUMB_ACTIVE_TTL_MS : LIVE_THUMB_TTL_MS;
+    if (cached && cached.url === url && cached.bitmap) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(cached.bitmap, 0, 0, canvas.width, canvas.height);
+      if (Date.now() - cached.ts <= ttl) {
+        return;
+      }
+    } else if (pictureFiles.has(pictureName(url))) {
+      // Paint any previously saved disk thumbnail immediately while debouncing live capture.
+      loadPicture(url).then((picture) => {
+        if (picture && !stale() && !liveThumbCache.get(tab)?.bitmap) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+        }
+      });
+    }
+
+    // Debounce live capture briefly so sweeping quickly across tabs doesn't trigger
+    // back-to-back GPU readbacks on tabs the pointer only grazed.
+    await new Promise((resolve) => {
+      thumbCaptureTimer = setTimeout(() => {
+        thumbCaptureTimer = 0;
+        resolve();
+      }, THUMB_CAPTURE_DEBOUNCE_MS);
+    });
+    if (stale()) {
+      return;
+    }
+
     const captured = await capturePage(canvas, tab);
     if (stale()) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
-    // (what's shown is kept too, at most once a minute a page)
-    const url = tabAddress(tab);
+    if (captured) {
+      createImageBitmap(canvas)
+        .then((bitmap) => {
+          const prev = liveThumbCache.get(tab);
+          if (prev?.bitmap && prev.bitmap !== bitmap) {
+            try {
+              prev.bitmap.close();
+            } catch {}
+          }
+          liveThumbCache.set(tab, { url, ts: Date.now(), bitmap });
+        })
+        .catch(() => {});
+    }
+    // Defer WebP encoding + disk write to idle time so main-thread canvas.toBlob()
+    // never drops hover-sweep frames.
     if (captured && Date.now() - (pictureSaved.get(url) || 0) > PICTURE_RESAVE_MS) {
       const copy = document.createElementNS(XHTML_NS, "canvas");
       copy.width = canvas.width;
       copy.height = canvas.height;
       copy.getContext("2d").drawImage(canvas, 0, 0);
-      savePicture(url, copy).catch((err) => noteError("hover card: keep picture", err));
+      pictureSaved.set(url, Date.now());
+      requestIdleCallback(
+        () => {
+          savePicture(url, copy).catch((err) => noteError("hover card: keep picture", err));
+        },
+        { timeout: 2500 }
+      );
     }
   }
 

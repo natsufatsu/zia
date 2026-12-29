@@ -129,9 +129,10 @@
       } catch {}
       return el.getBoundingClientRect();
     };
+    const navbarContainer = document.getElementById("zen-appcontent-navbar-container");
     const covered = () =>
-      [document.getElementById("zen-appcontent-navbar-container"), document.getElementById("urlbar")].filter(
-        (el) => el && !toolbox?.contains(el)
+      [navbarContainer, urlbar].filter(
+        (el) => el && el.isConnected && !toolbox?.contains(el)
       );
     const needsToolbarCut = () => {
       if (
@@ -159,6 +160,26 @@
     let coverStill = 0;
     let coverLast = "";
     let coverGeom = null;
+    let coverAnimCache = null;
+    let slideClearTimer = 0;
+    function setCompactSliding(on) {
+      if (!toolbox) {
+        return;
+      }
+      if (slideClearTimer) {
+        clearTimeout(slideClearTimer);
+        slideClearTimer = 0;
+      }
+      if (on) {
+        setAttr(toolbox, "zia-compact-sliding", "true");
+        slideClearTimer = setTimeout(() => {
+          slideClearTimer = 0;
+          toolbox.removeAttribute("zia-compact-sliding");
+        }, 320);
+      } else {
+        toolbox.removeAttribute("zia-compact-sliding");
+      }
+    }
     function parseTranslateX(val, width, rightSide) {
       if (!val || val === "none") {
         return 0;
@@ -228,14 +249,23 @@
         if (typeof progress === "number") {
           animRunning = true;
           const rightSide = root.getAttribute("zen-right-side") === "true";
-          const kfs = anim.effect.getKeyframes();
-          const fromX = parseTranslateX(kfs[0]?.translate, rawBox.width, rightSide);
-          const toX = parseTranslateX(kfs[kfs.length - 1]?.translate, rawBox.width, rightSide);
-          const curX = fromX + (toX - fromX) * progress;
+          if (!coverAnimCache || coverAnimCache.anim !== anim || coverAnimCache.width !== rawBox.width || coverAnimCache.rightSide !== rightSide) {
+            const kfs = anim.effect.getKeyframes();
+            coverAnimCache = {
+              anim,
+              width: rawBox.width,
+              rightSide,
+              fromX: parseTranslateX(kfs[0]?.translate, rawBox.width, rightSide),
+              toX: parseTranslateX(kfs[kfs.length - 1]?.translate, rawBox.width, rightSide),
+            };
+          }
+          const curX = coverAnimCache.fromX + (coverAnimCache.toX - coverAnimCache.fromX) * progress;
           const baseLeft = rightSide ? window.innerWidth - coverGeom.right - rawBox.width : coverGeom.left;
           boxLeft = baseLeft + curX;
           boxRight = boxLeft + rawBox.width;
         }
+      } else {
+        coverAnimCache = null;
       }
       if (boxRight > 0 && boxLeft < window.innerWidth) {
         const pad = coverGeom || { padLeft: 0, padRight: 0 };
@@ -846,8 +876,21 @@
         }
       }).observe(toolbox, { attributes: true, attributeFilter: [...SIDEBAR_SHOWN_ATTRS, "zen-has-implicit-hover", "animate"] });
 
+      toolbox.addEventListener("transitionrun", (event) => {
+        if (event.target === toolbox && event.propertyName === "translate" && inCompactMode()) {
+          setCompactSliding(true);
+        }
+      });
+
+      toolbox.addEventListener("transitioncancel", (event) => {
+        if (event.target === toolbox && event.propertyName === "translate") {
+          setCompactSliding(false);
+        }
+      });
+
       toolbox.addEventListener("transitionend", (event) => {
         if (event.target === toolbox && event.propertyName === "translate") {
+          setCompactSliding(false);
           applyCompactHidden();
           followCover();
         }

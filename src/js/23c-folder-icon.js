@@ -355,52 +355,92 @@
 
   function watchFolderIcon() {
     let timer = null;
+    let recountAll = false;
+    const dirtyFolders = new Set();
     const isFolderNode = (node) =>
       node?.nodeType === 1 &&
       (node.localName === "zen-folder" || (node.localName === "tab-group" && !node.hasAttribute("split-view-group")));
-    const touchesFolder = (node) =>
-      !!(node && (isFolderNode(node) || node.closest?.("zen-folder, tab-group:not([split-view-group])")));
-    const recount = () => {
+    const nearestFolder = (node) => {
+      if (!node || node.nodeType !== 1) {
+        return null;
+      }
+      return isFolderNode(node) ? node : node.closest?.("zen-folder, tab-group:not([split-view-group])") || null;
+    };
+    const flushRecount = () => {
+      timer = null;
+      if (!glassFoldersOn()) {
+        dirtyFolders.clear();
+        recountAll = false;
+        return;
+      }
+      if (recountAll) {
+        dirtyFolders.clear();
+        recountAll = false;
+        countAllFolderSheets();
+        return;
+      }
+      for (const folder of dirtyFolders) {
+        if (folder.isConnected) {
+          countFolderSheets(folder);
+        }
+      }
+      dirtyFolders.clear();
+    };
+    const scheduleRecount = (folder = null) => {
       if (!glassFoldersOn()) {
         return;
       }
+      if (folder) {
+        dirtyFolders.add(folder);
+      } else {
+        recountAll = true;
+      }
       clearTimeout(timer);
-      timer = setTimeout(countAllFolderSheets, FOLDER_ICON_SETTLE_MS);
+      timer = setTimeout(flushRecount, FOLDER_ICON_SETTLE_MS);
     };
     for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) {
-      gBrowser.tabContainer.addEventListener(type, recount);
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        const folder = nearestFolder(event.target);
+        scheduleRecount(folder);
+      });
     }
     for (const type of ["TabOpen", "TabClose", "TabMove"]) {
       gBrowser.tabContainer.addEventListener(type, (event) => {
-        if (touchesFolder(event.target)) {
-          recount();
+        const folder = nearestFolder(event.target);
+        if (folder) {
+          scheduleRecount(folder);
         }
       });
     }
-    window.addEventListener("ZenWorkspacesUIUpdate", recount);
     // tabs moved in and out by Zen's own drag and drop, without an event;
     // and a folder given an icon, or its icon changed
     new MutationObserver((records) => {
       if (!glassFoldersOn()) {
         return;
       }
+      let any = false;
       for (const r of records) {
-        if (touchesFolder(r.target)) {
-          recount();
-          return;
+        const targetFolder = nearestFolder(r.target);
+        if (targetFolder) {
+          dirtyFolders.add(targetFolder);
+          any = true;
         }
         for (const n of r.addedNodes) {
           if (isFolderNode(n)) {
-            recount();
-            return;
+            dirtyFolders.add(n);
+            any = true;
           }
         }
         for (const n of r.removedNodes) {
           if (isFolderNode(n)) {
-            recount();
-            return;
+            recountAll = true;
+            any = true;
           }
         }
+      }
+      if (any) {
+        clearTimeout(timer);
+        timer = setTimeout(flushRecount, FOLDER_ICON_SETTLE_MS);
       }
     }).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
     // (the old per-folder "icon only" choice is the default now)

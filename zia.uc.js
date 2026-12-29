@@ -2363,7 +2363,9 @@
       });
     }
 
+    let lastPlacedWsId = null;
     const onSpaceSwitch = () => setTimeout(() => {
+      lastPlacedWsId = window.gZenWorkspaces?.activeWorkspace || null;
       placeWorkspaceIndicator();
       if (document.documentElement.getAttribute("zen-single-toolbar") === "true") {
         requestAnimationFrame(() => {
@@ -2374,7 +2376,13 @@
     watchPrefs(SPACE_LABEL_PREF, onSpaceSwitch);
     new MutationObserver(onSpaceSwitch).observe(document.documentElement, { attributes: true, attributeFilter: ["zen-sidebar-expanded", "zen-single-toolbar"] });
     watchPrefs("zen.workspaces.active", onSpaceSwitch);
-    gBrowser.tabContainer.addEventListener("TabSelect", onSpaceSwitch);
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      const activeId = window.gZenWorkspaces?.activeWorkspace || null;
+      if (activeId && activeId === lastPlacedWsId && movedIndicator?.isConnected) {
+        return;
+      }
+      onSpaceSwitch();
+    });
     prewarmSpaceSvgs();
     placeWorkspaceIndicator();
     setTimeout(() => {
@@ -2418,7 +2426,14 @@
       label.appendChild(text);
     }
     const cleanName = (workspace.name || "").replace(blank, "");
-    text.textContent = cleanName;
+    const labelKey = `${workspace.uuid || ""}\0${cleanName}\0${hasIcon ? icon : ""}`;
+    if (label.dataset.ziaLabelKey === labelKey) {
+      return;
+    }
+    label.dataset.ziaLabelKey = labelKey;
+    if (text.textContent !== cleanName) {
+      text.textContent = cleanName;
+    }
     setAttr(label, "title", cleanName || null);
 
     const mark = label.querySelector(".zia-space-svg");
@@ -8051,7 +8066,15 @@
         attributeFilter: ["collapsed"],
       });
     }
-    gBrowser.tabContainer.addEventListener("TabSelect", () => scheduleEdgeAlign());
+    let lastEdgeSpace = window.gZenWorkspaces?.activeWorkspaceElement || null;
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      const curSpace = window.gZenWorkspaces?.activeWorkspaceElement || null;
+      if (curSpace === lastEdgeSpace && edgeTab?.isConnected) {
+        return;
+      }
+      lastEdgeSpace = curSpace;
+      scheduleEdgeAlign();
+    });
     for (const type of ["TabOpen", "TabClose"]) {
       gBrowser.tabContainer.addEventListener(type, (event) => {
         if (event.target?.closest?.(FOLDER_SELECTOR) || !edgeTab?.isConnected) {
@@ -15213,7 +15236,7 @@
     const urlbar = gURLBar.textbox || document.getElementById("urlbar");
     if (!urlbar?.hasAttribute("breakout-extend") || urlbarAtBottom()) {
       popBottomTrim = null;
-      root.removeAttribute("zia-pop-scrolls");
+      setFlag("zia-pop-scrolls", false);
       urlbar?.style.removeProperty("--zia-pop-bottom-trim");
       urlbar?.style.removeProperty("--zia-pop-reach-bottom");
       return;
@@ -15229,7 +15252,7 @@
     if (!view || !background || !last) {
       if (footerHeight && urlbar.hasAttribute("zia-urlbar-has-image")) {
         popBottomTrim = 0;
-        root.removeAttribute("zia-pop-scrolls");
+        setFlag("zia-pop-scrolls", false);
         urlbar.style.setProperty("--zia-pop-bottom-trim", "0px");
         setStyle(urlbar, "--zia-pop-reach-bottom", null);
       }
@@ -15237,9 +15260,14 @@
     }
     const bottomGap = footerHeight ? 4 + footerHeight : POP_BOTTOM_WANT;
     popBottomTrim ??= parseFloat(getComputedStyle(urlbar).getPropertyValue("--zia-pop-bottom-trim")) || 0;
-    const scroller = [view, ...view.querySelectorAll("*")].find((el) => el.scrollHeight > el.clientHeight + 1);
+    const scrollerCandidates = [
+      view,
+      view.querySelector(".urlbarView-body-outer"),
+      document.getElementById("urlbar-results"),
+    ].filter(Boolean);
+    const scroller = scrollerCandidates.find((el) => el.scrollHeight > el.clientHeight + 1);
     if (scroller) {
-      root.setAttribute("zia-pop-scrolls", "true");
+      setFlag("zia-pop-scrolls", true);
       // A list that scrolls is cut off at the pop-up's edge, and how far down
       // that falls is up to Zen (it changed with Zen 1.23). Trimmed by a set
       // amount, the last whole row could end well above the edge, or the next
@@ -15268,7 +15296,7 @@
       }
       return;
     }
-    root.removeAttribute("zia-pop-scrolls");
+    setFlag("zia-pop-scrolls", false);
     const error = popUpBottom(background) - last.getBoundingClientRect().bottom - bottomGap;
     if (Math.abs(error) > 0.3 && passesLeft > 0) {
       popBottomTrim += error * POP_STEP;
@@ -15298,21 +15326,45 @@
 
     const results = document.getElementById("urlbar-results");
     if (results) {
+      let popFrame = 0;
+      let popNeedResults = false;
+      const schedulePopupFit = (withResults = false) => {
+        if (withResults) {
+          popNeedResults = true;
+        }
+        if (popFrame) {
+          return;
+        }
+        popFrame = requestAnimationFrame(() => {
+          popFrame = 0;
+          const doResults = popNeedResults;
+          popNeedResults = false;
+          if (urlbar.hasAttribute("zia-classic")) {
+            return;
+          }
+          if (doResults) {
+            shortenEngineActions(results);
+            fillRowIcons(results);
+            alignTypedTextWithRows(results);
+          }
+          fitPopoverBottom();
+        });
+      };
+
       new MutationObserver(() => {
         if (urlbar.hasAttribute("zia-classic")) {
           return;
         }
-        shortenEngineActions(results);
-        fillRowIcons(results);
-        alignTypedTextWithRows(results);
-        fitPopoverBottom();
-        requestAnimationFrame(() => {
-          alignTypedTextWithRows(results);
-          fitPopoverBottom();
-        });
+        schedulePopupFit(true);
       }).observe(results, { childList: true, subtree: true, characterData: true });
 
-      new MutationObserver(() => fitPopoverBottom()).observe(urlbar, {
+      new MutationObserver(() => {
+        if (!urlbar.hasAttribute("breakout-extend")) {
+          fitPopoverBottom();
+        } else {
+          schedulePopupFit(false);
+        }
+      }).observe(urlbar, {
         attributes: true,
         attributeFilter: ["breakout-extend"],
       });
@@ -15320,7 +15372,7 @@
       // their icons and text arrive, or the pop-up re-laid out)
       new ResizeObserver(() => {
         if (urlbar.hasAttribute("breakout-extend") && !urlbar.hasAttribute("zia-classic")) {
-          fitPopoverBottom();
+          schedulePopupFit(false);
         }
       }).observe(results);
     }
@@ -18365,9 +18417,10 @@
       } catch {}
       return el.getBoundingClientRect();
     };
+    const navbarContainer = document.getElementById("zen-appcontent-navbar-container");
     const covered = () =>
-      [document.getElementById("zen-appcontent-navbar-container"), document.getElementById("urlbar")].filter(
-        (el) => el && !toolbox?.contains(el)
+      [navbarContainer, urlbar].filter(
+        (el) => el && el.isConnected && !toolbox?.contains(el)
       );
     const needsToolbarCut = () => {
       if (
@@ -18395,6 +18448,26 @@
     let coverStill = 0;
     let coverLast = "";
     let coverGeom = null;
+    let coverAnimCache = null;
+    let slideClearTimer = 0;
+    function setCompactSliding(on) {
+      if (!toolbox) {
+        return;
+      }
+      if (slideClearTimer) {
+        clearTimeout(slideClearTimer);
+        slideClearTimer = 0;
+      }
+      if (on) {
+        setAttr(toolbox, "zia-compact-sliding", "true");
+        slideClearTimer = setTimeout(() => {
+          slideClearTimer = 0;
+          toolbox.removeAttribute("zia-compact-sliding");
+        }, 320);
+      } else {
+        toolbox.removeAttribute("zia-compact-sliding");
+      }
+    }
     function parseTranslateX(val, width, rightSide) {
       if (!val || val === "none") {
         return 0;
@@ -18464,14 +18537,23 @@
         if (typeof progress === "number") {
           animRunning = true;
           const rightSide = root.getAttribute("zen-right-side") === "true";
-          const kfs = anim.effect.getKeyframes();
-          const fromX = parseTranslateX(kfs[0]?.translate, rawBox.width, rightSide);
-          const toX = parseTranslateX(kfs[kfs.length - 1]?.translate, rawBox.width, rightSide);
-          const curX = fromX + (toX - fromX) * progress;
+          if (!coverAnimCache || coverAnimCache.anim !== anim || coverAnimCache.width !== rawBox.width || coverAnimCache.rightSide !== rightSide) {
+            const kfs = anim.effect.getKeyframes();
+            coverAnimCache = {
+              anim,
+              width: rawBox.width,
+              rightSide,
+              fromX: parseTranslateX(kfs[0]?.translate, rawBox.width, rightSide),
+              toX: parseTranslateX(kfs[kfs.length - 1]?.translate, rawBox.width, rightSide),
+            };
+          }
+          const curX = coverAnimCache.fromX + (coverAnimCache.toX - coverAnimCache.fromX) * progress;
           const baseLeft = rightSide ? window.innerWidth - coverGeom.right - rawBox.width : coverGeom.left;
           boxLeft = baseLeft + curX;
           boxRight = boxLeft + rawBox.width;
         }
+      } else {
+        coverAnimCache = null;
       }
       if (boxRight > 0 && boxLeft < window.innerWidth) {
         const pad = coverGeom || { padLeft: 0, padRight: 0 };
@@ -19082,8 +19164,21 @@
         }
       }).observe(toolbox, { attributes: true, attributeFilter: [...SIDEBAR_SHOWN_ATTRS, "zen-has-implicit-hover", "animate"] });
 
+      toolbox.addEventListener("transitionrun", (event) => {
+        if (event.target === toolbox && event.propertyName === "translate" && inCompactMode()) {
+          setCompactSliding(true);
+        }
+      });
+
+      toolbox.addEventListener("transitioncancel", (event) => {
+        if (event.target === toolbox && event.propertyName === "translate") {
+          setCompactSliding(false);
+        }
+      });
+
       toolbox.addEventListener("transitionend", (event) => {
         if (event.target === toolbox && event.propertyName === "translate") {
+          setCompactSliding(false);
           applyCompactHidden();
           followCover();
         }
@@ -20401,52 +20496,92 @@
 
   function watchFolderIcon() {
     let timer = null;
+    let recountAll = false;
+    const dirtyFolders = new Set();
     const isFolderNode = (node) =>
       node?.nodeType === 1 &&
       (node.localName === "zen-folder" || (node.localName === "tab-group" && !node.hasAttribute("split-view-group")));
-    const touchesFolder = (node) =>
-      !!(node && (isFolderNode(node) || node.closest?.("zen-folder, tab-group:not([split-view-group])")));
-    const recount = () => {
+    const nearestFolder = (node) => {
+      if (!node || node.nodeType !== 1) {
+        return null;
+      }
+      return isFolderNode(node) ? node : node.closest?.("zen-folder, tab-group:not([split-view-group])") || null;
+    };
+    const flushRecount = () => {
+      timer = null;
+      if (!glassFoldersOn()) {
+        dirtyFolders.clear();
+        recountAll = false;
+        return;
+      }
+      if (recountAll) {
+        dirtyFolders.clear();
+        recountAll = false;
+        countAllFolderSheets();
+        return;
+      }
+      for (const folder of dirtyFolders) {
+        if (folder.isConnected) {
+          countFolderSheets(folder);
+        }
+      }
+      dirtyFolders.clear();
+    };
+    const scheduleRecount = (folder = null) => {
       if (!glassFoldersOn()) {
         return;
       }
+      if (folder) {
+        dirtyFolders.add(folder);
+      } else {
+        recountAll = true;
+      }
       clearTimeout(timer);
-      timer = setTimeout(countAllFolderSheets, FOLDER_ICON_SETTLE_MS);
+      timer = setTimeout(flushRecount, FOLDER_ICON_SETTLE_MS);
     };
     for (const type of ["TabGroupCreate", "TabGrouped", "TabUngrouped", "TabGroupRemoved"]) {
-      gBrowser.tabContainer.addEventListener(type, recount);
+      gBrowser.tabContainer.addEventListener(type, (event) => {
+        const folder = nearestFolder(event.target);
+        scheduleRecount(folder);
+      });
     }
     for (const type of ["TabOpen", "TabClose", "TabMove"]) {
       gBrowser.tabContainer.addEventListener(type, (event) => {
-        if (touchesFolder(event.target)) {
-          recount();
+        const folder = nearestFolder(event.target);
+        if (folder) {
+          scheduleRecount(folder);
         }
       });
     }
-    window.addEventListener("ZenWorkspacesUIUpdate", recount);
     // tabs moved in and out by Zen's own drag and drop, without an event;
     // and a folder given an icon, or its icon changed
     new MutationObserver((records) => {
       if (!glassFoldersOn()) {
         return;
       }
+      let any = false;
       for (const r of records) {
-        if (touchesFolder(r.target)) {
-          recount();
-          return;
+        const targetFolder = nearestFolder(r.target);
+        if (targetFolder) {
+          dirtyFolders.add(targetFolder);
+          any = true;
         }
         for (const n of r.addedNodes) {
           if (isFolderNode(n)) {
-            recount();
-            return;
+            dirtyFolders.add(n);
+            any = true;
           }
         }
         for (const n of r.removedNodes) {
           if (isFolderNode(n)) {
-            recount();
-            return;
+            recountAll = true;
+            any = true;
           }
         }
+      }
+      if (any) {
+        clearTimeout(timer);
+        timer = setTimeout(flushRecount, FOLDER_ICON_SETTLE_MS);
       }
     }).observe(gBrowser.tabContainer, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
     // (the old per-folder "icon only" choice is the default now)
@@ -22440,12 +22575,28 @@
     return pictureMemo.get(name);
   }
 
+  let cachedThumbDims = null;
+  let thumbCaptureTimer = 0;
+  const liveThumbCache = new WeakMap();
+  const LIVE_THUMB_TTL_MS = 15000;
+  const LIVE_THUMB_ACTIVE_TTL_MS = 2500;
+  const THUMB_CAPTURE_DEBOUNCE_MS = 75;
+
   function sizeThumbCanvas(canvas) {
     const ratio = Math.max(1, window.devicePixelRatio || 1);
-    // (the card's set width: it may still be hidden)
-    const width = (parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260) - 2 * TAB_THUMB_INSET;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(width * TAB_THUMB_RATIO * ratio);
+    if (!cachedThumbDims || cachedThumbDims.ratio !== ratio) {
+      // (the card's set width: it may still be hidden)
+      const width = (parseFloat(getComputedStyle(root).getPropertyValue("--zia-tab-card-width")) || 260) - 2 * TAB_THUMB_INSET;
+      cachedThumbDims = {
+        ratio,
+        w: Math.round(width * ratio),
+        h: Math.round(width * TAB_THUMB_RATIO * ratio),
+      };
+    }
+    if (canvas.width !== cachedThumbDims.w || canvas.height !== cachedThumbDims.h) {
+      canvas.width = cachedThumbDims.w;
+      canvas.height = cachedThumbDims.h;
+    }
   }
 
   // a loaded tab's page drawn into the canvas, there and then; true if it was
@@ -22519,27 +22670,83 @@
   async function drawTabThumb(canvas, tab, token) {
     const stale = () => token !== thumbToken || !canvas.isConnected;
     const ctx = canvas.getContext("2d");
+    const url = tabAddress(tab);
+    if (thumbCaptureTimer) {
+      clearTimeout(thumbCaptureTimer);
+      thumbCaptureTimer = 0;
+    }
     if (asleep(tab)) {
-      const picture = await loadPicture(tabAddress(tab));
+      const picture = await loadPicture(url);
       if (picture && !stale()) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
       }
       return;
     }
+
+    // Serve fresh in-memory ImageBitmap immediately (0ms, zero IPC/WebP stall).
+    const cached = liveThumbCache.get(tab);
+    const ttl = tab.selected ? LIVE_THUMB_ACTIVE_TTL_MS : LIVE_THUMB_TTL_MS;
+    if (cached && cached.url === url && cached.bitmap) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(cached.bitmap, 0, 0, canvas.width, canvas.height);
+      if (Date.now() - cached.ts <= ttl) {
+        return;
+      }
+    } else if (pictureFiles.has(pictureName(url))) {
+      // Paint any previously saved disk thumbnail immediately while debouncing live capture.
+      loadPicture(url).then((picture) => {
+        if (picture && !stale() && !liveThumbCache.get(tab)?.bitmap) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+        }
+      });
+    }
+
+    // Debounce live capture briefly so sweeping quickly across tabs doesn't trigger
+    // back-to-back GPU readbacks on tabs the pointer only grazed.
+    await new Promise((resolve) => {
+      thumbCaptureTimer = setTimeout(() => {
+        thumbCaptureTimer = 0;
+        resolve();
+      }, THUMB_CAPTURE_DEBOUNCE_MS);
+    });
+    if (stale()) {
+      return;
+    }
+
     const captured = await capturePage(canvas, tab);
     if (stale()) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
-    // (what's shown is kept too, at most once a minute a page)
-    const url = tabAddress(tab);
+    if (captured) {
+      createImageBitmap(canvas)
+        .then((bitmap) => {
+          const prev = liveThumbCache.get(tab);
+          if (prev?.bitmap && prev.bitmap !== bitmap) {
+            try {
+              prev.bitmap.close();
+            } catch {}
+          }
+          liveThumbCache.set(tab, { url, ts: Date.now(), bitmap });
+        })
+        .catch(() => {});
+    }
+    // Defer WebP encoding + disk write to idle time so main-thread canvas.toBlob()
+    // never drops hover-sweep frames.
     if (captured && Date.now() - (pictureSaved.get(url) || 0) > PICTURE_RESAVE_MS) {
       const copy = document.createElementNS(XHTML_NS, "canvas");
       copy.width = canvas.width;
       copy.height = canvas.height;
       copy.getContext("2d").drawImage(canvas, 0, 0);
-      savePicture(url, copy).catch((err) => noteError("hover card: keep picture", err));
+      pictureSaved.set(url, Date.now());
+      requestIdleCallback(
+        () => {
+          savePicture(url, copy).catch((err) => noteError("hover card: keep picture", err));
+        },
+        { timeout: 2500 }
+      );
     }
   }
 

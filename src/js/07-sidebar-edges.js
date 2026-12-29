@@ -298,7 +298,15 @@
         attributeFilter: ["collapsed"],
       });
     }
-    gBrowser.tabContainer.addEventListener("TabSelect", () => scheduleEdgeAlign());
+    let lastEdgeSpace = window.gZenWorkspaces?.activeWorkspaceElement || null;
+    gBrowser.tabContainer.addEventListener("TabSelect", () => {
+      const curSpace = window.gZenWorkspaces?.activeWorkspaceElement || null;
+      if (curSpace === lastEdgeSpace && edgeTab?.isConnected) {
+        return;
+      }
+      lastEdgeSpace = curSpace;
+      scheduleEdgeAlign();
+    });
     for (const type of ["TabOpen", "TabClose"]) {
       gBrowser.tabContainer.addEventListener(type, (event) => {
         if (event.target?.closest?.(FOLDER_SELECTOR) || !edgeTab?.isConnected) {
