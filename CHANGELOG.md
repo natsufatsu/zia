@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.237] — 2026-12-29
+
+### Fixed
+- **Removed bright 1px side inset shadow on `#PersonalToolbar` in split view (`src/css/12-split-panes-and-bottom-address-bar.css`):**
+  - Dropped the `box-shadow: inset 1px 0 0 ...` added in `v2.122.236`, which looked like a 1px gray gap on both edges of the focused split pane's bookmarks bar.
+
 ## [2.122.236] — 2026-12-29
 
 ### Fixed
