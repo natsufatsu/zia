@@ -7195,6 +7195,7 @@ findbar {
     padding-inline: 6px !important;
     background-color: var(--zia-split-bookmarks-bg, var(--zia-fallback-bg)) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+    box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16), inset -1px 0 0 rgba(255, 255, 255, 0.16) !important;
     color-scheme: dark !important;
     color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
     --toolbox-textcolor: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
@@ -7212,6 +7213,7 @@ findbar {
 
   &[zia-split-bookmarks-light] #PersonalToolbar:not([collapsed="true"]) {
     border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+    box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.12), inset -1px 0 0 rgba(0, 0, 0, 0.12) !important;
     color-scheme: light !important;
     color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
     --toolbox-textcolor: var(--zia-light-ink, rgb(92, 92, 102)) !important;
@@ -7391,8 +7393,8 @@ findbar {
       flex: none !important;
       display: grid !important;
       place-items: center !important;
-      width: 24px !important;
-      height: 24px !important;
+      width: 30px !important;
+      height: 28px !important;
       margin: 0 !important;
       padding: 0 !important;
       border: 0 !important;

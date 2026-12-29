@@ -14337,21 +14337,22 @@
     const hostRect = host.getBoundingClientRect();
     const barRect = bar?.getBoundingClientRect();
     const atBottom = root.getAttribute("zia-urlbar-position") === "bottom";
-    const left = Math.round(barRect && barRect.width > 0 ? barRect.left : hostRect.left);
-    const width = Math.round(barRect && barRect.width > 0 ? barRect.width : hostRect.width);
-    const top = Math.round(atBottom ? hostRect.top : barRect ? barRect.bottom : hostRect.top);
+    const refRect = barRect && barRect.width > 0 ? barRect : hostRect;
+    const left = refRect.left;
+    const width = refRect.width;
+    const top = atBottom ? hostRect.top : barRect ? barRect.bottom : hostRect.top;
     if (width < 40) {
       root.setAttribute("zia-split-bookmarks", "hidden");
       return;
     }
 
     const ptRect = pt.getBoundingClientRect();
-    const measuredH = ptRect.height >= 18 && ptRect.height <= 48 ? Math.round(ptRect.height) : 28;
+    const measuredH = ptRect.height >= 18 && ptRect.height <= 48 ? ptRect.height : 28;
 
-    setRootSplitVar("--zia-split-bookmarks-left", `${left}px`);
-    setRootSplitVar("--zia-split-bookmarks-top", `${top}px`);
-    setRootSplitVar("--zia-split-bookmarks-width", `${width}px`);
-    setRootSplitVar("--zia-split-bookmarks-height", `${measuredH}px`);
+    setRootSplitVar("--zia-split-bookmarks-left", `${left.toFixed(2)}px`);
+    setRootSplitVar("--zia-split-bookmarks-top", `${top.toFixed(2)}px`);
+    setRootSplitVar("--zia-split-bookmarks-width", `${width.toFixed(2)}px`);
+    setRootSplitVar("--zia-split-bookmarks-height", `${measuredH.toFixed(2)}px`);
     syncSplitBookmarksTheme(host);
     root.setAttribute("zia-split-bookmarks", "docked");
     root.toggleAttribute("zia-split-bookmarks-inactive", host !== focused);

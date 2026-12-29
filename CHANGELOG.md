@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.236] — 2026-12-29
+
+### Fixed
+- **Fixed right-pane bookmarks bar 1px overhang and focus-switch subpixel shift (`src/js/11-split-panes.js`, `src/css/12-split-panes-and-bottom-address-bar.css`):**
+  - Replaced `Math.round()` with exact subpixel `.toFixed(2)` coordinates for `--zia-split-bookmarks-left`, `--zia-split-bookmarks-top`, `--zia-split-bookmarks-width`, and `--zia-split-bookmarks-height` so half-pixel right split panes no longer round both `left` and `width` upward (eliminating the `1px` right-edge overhang and `0.5px` horizontal bookmark shift between focused and unfocused states).
+  - Matched `.zia-bm-chevron` dimensions (`30×28px`) to `#PlacesChevron` (`0.0px` delta) and preserved the `1px` inset split-card side outline across `#PersonalToolbar`.
+
 ## [2.122.235] — 2026-12-29
 
 ### Fixed
