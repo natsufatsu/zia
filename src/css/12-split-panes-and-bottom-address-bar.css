@@ -357,10 +357,16 @@
     opacity: 0.65 !important;
   }
 
-  /* Active host pane yields to the real #PersonalToolbar except while dragging/resizing */
+  /* Active host pane yields clicks to the real #PersonalToolbar except while dragging/resizing.
+     Keep opaque mirrors painted underneath #PersonalToolbar so focus switches and drag drops
+     never expose a 1-frame empty gap; only hide transparent mirrors (e.g. New Tab) to prevent
+     double-rendered text. */
   &:not([zia-split-dragging="true"]):not(:has(#tabbrowser-tabpanels:is([zen-split-resizing="true"], [data-zia-ess-peek-resizing="true"]))) .browserSidebarContainer[zia-pane-bookmarks-host] .zia-pane-bookmarks-mirror {
-    visibility: hidden !important;
     pointer-events: none !important;
+
+    &[transparent] {
+      visibility: hidden !important;
+    }
   }
 
   & .browserSidebarContainer[zia-pane-drag-placeholder="true"] .zia-pane-bookmarks-mirror {

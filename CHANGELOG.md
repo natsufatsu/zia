@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.238] — 2026-12-29
+
+### Fixed
+- **Eliminated bookmarks bar flicker when clicking between split panes (`src/js/11-split-panes.js`, `src/css/12-split-panes-and-bottom-address-bar.css`):**
+  - Updated `TabSelect` to call `placeSplitBookmarks()` synchronously in split view so `#PersonalToolbar` relocates on frame 0 instead of lagging 1 frame behind `#zen-appcontent-wrapper` theme updates.
+  - Suppressed `#PersonalToolbar`'s `background-color` transition during host switches (`hostChanged`) so switching between differently colored split panes never cross-fades the old pane's background color onto the newly focused pane.
+  - Kept opaque `.zia-pane-bookmarks-mirror` bars painted directly beneath `#PersonalToolbar` (`pointer-events: none`, hiding only `[transparent]` mirrors) so focus switches and drag drops can never expose a 1-frame blank gap.
+
 ## [2.122.237] — 2026-12-29
 
 ### Fixed
