@@ -11549,8 +11549,9 @@
     if (!browser || !canvas) {
       return;
     }
-    const pageW = Math.max(1, Math.round(browser.clientWidth || canvas.clientWidth || 1));
-    const pageH = Math.max(1, Math.round(browser.clientHeight || canvas.clientHeight || 1));
+    const bRect = browser.getBoundingClientRect();
+    const pageW = Math.max(1, bRect.width || browser.clientWidth || canvas.clientWidth || 1);
+    const pageH = Math.max(1, bRect.height || browser.clientHeight || canvas.clientHeight || 1);
     const zoom = Math.max(0.1, Number(browser.fullZoom) || 1);
     const cssW = pageW / zoom;
     const cssH = pageH / zoom;
@@ -13027,14 +13028,48 @@
       card.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
       card.style.backgroundColor = barBg;
 
+      const isBottomBar = root.getAttribute("zia-urlbar-position") === "bottom";
+      const hasBm =
+        root.getAttribute("zia-split-bookmarks") === "docked" &&
+        container.hasAttribute("zia-pane-has-bookmarks");
+      const bmMirror = hasBm ? container.querySelector(".zia-pane-bookmarks-mirror") : null;
+
+      let barClone = null;
       if (bar) {
-        const barClone = bar.cloneNode(true);
+        const barH = bar.getBoundingClientRect().height;
+        barClone = bar.cloneNode(true);
         barClone.style.setProperty("--zia-pane-bg", barBg);
+        if (barH > 0) {
+          barClone.style.height = `${barH.toFixed(2)}px`;
+        }
+        if (hasBm && !isBottomBar) {
+          barClone.style.setProperty("border-bottom-color", "transparent", "important");
+        }
         barClone.setAttribute("active", "true");
         barClone.removeAttribute("window-buttons");
-        card.appendChild(barClone);
       }
-      card.appendChild(shotCanvas);
+
+      let bmClone = null;
+      if (bmMirror) {
+        const bmH = bmMirror.getBoundingClientRect().height;
+        bmClone = bmMirror.cloneNode(true);
+        bmClone.style.setProperty("--zia-pane-bg", barBg);
+        if (bmH > 0) {
+          bmClone.style.height = `${bmH.toFixed(2)}px`;
+        }
+        bmClone.style.removeProperty("visibility");
+        bmClone.style.removeProperty("opacity");
+      }
+
+      if (isBottomBar) {
+        if (bmClone) card.appendChild(bmClone);
+        card.appendChild(shotCanvas);
+        if (barClone) card.appendChild(barClone);
+      } else {
+        if (barClone) card.appendChild(barClone);
+        if (bmClone) card.appendChild(bmClone);
+        card.appendChild(shotCanvas);
+      }
 
       const revealCard = () => {
         if (cardRevealed || !active || !card) {
@@ -13192,8 +13227,9 @@
         cleanupAllSiblingSlides();
         gBrowser.tabpanels?.classList.remove("zen-split-view-no-transition");
         container.removeAttribute("zia-pane-drag-placeholder");
-        activeCard.remove();
         root.removeAttribute("zia-split-dragging");
+        refreshPanes();
+        activeCard.remove();
         schedulePanes();
       };
 

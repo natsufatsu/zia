@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.233] — 2026-12-29
+
+### Fixed
+- **Fixed split-pane drag snapshot edge cropping and drop flicker (`src/js/11-split-panes.js`, `src/css/12-split-panes-and-bottom-address-bar.css`):**
+  - Cloned `.zia-pane-bookmarks-mirror` into `.zia-drag-card` in normal flex flow (matching exact `.zia-pane-bar` and bookmarks-bar heights, supporting both top and bottom URL bar positions) so the bookmarks bar no longer disappears during a drag and the snapshot `<canvas>` occupies the exact `width × height` of the live `<browser>` viewport (`aspectDiff: 0`).
+  - Changed `.zia-drag-card-shot` from `object-fit: cover` (which zoomed and cropped the left/right edges of websites whenever the bookmarks bar was missing from the drag card) to `object-fit: fill` with exact subpixel `getBoundingClientRect()` capture in `paintPaneSnapshot()`.
+  - Called `refreshPanes()` synchronously before removing `.zia-drag-card` on drop so `#PersonalToolbar` and pane chrome are already settled underneath with zero flicker.
+
 ## [2.122.232] — 2026-12-28
 
 ### Fixed

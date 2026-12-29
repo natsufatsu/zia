@@ -7522,6 +7522,7 @@ findbar {
   }
 
   & > .zia-pane-bar {
+    position: static !important;
     flex: none !important;
     z-index: auto !important;
     box-sizing: border-box !important;
@@ -7533,7 +7534,7 @@ findbar {
     width: 100% !important;
     min-height: 0 !important;
     display: block !important;
-    object-fit: cover !important;
+    object-fit: fill !important;
   }
 
   &.zia-drag-card-in-sidebar {
@@ -7551,6 +7552,27 @@ findbar {
     &::after {
       opacity: 0;
     }
+  }
+}
+
+:root[zia-split="true"]:not([inDOMFullscreen="true"]):not([popup-window]) .zia-drag-card > .zia-pane-bar {
+  position: static !important;
+}
+
+:root[zia-split="true"]:not([inDOMFullscreen="true"]):not([popup-window]) .zia-drag-card > .zia-pane-bookmarks-mirror {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  flex: none !important;
+  z-index: auto !important;
+  width: 100% !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: none !important;
+
+  & > :is(.zia-bm-track, .zia-bm-chevron) {
+    opacity: 1 !important;
   }
 }
 
