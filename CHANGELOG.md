@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.245] — 2026-12-29
+
+### Fixed
+- **Fixed macOS traffic lights disappearing / freezing during compact-mode sidebar slide animations (`src/css/16-compact-mode.css`):**
+  - On macOS, `.titlebar-buttonbox` is backed by native AppKit `NSWindowButton` subviews whose screen positions Gecko only updates on main-thread layout/paint frames; during `#navigator-toolbox`'s pure compositor (OMTA) `translate` transition, the traffic lights stayed stuck offscreen while opening and frozen in place while closing until `transitionend`.
+  - Scoped to `@media (-moz-platform: macos)`, co-animated an imperceptible `0.02px` `margin-left` tick alongside `translate` on `#navigator-toolbox` so macOS traffic lights track smoothly frame-by-frame on both open and close without affecting Zen's open spring, Zia's close curve, `cover()`'s top-toolbar clip, or Windows/Linux.
+  - Verified live on macOS via `screencapture` across mid-slide open and close frames.
+
 ## [2.122.244] — 2026-12-29
 
 ### Changed

@@ -621,6 +621,58 @@
   }
 }
 
+/* On macOS, native traffic lights (.titlebar-buttonbox) are AppKit NSWindowButton
+   subviews whose positions Gecko only updates during main-thread layout/paint frames.
+   A pure compositor (OMTA) translate transition on #navigator-toolbox leaves them
+   stuck offscreen while opening and frozen in place while closing until transitionend.
+   Co-animating an imperceptible 0.02px margin-left tick alongside translate keeps
+   native traffic lights tracking smoothly every frame without breaking Zen's open
+   spring, Zia's close curve, or cover()'s translate-animation tracking. */
+@media (-moz-platform: macos) {
+  @media -moz-pref("zen.view.compact.hide-tabbar") or -moz-pref("zen.view.use-single-toolbar") {
+    :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [supress-primary-adjustment="true"])
+      #navigator-toolbox:not([animate="true"], [style*="transition: none"]) {
+      margin-left: 0px !important;
+      transition-property: translate, margin-left !important;
+    }
+
+    :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [zen-renaming-tab="true"])
+      #navigator-toolbox:not(
+        [zen-has-hover],
+        [zen-user-show],
+        [zen-has-empty-tab],
+        [flash-popup],
+        [has-popup-menu],
+        [movingtab],
+        [zen-compact-mode-active],
+        [animate="true"],
+        [zia-renaming-group-input="true"],
+        [style*="transition: none"]
+      ) {
+      transition:
+        translate 0.2s cubic-bezier(0.22, 0.61, 0.36, 1),
+        margin-left 0.2s linear !important;
+    }
+
+    :root[zen-compact-mode="true"]:not([customizing], [inDOMFullscreen="true"], [zen-compact-animating], [supress-primary-adjustment="true"]) {
+      & #navigator-toolbox:is(
+          [zen-has-hover],
+          [zen-user-show],
+          [zen-has-empty-tab],
+          [flash-popup],
+          [has-popup-menu],
+          [movingtab],
+          [zen-compact-mode-active],
+          [zia-renaming-group-input="true"]
+        ):not([animate="true"]),
+      &[zen-renaming-tab="true"] #navigator-toolbox:not([animate="true"]),
+      &[zen-renaming-group="true"] #navigator-toolbox:not([animate="true"])[zia-renaming-group-input="true"] {
+        margin-left: 0.02px !important;
+      }
+    }
+  }
+}
+
 @media (-moz-platform: windows) {
   /* no window-button box in compact's top row: the real ones stay top right
      (zia.uc.js), and a box left in the row pushed the space's name out */
