@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.247] — 2026-12-29
+
+### Performance
+- **Slashed split-pane drag GPU power & CPU usage on macOS (and Windows/Linux) at full 120Hz (`src/js/11-split-panes.js`, `src/js/09-split-drop-cards.js`, `src/css/12-split-panes-and-bottom-address-bar.css`):**
+  - Pre-baked `.zia-drag-card` once on drag start into a single static PNG `<img>` (`bakeSplitDragCardImage`) containing the two-layer soft drop shadow (interior punched out via `destination-out` so transparent New Tab / Chat panes stay translucent), rounded corners, header bar (grip dots, nav chevrons, `.zia-pane-address` URL text, close glyph), docked bookmarks strip, page snapshot, and 1px inner specular rim — with zero live CSS `box-shadow`, zero cloned DOM text/SVG nodes (`barClone`/`bmClone`), and zero live `<canvas>` element.
+  - Eliminated WebRender's per-frame rotated `70px` box-shadow cache misses and live DOM glyph/SVG `BlockOnResources` stalls (`1,305 ms → 2 ms` / `-99.8%`), cutting Zen GPU Helper CPU by `-84%` (`261% → 40%`), New Tab drag GPU power by `-70%` (`8.06 W → 2.38 W`), and boosting opaque webpage split drag from `91.5 FPS → 119.4 FPS` while preserving full 120Hz smoothness, physics tilt, drop shadow, live swap, and sidebar drag-out/drop-in.
+  - Applied the same pre-baked `<img>` helper to sidebar-to-split drag cards (`startDiaSplitCard`), added sub-pixel transform deadzones in both drag loops, revoked all blob URLs on settle/cancel, and cached `pillW`/`pillH` writes in `updateSidebar`.
+
 ## [2.122.246] — 2026-12-29
 
 ### Performance

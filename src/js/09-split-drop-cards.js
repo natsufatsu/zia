@@ -660,7 +660,7 @@
       cached.lastTime = performance.now();
       cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
       cached.card.removeAttribute("zia-dia-hidden");
-      cached.applyTransform();
+      cached.applyTransform(true);
       if (!cached.rafId) {
         cached.rafId = requestAnimationFrame(cached.tick);
       }
@@ -677,54 +677,46 @@
 
     const fallbackHost = document.getElementById("zen-appcontent-wrapper") || root;
     const fallbackBg = (splitDrop.diaFallbackBg ||= getComputedStyle(fallbackHost).getPropertyValue("--zia-fallback-bg").trim() || "rgb(28, 28, 30)");
+    const cardRadius = parseFloat(getComputedStyle(root).getPropertyValue("--zia-card-radius")) || 12;
+    const isBottomBar = root.getAttribute("zia-urlbar-position") === "bottom";
     const card = document.createElementNS(XHTML_NS, "div");
-    card.className = "zia-drag-card zia-split-create-card";
+    card.className = "zia-drag-card zia-split-create-card zia-drag-card-baked-mode";
     card.style.left = "0px";
     card.style.top = "0px";
     card.style.width = `${paneW.toFixed(1)}px`;
     card.style.height = `${paneH.toFixed(1)}px`;
     card.style.transformOrigin = `${pivotX.toFixed(1)}px ${pivotY.toFixed(1)}px`;
-    card.style.backgroundColor = fallbackBg;
 
-    const bar = makeDiaPreviewBar(tab);
-    bar.style.setProperty("--zia-pane-bg", fallbackBg);
-    card.appendChild(bar);
-
-    const body = document.createElementNS(XHTML_NS, "div");
-    body.className = "zia-split-create-body";
-    body.style.backgroundColor = fallbackBg;
-
-    const placeholder = document.createElementNS(XHTML_NS, "div");
-    placeholder.className = "zia-split-create-placeholder";
-    const iconUrl = gBrowser.getIcon?.(tab) || tab?.getAttribute?.("image") || "";
-    if (iconUrl) {
-      const iconImg = document.createElementNS(XHTML_NS, "img");
-      iconImg.className = "zia-split-create-icon";
-      iconImg.setAttribute("src", iconUrl);
-      iconImg.setAttribute("alt", "");
-      placeholder.appendChild(iconImg);
-    }
-    const labelEl = document.createElementNS(XHTML_NS, "div");
-    labelEl.className = "zia-split-create-title";
-    labelEl.textContent = (tab?.label || "").trim();
-    placeholder.appendChild(labelEl);
-
-    const shotCanvas = document.createElementNS(XHTML_NS, "canvas");
-    shotCanvas.className = "zia-drag-card-shot";
-    shotCanvas.__ziaPending = true;
-
-    body.append(placeholder, shotCanvas);
-    card.appendChild(body);
+    const bakedImg = document.createElementNS(XHTML_NS, "img");
+    bakedImg.className = "zia-drag-card-baked";
+    bakedImg.setAttribute("alt", "");
+    bakedImg.style.left = `${-DRAG_CARD_SHADOW_PAD}px`;
+    bakedImg.style.top = `${-DRAG_CARD_SHADOW_PAD}px`;
+    bakedImg.style.width = `${(paneW + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
+    bakedImg.style.height = `${(paneH + DRAG_CARD_SHADOW_PAD * 2).toFixed(1)}px`;
+    card.appendChild(bakedImg);
     root.appendChild(card);
+
+    const tabLabel = (tab?.label || "").trim();
+    let tabUrlText = "";
+    try {
+      const spec = tab?.linkedBrowser?.currentURI?.spec || "";
+      if (spec && !spec.startsWith("about:")) {
+        tabUrlText = new URL(spec).host.replace(/^www\./, "");
+      }
+    } catch {}
+    if (!tabUrlText) {
+      tabUrlText = tabLabel;
+    }
 
     const state = {
       tab,
       colCount: cols,
       layoutKey,
       card,
-      bar,
-      body,
-      shotCanvas,
+      bakedImg,
+      bakedUrl: null,
+      disposed: false,
       box,
       paneW,
       paneH,
@@ -740,12 +732,24 @@
       scale: 0.36,
       angle: 0,
       angVel: 0,
+      lastTx: NaN,
+      lastTy: NaN,
+      lastAngle: NaN,
+      lastScale: NaN,
       rafId: 0,
       lastTime: performance.now(),
       active: true,
       shotPromise: null,
       applyTransform: null,
       tick: null,
+      revokeBaked() {
+        if (this.bakedUrl) {
+          try {
+            URL.revokeObjectURL(this.bakedUrl);
+          } catch {}
+          this.bakedUrl = null;
+        }
+      },
     };
 
     const MAX_TILT = 14;
@@ -753,9 +757,22 @@
     const SPRING_K = 190;
     const SPRING_C = 20;
 
-    state.applyTransform = () => {
+    state.applyTransform = (force = false) => {
       const tx = state.smoothX - state.pivotX;
       const ty = state.smoothY - state.pivotY;
+      if (
+        !force &&
+        Math.abs(tx - state.lastTx) < 0.15 &&
+        Math.abs(ty - state.lastTy) < 0.15 &&
+        Math.abs(state.angle - state.lastAngle) < 0.03 &&
+        Math.abs(state.scale - state.lastScale) < 0.0008
+      ) {
+        return;
+      }
+      state.lastTx = tx;
+      state.lastTy = ty;
+      state.lastAngle = state.angle;
+      state.lastScale = state.scale;
       card.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) rotate(${state.angle.toFixed(2)}deg) scale(${state.scale.toFixed(4)})`;
     };
 
@@ -799,7 +816,7 @@
         state.angle = 0;
         state.angVel = 0;
         state.scale = wantScale;
-        state.applyTransform();
+        state.applyTransform(true);
         return;
       }
 
@@ -809,41 +826,103 @@
 
     splitDrop.dia = state;
     splitDrop.diaCache = state;
-    state.applyTransform();
+    state.applyTransform(true);
     state.rafId = requestAnimationFrame(state.tick);
 
-    // Async site-color sampling + live high-res page snapshot (once per drag!)
+    const swapBakedImage = async (baked) => {
+      if (!baked?.url) {
+        return;
+      }
+      if (state.disposed || splitDrop.diaCache !== state || !card.isConnected) {
+        try {
+          URL.revokeObjectURL(baked.url);
+        } catch {}
+        return;
+      }
+      const prevUrl = state.bakedUrl;
+      state.bakedUrl = baked.url;
+      bakedImg.src = baked.url;
+      try {
+        await bakedImg.decode();
+      } catch {}
+      if (prevUrl) {
+        try {
+          URL.revokeObjectURL(prevUrl);
+        } catch {}
+      }
+    };
+
+    // Paint an instant placeholder card first (zero live CSS shadow / live DOM),
+    // then upgrade once site color + snapshot resolve.
+    bakeSplitDragCardImage({
+      paneW,
+      paneH,
+      radius: cardRadius,
+      barBg: fallbackBg,
+      isLight: false,
+      isBottomBar,
+      isOverlayBar: false,
+      barH: 34,
+      urlText: tabUrlText,
+      bmH: 0,
+      bitmap: null,
+      transparent: false,
+      placeholderTitle: tabLabel,
+      scale: 0.62,
+    }).then((baked) => {
+      if (!state.bakedUrl) {
+        swapBakedImage(baked);
+      } else if (baked?.url) {
+        try {
+          URL.revokeObjectURL(baked.url);
+        } catch {}
+      }
+    });
+
     const isPending = !!tab?.hasAttribute?.("pending");
     const browser = !isPending ? tab?.linkedBrowser : null;
-    const colorPromise = browser
-      ? sampleTopColor(browser)
-          .then((reading) => {
-            if (!reading?.rgb || splitDrop.diaCache !== state) {
-              return fallbackBg;
-            }
-            const bg = cssColor(reading.rgb);
-            const isLight = wantsDarkInk(reading.rgb);
-            bar.style.setProperty("--zia-pane-bg", bg);
-            bar.toggleAttribute("light", isLight);
-            card.toggleAttribute("light", isLight);
-            card.style.backgroundColor = bg;
-            body.style.backgroundColor = bg;
-            return bg;
-          })
-          .catch(() => fallbackBg)
-      : Promise.resolve(fallbackBg);
-
     const shotPromise = browser
-      ? colorPromise.then((bg) =>
-          paintPaneSnapshot(browser, shotCanvas, bg)
-            .then((ok) => {
-              if (ok && card.isConnected) {
-                card.setAttribute("zia-has-shot", "true");
-              }
-              return ok;
-            })
-            .catch(() => false)
-        )
+      ? (async () => {
+          let bg = fallbackBg;
+          let isLight = false;
+          try {
+            const reading = await sampleTopColor(browser);
+            if (reading?.rgb && splitDrop.diaCache === state) {
+              bg = cssColor(reading.rgb);
+              isLight = wantsDarkInk(reading.rgb);
+            }
+          } catch {}
+          if (state.disposed || splitDrop.diaCache !== state) {
+            return false;
+          }
+          const { bitmap, transparent } = await capturePaneBitmap(browser, bg, 0.62);
+          try {
+            if (state.disposed || splitDrop.diaCache !== state) {
+              return false;
+            }
+            const baked = await bakeSplitDragCardImage({
+              paneW,
+              paneH,
+              radius: cardRadius,
+              barBg: bg,
+              isLight,
+              isBottomBar,
+              isOverlayBar: transparent,
+              barH: 34,
+              urlText: tabUrlText,
+              bmH: 0,
+              bitmap,
+              transparent,
+              coverFit: true,
+              placeholderTitle: tabLabel,
+              scale: 0.62,
+            });
+            await swapBakedImage(baked);
+            return !!bitmap;
+          } finally {
+            bitmap?.close?.();
+          }
+        })().catch(() => false)
       : Promise.resolve(false);
 
     state.shotPromise = shotPromise;
@@ -900,21 +979,26 @@
       return;
     }
     state.active = false;
-    state.shotCanvas.__ziaPending = false;
+    state.disposed = true;
     if (state.rafId) {
       cancelAnimationFrame(state.rafId);
       state.rafId = 0;
     }
     const card = state.card;
     if (!card?.isConnected) {
+      state.revokeBaked?.();
       return;
     }
     if (immediate || card.hasAttribute("zia-dia-hidden")) {
+      state.revokeBaked?.();
       card.remove();
       return;
     }
     card.classList.add("zia-split-create-dismissing");
-    setTimeout(() => card.remove(), 170);
+    setTimeout(() => {
+      state.revokeBaked?.();
+      card.remove();
+    }, 170);
   }
 
   function settleDiaSplitCard(side, destRectOverride = null) {
@@ -925,13 +1009,14 @@
       return;
     }
     state.active = false;
-    state.shotCanvas.__ziaPending = false;
+    state.disposed = true;
     if (state.rafId) {
       cancelAnimationFrame(state.rafId);
       state.rafId = 0;
     }
     const card = state.card;
     if (!card?.isConnected) {
+      state.revokeBaked?.();
       return;
     }
     card.removeAttribute("zia-dia-hidden");
@@ -952,7 +1037,10 @@
       }
       cleaned = true;
       card.classList.add("zia-split-create-fadeout");
-      setTimeout(() => card.remove(), 110);
+      setTimeout(() => {
+        state.revokeBaked?.();
+        card.remove();
+      }, 110);
     };
     const onEnd = (ev) => {
       if (ev.target === card && ev.propertyName === "transform") {

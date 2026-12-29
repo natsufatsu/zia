@@ -487,6 +487,30 @@
     object-fit: fill !important;
   }
 
+  &.zia-drag-card-baked-mode {
+    background: transparent !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+
+    &::after {
+      display: none !important;
+    }
+
+    &.zia-drag-card-settling {
+      transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      box-shadow: none !important;
+    }
+  }
+
+  & > .zia-drag-card-baked {
+    position: absolute !important;
+    pointer-events: none !important;
+    display: block !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+
   &.zia-drag-card-in-sidebar {
     opacity: 0 !important;
     filter: blur(4px) !important;
