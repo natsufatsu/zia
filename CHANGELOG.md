@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.242] — 2026-12-29
+
+### Fixed
+- **Matched compact-mode floating sidebar brightness to non-compact light spaces (`src/css/23-light-spaces.css`, `src/js/25-sidebar-paint-and-window-buttons.js`):**
+  - Added the light frosted base (`rgba(246, 246, 248, 0.86)` solid, `rgba(246, 246, 248, 0.78)` + `0.85` gradient opacity with `zia.compact.sidebar-blur`) to `#zen-toolbar-background[zia-light-host="true"]` in compact mode. Previously, compact mode's flyout floated over dark pages with Zen's dark `rgba(16, 16, 16, 0.8)` base or `transparent`, turning auto-light (dark-text) workspaces muddy dark and hurting text legibility.
+  - Updated `syncSidebarPaint()` to read `--zia-media-bg` and `--zia-media-card-base` from `#zen-media-controls-toolbar` (instead of `:root`) so `--zia-media-solid` stays accurate in light spaces after the `v2.122.240` variable scoping.
+
 ## [2.122.241] — 2026-12-29
 
 ### Fixed

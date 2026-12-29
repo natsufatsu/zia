@@ -81,9 +81,10 @@
         : scheme.includes("dark") && !scheme.includes("light")
           ? false
           : window.matchMedia("(prefers-color-scheme: light)").matches;
+    const mediaHostStyle = getComputedStyle(document.getElementById("zen-media-controls-toolbar") || root);
     const paint = paintColor(getComputedStyle(layer).getPropertyValue(name), lightScheme);
-    const tint = resolveColor(rootStyle.getPropertyValue("--zia-media-bg"), lightScheme);
-    const base = resolveColor(rootStyle.getPropertyValue("--zia-media-card-base"), lightScheme);
+    const tint = resolveColor(mediaHostStyle.getPropertyValue("--zia-media-bg"), lightScheme);
+    const base = resolveColor(mediaHostStyle.getPropertyValue("--zia-media-card-base"), lightScheme);
     const next = !paint || !tint || !base ? "" : cssColor(colorOver(tint, colorOver(paint, base)));
     if (next === lastMediaSolid) {
       return;
