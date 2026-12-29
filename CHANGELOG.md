@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.239] — 2026-12-29
+
+### Fixed
+- **Actually disabled `#PersonalToolbar` background transition in split view (`src/css/12-split-panes-and-bottom-address-bar.css`, `src/js/11-split-panes.js`):**
+  - Replaced `transition: background-color var(--zia-color-fade) ease !important` on `#PersonalToolbar` in split view with `transition: none !important` (in Gecko, `userChrome.css` `!important` rules beat inline `element.style.setProperty(..., "important")`, so the previous JS override never stopped the `0.15s` cross-pane color fade).
+  - Verified frame-by-frame in Zen Twilight: switching between differently colored split panes now snaps `#PersonalToolbar`'s background color on frame 0 with zero running CSS transitions.
+
 ## [2.122.238] — 2026-12-29
 
 ### Fixed

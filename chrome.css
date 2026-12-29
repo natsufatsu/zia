@@ -7202,7 +7202,7 @@ findbar {
     --toolbarbutton-icon-fill: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
     --zia-toolbar-ink: var(--zia-dark-ink, rgb(167, 167, 167));
     --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.09) !important;
-    transition: background-color var(--zia-color-fade) ease !important;
+    transition: none !important;
 
     & toolbarbutton {
       color: inherit !important;

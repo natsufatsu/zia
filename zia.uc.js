@@ -14332,9 +14332,7 @@
       return;
     }
 
-    const prevHost = lastBookmarksHost;
     lastBookmarksHost = host;
-    const hostChanged = prevHost !== host;
     const bar = host.querySelector(".zia-pane-bar");
     const hostRect = host.getBoundingClientRect();
     const barRect = bar?.getBoundingClientRect();
@@ -14351,9 +14349,6 @@
     const ptRect = pt.getBoundingClientRect();
     const measuredH = ptRect.height >= 18 && ptRect.height <= 48 ? ptRect.height : 28;
 
-    if (hostChanged) {
-      pt.style.setProperty("transition", "none", "important");
-    }
     setRootSplitVar("--zia-split-bookmarks-left", `${left.toFixed(2)}px`);
     setRootSplitVar("--zia-split-bookmarks-top", `${top.toFixed(2)}px`);
     setRootSplitVar("--zia-split-bookmarks-width", `${width.toFixed(2)}px`);
@@ -14361,10 +14356,6 @@
     syncSplitBookmarksTheme(host);
     root.setAttribute("zia-split-bookmarks", "docked");
     root.toggleAttribute("zia-split-bookmarks-inactive", host !== focused);
-    if (hostChanged) {
-      pt.getBoundingClientRect();
-      requestAnimationFrame(() => pt.style.removeProperty("transition"));
-    }
 
     const snapshot = snapshotBookmarksItems();
     lastBookmarksSnapshotSig = snapshot.sig;
