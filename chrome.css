@@ -10836,24 +10836,37 @@ zen-folder .tab-reset-button {
 }
 
 /* Compact mode's floating sidebar (#zen-toolbar-background) floats over the web
-   page rather than #zen-main-app-wrapper, so in dark OS mode Zen backed it with
-   rgba(16, 16, 16, 0.8) (and Zia's sidebar-blur set background: transparent),
-   turning light spaces muddy dark over dark pages and making dark text hard to
-   read. Give it the same bright frosted base under the space tint. */
-:root[zen-compact-mode="true"]:not(#zia-none) #zen-toolbar-background[zia-light-host="true"] {
+   page rather than #zen-main-app-wrapper. In Stable Zen with Dark theme (Moon)
+   selected in the theme picker + a light space color (dark text,
+   zen-should-be-dark-mode="false"), Zen pre-darkens --zen-main-browser-background-toolbar
+   against #131313 into an opaque muddy shade (e.g. rgb(94, 83, 42)), whereas
+   #zen-browser-background keeps the pure translucent workspace tint
+   (--zen-main-browser-background) that blends bright over #zen-main-app-wrapper's
+   rgba(246, 246, 248, 0.86) base. Mirror that pure tint onto ::after/::before
+   over the same light frosted base so compact mode matches non-compact light
+   spaces with crisp dark-text legibility. */
+:root[zen-compact-mode="true"]:not(#zia-none) #zen-toolbar-background[zia-light-bg="true"] {
   background-color: rgba(246, 246, 248, 0.86) !important;
+
+  &::after {
+    background: var(--zia-compact-light-bg, var(--zen-main-browser-background-toolbar)) !important;
+  }
+
+  &::before {
+    background: var(--zia-compact-light-bg-old, var(--zen-main-browser-background-toolbar-old)) !important;
+  }
 }
 
 @media -moz-pref("zia.compact.sidebar-blur") {
-  :root[zen-compact-mode="true"]:not([zia-video]):not(#zia-none) #zen-toolbar-background[zia-light-host="true"] {
-    background: rgba(246, 246, 248, 0.78) !important;
+  :root[zen-compact-mode="true"]:not([zia-video]):not(#zia-none) #zen-toolbar-background[zia-light-bg="true"] {
+    background: rgba(246, 246, 248, 0.80) !important;
 
     &::after {
-      opacity: calc(var(--zen-background-opacity, 1) * 0.85) !important;
+      opacity: calc(var(--zen-background-opacity, 1) * 0.88) !important;
     }
 
     &::before {
-      opacity: calc((1 - var(--zen-background-opacity, 1)) * 0.85) !important;
+      opacity: calc((1 - var(--zen-background-opacity, 1)) * 0.88) !important;
     }
   }
 }

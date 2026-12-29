@@ -21670,6 +21670,49 @@
     }
   }
 
+  function syncCompactLightToolbarBg() {
+    const tbg = document.getElementById("zen-toolbar-background");
+    if (!tbg) {
+      return;
+    }
+    const wantBg =
+      root.hasAttribute("zia-light") &&
+      root.getAttribute("zen-should-be-dark-mode") === "false" &&
+      root.getAttribute("privatebrowsingmode") !== "temporary";
+    const hasBg = tbg.getAttribute("zia-light-bg") === "true";
+    if (wantBg && !hasBg) {
+      tbg.setAttribute("zia-light-bg", "true");
+    } else if (!wantBg && hasBg) {
+      tbg.removeAttribute("zia-light-bg");
+    }
+    const bbg = document.getElementById("zen-browser-background");
+    if (wantBg && bbg) {
+      const cur = bbg.style.getPropertyValue("--zen-main-browser-background").trim();
+      const old = bbg.style.getPropertyValue("--zen-main-browser-background-old").trim();
+      if (cur) {
+        if (tbg.style.getPropertyValue("--zia-compact-light-bg") !== cur) {
+          tbg.style.setProperty("--zia-compact-light-bg", cur);
+        }
+      } else if (tbg.style.getPropertyValue("--zia-compact-light-bg")) {
+        tbg.style.removeProperty("--zia-compact-light-bg");
+      }
+      if (old) {
+        if (tbg.style.getPropertyValue("--zia-compact-light-bg-old") !== old) {
+          tbg.style.setProperty("--zia-compact-light-bg-old", old);
+        }
+      } else if (tbg.style.getPropertyValue("--zia-compact-light-bg-old")) {
+        tbg.style.removeProperty("--zia-compact-light-bg-old");
+      }
+    } else {
+      if (tbg.style.getPropertyValue("--zia-compact-light-bg")) {
+        tbg.style.removeProperty("--zia-compact-light-bg");
+      }
+      if (tbg.style.getPropertyValue("--zia-compact-light-bg-old")) {
+        tbg.style.removeProperty("--zia-compact-light-bg-old");
+      }
+    }
+  }
+
   function syncLightHosts(light) {
     for (const id of LIGHT_HOST_IDS) {
       applyLightHostAttr(document.getElementById(id), light);
@@ -21695,6 +21738,7 @@
         mainWrap.removeAttribute("zia-light-bg");
       }
     }
+    syncCompactLightToolbarBg();
   }
 
   function syncRootLightSpace() {
@@ -21766,6 +21810,13 @@
     }
     if (window.gZenThemePicker?.promiseInitialized) {
       Promise.resolve(window.gZenThemePicker.promiseInitialized).then(onWsEvent, () => {});
+    }
+    const browserBg = document.getElementById("zen-browser-background");
+    if (browserBg) {
+      new MutationObserver(syncCompactLightToolbarBg).observe(browserBg, {
+        attributes: true,
+        attributeFilter: ["style"],
+      });
     }
     new MutationObserver(syncRootLightSpace).observe(root, { attributes: true, attributeFilter: ["zen-should-be-dark-mode", "zen-default-theme"] });
     new MutationObserver(() => syncLightHosts(root.hasAttribute("zia-light"))).observe(root, {

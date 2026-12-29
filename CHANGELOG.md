@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.243] — 2026-12-29
+
+### Fixed
+- **Fixed compact-mode floating sidebar staying muddy dark in Stable Zen when Dark theme (Moon) is selected with a light space color / dark text (`src/css/23-light-spaces.css`, `src/js/25-sidebar-paint-and-window-buttons.js`):**
+  - In Stable Zen (`Zen Browser`), Dark/Moon mode (`zen.view.window.scheme = 0`) pre-darkens `#zen-toolbar-background`'s `--zen-main-browser-background-toolbar` into an opaque muddy shade (`rgb(94, 83, 42)`), painting over the light base underneath even when `zen-should-be-dark-mode="false"` (dark text).
+  - Mirrored `#zen-browser-background`'s un-darkened translucent `--zen-main-browser-background` / `-old` onto `#zen-toolbar-background` (`--zia-compact-light-bg` / `-old`, kept live via a `MutationObserver` on `#zen-browser-background` `style`) and painted `::after`/`::before` from those variables over the light frosted base.
+  - Verified live in Stable Zen (`scheme = 0`, Moon mode, over a dark `#18191c` page): compact sidebar jumped from `rgb(110, 101, 66)` to `rgb(204, 192, 149)` (blur) / `rgb(211, 197, 149)` (solid), matching the non-compact edge (`rgb(209, 196, 152)`).
+
 ## [2.122.242] — 2026-12-29
 
 ### Fixed
