@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.234] — 2026-12-29
+
+### Fixed
+- **Matched split-pane bookmarks mirror pixel-for-pixel with `#PersonalToolbar` (`src/css/12-split-panes-and-bottom-address-bar.css`, `src/js/11-split-panes.js`):**
+  - Matched `.zia-pane-bookmarks-mirror` text color (`var(--zia-dark-ink)` / `var(--zia-light-ink)`), SVG `context-fill` (`-moz-context-properties: fill, fill-opacity; fill: currentColor` — fixing dark/black fallback globe icons), and exact item dimensions (`height: 28px`, `padding: 4px 3px`, `margin: 1.5px`, `gap: 3px`, `max-width: 156px`) to `#PersonalToolbar` (`0.0px` horizontal and vertical delta on every bookmark).
+  - Copied the live `#PersonalToolbar` button color directly onto the drag card's `.zia-pane-bookmarks-mirror` clone so dragging and dropping a split pane produces zero brightness flash or horizontal bookmark shift.
+
 ## [2.122.233] — 2026-12-29
 
 ### Fixed

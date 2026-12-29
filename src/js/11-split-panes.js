@@ -1626,8 +1626,15 @@
       let bmClone = null;
       if (bmMirror) {
         const bmH = bmMirror.getBoundingClientRect().height;
+        const ptSample = container.hasAttribute("zia-pane-bookmarks-host")
+          ? document.querySelector("#PersonalToolbar toolbarbutton.bookmark-item, #PersonalToolbar #import-button")
+          : null;
+        const bmFg = getComputedStyle(ptSample || bmMirror).color;
         bmClone = bmMirror.cloneNode(true);
         bmClone.style.setProperty("--zia-pane-bg", barBg);
+        if (bmFg) {
+          bmClone.style.setProperty("--zia-bm-fg", bmFg);
+        }
         if (bmH > 0) {
           bmClone.style.height = `${bmH.toFixed(2)}px`;
         }

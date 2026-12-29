@@ -7196,11 +7196,11 @@ findbar {
     background-color: var(--zia-split-bookmarks-bg, var(--zia-fallback-bg)) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
     color-scheme: dark !important;
-    color: rgb(251, 251, 254) !important;
-    --toolbox-textcolor: rgb(251, 251, 254) !important;
-    --toolbar-color: rgb(251, 251, 254) !important;
-    --toolbarbutton-icon-fill: rgb(251, 251, 254) !important;
-    --zia-toolbar-ink: rgb(251, 251, 254);
+    color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbox-textcolor: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbar-color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbarbutton-icon-fill: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --zia-toolbar-ink: var(--zia-dark-ink, rgb(167, 167, 167));
     --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.09) !important;
     transition: background-color var(--zia-color-fade) ease, opacity 120ms ease !important;
 
@@ -7213,11 +7213,11 @@ findbar {
   &[zia-split-bookmarks-light] #PersonalToolbar:not([collapsed="true"]) {
     border-bottom-color: rgba(0, 0, 0, 0.08) !important;
     color-scheme: light !important;
-    color: rgb(28, 28, 30) !important;
-    --toolbox-textcolor: rgb(28, 28, 30) !important;
-    --toolbar-color: rgb(28, 28, 30) !important;
-    --toolbarbutton-icon-fill: rgb(28, 28, 30) !important;
-    --zia-toolbar-ink: rgb(28, 28, 30);
+    color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+    --toolbox-textcolor: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+    --toolbar-color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+    --toolbarbutton-icon-fill: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+    --zia-toolbar-ink: var(--zia-light-ink, rgb(92, 92, 102));
     --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.06) !important;
   }
 
@@ -7272,7 +7272,7 @@ findbar {
      split panes show the bookmarks bar simultaneously; the active pane's mirror
      yields to the real #PersonalToolbar except while dragging/resizing). */
   & .zia-pane-bookmarks-mirror {
-    --zia-bm-fg: rgb(251, 251, 254);
+    --zia-bm-fg: var(--zia-dark-ink, rgb(167, 167, 167));
     --zia-bm-hover: rgba(255, 255, 255, 0.09);
     position: absolute !important;
     top: var(--zia-toolbar-height) !important;
@@ -7282,7 +7282,7 @@ findbar {
     z-index: 3 !important;
     display: flex !important;
     align-items: center !important;
-    gap: 2px !important;
+    gap: 0 !important;
     box-sizing: border-box !important;
     padding-inline: 6px !important;
     overflow: hidden !important;
@@ -7293,7 +7293,7 @@ findbar {
     transition: background-color var(--zia-color-fade) ease !important;
 
     &[light] {
-      --zia-bm-fg: rgb(28, 28, 30);
+      --zia-bm-fg: var(--zia-light-ink, rgb(92, 92, 102));
       --zia-bm-hover: rgba(0, 0, 0, 0.06);
       border-bottom-color: rgba(0, 0, 0, 0.08) !important;
     }
@@ -7308,7 +7308,7 @@ findbar {
       min-width: 0 !important;
       display: flex !important;
       align-items: center !important;
-      gap: 2px !important;
+      gap: 0 !important;
       overflow: hidden !important;
       transition: opacity 0.15s ease !important;
     }
@@ -7318,18 +7318,19 @@ findbar {
       flex: none !important;
       display: inline-flex !important;
       align-items: center !important;
-      gap: 6px !important;
-      height: 24px !important;
-      max-width: 13em !important;
-      margin: 0 !important;
-      padding: 0 7px !important;
+      gap: 3px !important;
+      box-sizing: border-box !important;
+      height: 28px !important;
+      max-width: 156px !important;
+      margin: 1.5px !important;
+      padding: 4px 3px !important;
       border: 0 !important;
       border-radius: 6px !important;
       background: transparent !important;
       color: inherit !important;
       font: inherit !important;
       font-size: 12px !important;
-      line-height: 1 !important;
+      line-height: normal !important;
       white-space: nowrap !important;
       cursor: default !important;
       transition: background-color 0.1s ease !important;
@@ -7350,6 +7351,9 @@ findbar {
       display: block !important;
       object-fit: contain !important;
       color: inherit !important;
+      -moz-context-properties: fill, fill-opacity !important;
+      fill: currentColor !important;
+      fill-opacity: 1 !important;
       pointer-events: none !important;
     }
 
