@@ -1728,6 +1728,13 @@
     "defaultValue": false
   },
   {
+    "type": "checkbox",
+    "label": "Opaque workspace backdrop while dragging (smoothly fades the window backdrop to your active workspace gradient during split-pane drags to lower GPU spikes)",
+    "property": "zia.perf.split-drag-opaque",
+    "since": "2.122.250",
+    "defaultValue": false
+  },
+  {
     "type": "separator",
     "label": "Install count",
     "id": "zia-section-install-count"

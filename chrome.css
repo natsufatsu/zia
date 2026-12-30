@@ -7512,6 +7512,34 @@ findbar {
   }
 }
 
+#zia-opaque-drag-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+  background-color: var(--zia-opaque-drag-base, rgb(24, 24, 26)) !important;
+  background-image: var(--zia-opaque-drag-grad, none) !important;
+  opacity: 0 !important;
+  transition: opacity 150ms ease !important;
+  will-change: opacity !important;
+}
+
+#zia-opaque-drag-backdrop[data-visible="true"] {
+  opacity: 1 !important;
+}
+
+#zia-opaque-drag-backdrop[data-fading-out="true"] {
+  transition: opacity 180ms ease !important;
+}
+
+:root[zia-opaque-drag-solid="true"],
+:root[zia-opaque-drag-solid="true"] body {
+  -moz-appearance: none !important;
+  appearance: none !important;
+  background-color: var(--zia-opaque-drag-base, rgb(24, 24, 26)) !important;
+  background-image: var(--zia-opaque-drag-grad, none) !important;
+}
+
 .zia-drag-shield {
   position: fixed !important;
   inset: 0 !important;

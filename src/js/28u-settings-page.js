@@ -177,6 +177,7 @@
     "zia.chat.opencode-path": ["OpenCode binary path", "Optional override if opencode isn't on PATH."],
     "zia.perf.split-drag-mode": ["Split-pane drag rendering", "Default keeps the full live card and shadow. Pre-baked static image flattens the card once on drag start to lower GPU and CPU usage."],
     "zia.perf.split-drag-60hz": ["Limit split-pane drag to 60 Hz", "Caps split-pane drag updates to 60 fps instead of 120+ Hz to lower GPU power on high-refresh laptops."],
+    "zia.perf.split-drag-opaque": ["Opaque workspace backdrop while dragging", "Smoothly fades the window backdrop to your active workspace gradient during split-pane drags to lower GPU spikes."],
     "zia.install-count": ["Count this install", "Once a day, with nothing about you or your browsing. Helps show how many use Zia."],
     "zia.welcome.show": ["Tour after updates", "Shows the welcome tour when an update brings something new."],
     "zia.welcome.again": ["Show the welcome tour", "Turns itself back off."],

@@ -10181,6 +10181,7 @@
       cached.lastTime = performance.now();
       cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
       cached.card.removeAttribute("zia-dia-hidden");
+      beginOpaqueDragBackdrop();
       cached.applyTransform(true);
       if (!cached.rafId) {
         cached.rafId = requestAnimationFrame(cached.tick);
@@ -10396,6 +10397,7 @@
 
     splitDrop.dia = state;
     splitDrop.diaCache = state;
+    beginOpaqueDragBackdrop();
     state.applyTransform(true);
     state.rafId = requestAnimationFrame(state.tick);
 
@@ -10574,12 +10576,14 @@
       state.rafId = 0;
     }
     state.card?.setAttribute("zia-dia-hidden", "true");
+    endOpaqueDragBackdrop();
   }
 
   function destroyDiaSplitCache(immediate = true) {
     const state = splitDrop.dia || splitDrop.diaCache;
     splitDrop.dia = null;
     splitDrop.diaCache = null;
+    endOpaqueDragBackdrop();
     if (!state) {
       return;
     }
@@ -10613,6 +10617,7 @@
     const state = splitDrop.dia || splitDrop.diaCache;
     splitDrop.dia = null;
     splitDrop.diaCache = null;
+    endOpaqueDragBackdrop();
     if (!state) {
       return;
     }
@@ -11830,6 +11835,218 @@
     } catch {
       return false;
     }
+  }
+
+  function useOpaqueSplitDragBackdrop() {
+    try {
+      return Services.prefs.getBoolPref("zia.perf.split-drag-opaque", false);
+    } catch {
+      return false;
+    }
+  }
+
+  // Smooth workspace-color-matched opaque backdrop for split-pane drags.
+  // Fades an opaque workspace-gradient layer 0 -> 1 over 150ms above desktop
+  // vibrancy and behind chrome/panes, then disables window vibrancy underneath
+  // once solid (zero pop), and restores vibrancy + fades 1 -> 0 over 180ms on drop.
+  const opaqueDragBackdrop = {
+    el: null,
+    active: false,
+    solidTimer: 0,
+    cleanupTimer: 0,
+    onFadeInEnd: null,
+    onFadeOutEnd: null,
+    copiedVars: [],
+  };
+
+  function computeOpaqueDragBackdropStyle() {
+    const bgLayer = document.getElementById("zen-browser-background");
+    const bgStyle = bgLayer ? getComputedStyle(bgLayer) : null;
+    const wsMgr = window.gZenWorkspaces;
+    const ws = wsMgr?.getActiveWorkspace?.() || wsMgr?.getWorkspaceFromId?.(wsMgr?.activeWorkspace) || null;
+    const picker = window.gZenThemePicker;
+    const info = ws ? picker?.getGradientForWorkspace?.(ws, { getGradient: true }) || null : null;
+
+    const systemLight = window.matchMedia("(prefers-color-scheme: light)").matches;
+    let wsLight = systemLight;
+    if (info) {
+      wsLight = info.isExplicitMode ? !info.isDarkMode : !picker?.isDarkMode;
+    } else if (root.hasAttribute("zia-light")) {
+      wsLight = root.getAttribute("zia-light") === "true";
+    } else if (root.getAttribute("lwt-toolbar") === "light") {
+      wsLight = true;
+    }
+
+    const base = wsLight ? "rgb(238, 238, 242)" : "rgb(24, 24, 26)";
+    const extraVars = [];
+    if (bgStyle) {
+      for (const prop of [
+        "--zen-gradient-base-angle",
+        "--zen-gradient-base-start",
+        "--zen-gradient-base-span",
+        "--zen-themed-toolbar-bg",
+        "--zen-themed-toolbar-bg-transparent",
+      ]) {
+        const val = bgStyle.getPropertyValue(prop).trim();
+        if (val) {
+          extraVars.push([prop, val]);
+        }
+      }
+    }
+
+    const bgVar = bgStyle?.getPropertyValue("--zen-main-browser-background")?.trim() || "";
+    let grad = "none";
+    if (bgVar && bgVar !== "none" && /gradient\(/i.test(bgVar)) {
+      grad = bgVar;
+    } else if (info?.gradient && /gradient\(/i.test(info.gradient)) {
+      grad = info.gradient;
+    } else if (info?.toolbarGradient && /gradient\(/i.test(info.toolbarGradient)) {
+      grad = info.toolbarGradient;
+    } else if (bgVar && bgVar !== "none" && bgVar !== "transparent") {
+      grad = `linear-gradient(0deg, ${bgVar}, ${bgVar})`;
+    }
+    return { base, grad, extraVars, bgLayer };
+  }
+
+  function clearOpaqueDragTimers() {
+    const st = opaqueDragBackdrop;
+    if (st.solidTimer) {
+      clearTimeout(st.solidTimer);
+      st.solidTimer = 0;
+    }
+    if (st.cleanupTimer) {
+      clearTimeout(st.cleanupTimer);
+      st.cleanupTimer = 0;
+    }
+    if (st.el && st.onFadeInEnd) {
+      st.el.removeEventListener("transitionend", st.onFadeInEnd);
+      st.onFadeInEnd = null;
+    }
+    if (st.el && st.onFadeOutEnd) {
+      st.el.removeEventListener("transitionend", st.onFadeOutEnd);
+      st.onFadeOutEnd = null;
+    }
+  }
+
+  function beginOpaqueDragBackdrop() {
+    if (!useOpaqueSplitDragBackdrop()) {
+      return;
+    }
+    const st = opaqueDragBackdrop;
+    clearOpaqueDragTimers();
+    st.active = true;
+
+    const { base, grad, extraVars, bgLayer } = computeOpaqueDragBackdropStyle();
+    let el = st.el && st.el.isConnected ? st.el : document.getElementById("zia-opaque-drag-backdrop");
+    if (!el) {
+      el = document.createElementNS(XHTML_NS, "div");
+      el.id = "zia-opaque-drag-backdrop";
+      if (bgLayer?.parentNode) {
+        bgLayer.after(el);
+      } else {
+        (document.body || root).prepend(el);
+      }
+    }
+    st.el = el;
+
+    for (const prop of st.copiedVars) {
+      el.style.removeProperty(prop);
+      root.style.removeProperty(prop);
+    }
+    st.copiedVars = [];
+    for (const [prop, val] of extraVars) {
+      el.style.setProperty(prop, val);
+      root.style.setProperty(prop, val);
+      st.copiedVars.push(prop);
+    }
+    el.style.setProperty("--zia-opaque-drag-base", base);
+    el.style.setProperty("--zia-opaque-drag-grad", grad);
+    root.style.setProperty("--zia-opaque-drag-base", base);
+    root.style.setProperty("--zia-opaque-drag-grad", grad);
+
+    const alreadyVisible = el.getAttribute("data-visible") === "true";
+    el.removeAttribute("data-fading-out");
+    if (!alreadyVisible) {
+      el.getBoundingClientRect();
+      el.setAttribute("data-visible", "true");
+    }
+
+    const markSolid = () => {
+      if (!st.active) {
+        return;
+      }
+      if (st.solidTimer) {
+        clearTimeout(st.solidTimer);
+        st.solidTimer = 0;
+      }
+      if (st.el && st.onFadeInEnd) {
+        st.el.removeEventListener("transitionend", st.onFadeInEnd);
+        st.onFadeInEnd = null;
+      }
+      root.setAttribute("zia-opaque-drag-solid", "true");
+    };
+
+    if (alreadyVisible && root.hasAttribute("zia-opaque-drag-solid")) {
+      return;
+    }
+    st.onFadeInEnd = (ev) => {
+      if (ev.target === el && ev.propertyName === "opacity") {
+        markSolid();
+      }
+    };
+    el.addEventListener("transitionend", st.onFadeInEnd);
+    st.solidTimer = setTimeout(markSolid, 175);
+  }
+
+  function endOpaqueDragBackdrop() {
+    const st = opaqueDragBackdrop;
+    if (!st.active && !st.el?.isConnected && !root.hasAttribute("zia-opaque-drag-solid")) {
+      return;
+    }
+    st.active = false;
+    clearOpaqueDragTimers();
+    // Restore macOS vibrancy underneath while the backdrop is still at opacity: 1
+    // so there is zero visual pop before the 180ms fade-out reveals frosted glass.
+    root.removeAttribute("zia-opaque-drag-solid");
+
+    const el = st.el;
+    if (!el?.isConnected) {
+      st.el = null;
+      for (const prop of st.copiedVars) {
+        root.style.removeProperty(prop);
+      }
+      st.copiedVars = [];
+      root.style.removeProperty("--zia-opaque-drag-base");
+      root.style.removeProperty("--zia-opaque-drag-grad");
+      return;
+    }
+
+    const finishRemove = () => {
+      if (st.active) {
+        return;
+      }
+      clearOpaqueDragTimers();
+      el.remove();
+      if (st.el === el) {
+        st.el = null;
+      }
+      for (const prop of st.copiedVars) {
+        root.style.removeProperty(prop);
+      }
+      st.copiedVars = [];
+      root.style.removeProperty("--zia-opaque-drag-base");
+      root.style.removeProperty("--zia-opaque-drag-grad");
+    };
+
+    el.setAttribute("data-fading-out", "true");
+    el.removeAttribute("data-visible");
+    st.onFadeOutEnd = (ev) => {
+      if (ev.target === el && ev.propertyName === "opacity") {
+        finishRemove();
+      }
+    };
+    el.addEventListener("transitionend", st.onFadeOutEnd);
+    st.cleanupTimer = setTimeout(finishRemove, 220);
   }
 
   async function capturePaneBitmap(browser, fallbackBg, scaleFactor = 1, dprCap = 1) {
@@ -13777,6 +13994,7 @@
 
       root.appendChild(shield);
       root.setAttribute("zia-split-dragging", "true");
+      beginOpaqueDragBackdrop();
       if (shotReady) {
         root.appendChild(card);
         revealCard();
@@ -13812,9 +14030,11 @@
       if (!active) {
         dragDisposed = true;
         revokeBakedUrl();
+        endOpaqueDragBackdrop();
         return;
       }
       active = false;
+      endOpaqueDragBackdrop();
 
       if (!cardRevealed) {
         dragDisposed = true;
@@ -37930,6 +38150,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.chat.opencode-path": ["OpenCode binary path", "Optional override if opencode isn't on PATH."],
     "zia.perf.split-drag-mode": ["Split-pane drag rendering", "Default keeps the full live card and shadow. Pre-baked static image flattens the card once on drag start to lower GPU and CPU usage."],
     "zia.perf.split-drag-60hz": ["Limit split-pane drag to 60 Hz", "Caps split-pane drag updates to 60 fps instead of 120+ Hz to lower GPU power on high-refresh laptops."],
+    "zia.perf.split-drag-opaque": ["Opaque workspace backdrop while dragging", "Smoothly fades the window backdrop to your active workspace gradient during split-pane drags to lower GPU spikes."],
     "zia.install-count": ["Count this install", "Once a day, with nothing about you or your browsing. Helps show how many use Zia."],
     "zia.welcome.show": ["Tour after updates", "Shows the welcome tour when an update brings something new."],
     "zia.welcome.again": ["Show the welcome tour", "Turns itself back off."],

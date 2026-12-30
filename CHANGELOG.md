@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.250] — 2026-12-30
+
+### Added
+- **Optional smooth workspace-colored opaque drag backdrop (`preferences.json`, `src/js/28u-settings-page.js`, `src/css/12-split-panes-and-bottom-address-bar.css`, `src/js/11-split-panes.js`, `src/js/09-split-drop-cards.js`):**
+  - Added **Opaque workspace backdrop while dragging** (`zia.perf.split-drag-opaque`, default `false`) under **Performance** in Zia Settings.
+  - When enabled, smoothly fades a full-window backdrop layer (`#zia-opaque-drag-backdrop`) painted with the active workspace's real gradient and light/dark base (`0 → 1` over `150 ms`) on drag start, disables window vibrancy underneath once solid (`zia-opaque-drag-solid`, zero visual pop while leaving transparent New Tab `<browser>`s untouched), and restores vibrancy + fades smoothly back out (`1 → 0` over `180 ms`) immediately on drop.
+  - Propagates `#zen-browser-background`'s `--zen-gradient-base-*` variables so dark and light workspace gradients match verbatim.
+
 ## [2.122.249] — 2026-12-30
 
 ### Added

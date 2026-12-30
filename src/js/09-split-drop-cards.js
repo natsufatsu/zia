@@ -664,6 +664,7 @@
       cached.lastTime = performance.now();
       cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
       cached.card.removeAttribute("zia-dia-hidden");
+      beginOpaqueDragBackdrop();
       cached.applyTransform(true);
       if (!cached.rafId) {
         cached.rafId = requestAnimationFrame(cached.tick);
@@ -879,6 +880,7 @@
 
     splitDrop.dia = state;
     splitDrop.diaCache = state;
+    beginOpaqueDragBackdrop();
     state.applyTransform(true);
     state.rafId = requestAnimationFrame(state.tick);
 
@@ -1057,12 +1059,14 @@
       state.rafId = 0;
     }
     state.card?.setAttribute("zia-dia-hidden", "true");
+    endOpaqueDragBackdrop();
   }
 
   function destroyDiaSplitCache(immediate = true) {
     const state = splitDrop.dia || splitDrop.diaCache;
     splitDrop.dia = null;
     splitDrop.diaCache = null;
+    endOpaqueDragBackdrop();
     if (!state) {
       return;
     }
@@ -1096,6 +1100,7 @@
     const state = splitDrop.dia || splitDrop.diaCache;
     splitDrop.dia = null;
     splitDrop.diaCache = null;
+    endOpaqueDragBackdrop();
     if (!state) {
       return;
     }
