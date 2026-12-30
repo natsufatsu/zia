@@ -1715,7 +1715,7 @@
         "value": "live"
       },
       {
-        "label": "Pre-baked static image (lower GPU/CPU)",
+        "label": "Pre-baked image (lower GPU)",
         "value": "baked"
       }
     ]

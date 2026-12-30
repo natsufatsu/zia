@@ -11861,7 +11861,6 @@
 
   function computeOpaqueDragBackdropStyle() {
     const bgLayer = document.getElementById("zen-browser-background");
-    const bgStyle = bgLayer ? getComputedStyle(bgLayer) : null;
     const wsMgr = window.gZenWorkspaces;
     const ws = wsMgr?.getActiveWorkspace?.() || wsMgr?.getWorkspaceFromId?.(wsMgr?.activeWorkspace) || null;
     const picker = window.gZenThemePicker;
@@ -11871,6 +11870,8 @@
     let wsLight = systemLight;
     if (info) {
       wsLight = info.isExplicitMode ? !info.isDarkMode : !picker?.isDarkMode;
+    } else if (root.hasAttribute("zen-should-be-dark-mode")) {
+      wsLight = root.getAttribute("zen-should-be-dark-mode") === "false";
     } else if (root.hasAttribute("zia-light")) {
       wsLight = root.getAttribute("zia-light") === "true";
     } else if (root.getAttribute("lwt-toolbar") === "light") {
@@ -11878,34 +11879,67 @@
     }
 
     const base = wsLight ? "rgb(238, 238, 242)" : "rgb(24, 24, 26)";
-    const extraVars = [];
-    if (bgStyle) {
-      for (const prop of [
-        "--zen-gradient-base-angle",
-        "--zen-gradient-base-start",
-        "--zen-gradient-base-span",
-        "--zen-themed-toolbar-bg",
-        "--zen-themed-toolbar-bg-transparent",
-      ]) {
-        const val = bgStyle.getPropertyValue(prop).trim();
-        if (val) {
-          extraVars.push([prop, val]);
+    const isVisibleColor = (c) => !!c && c !== "transparent" && c !== "rgba(0, 0, 0, 0)";
+
+    // Prefer Gecko's already-resolved computed backgroundImage / backgroundColor from
+    // #zen-browser-background::after (and ::before / element) so there are zero
+    // unresolved --zen-gradient-base-* custom properties that silently fail to grey.
+    let grad = "none";
+    let tintColor = "transparent";
+    let tintOpacity = "1";
+    if (bgLayer) {
+      const candidates = [
+        getComputedStyle(bgLayer, "::after"),
+        getComputedStyle(bgLayer, "::before"),
+        getComputedStyle(bgLayer),
+      ];
+      for (const cs of candidates) {
+        if (!cs) {
+          continue;
+        }
+        const op = parseFloat(cs.opacity);
+        if (!Number.isNaN(op) && op <= 0.01) {
+          continue;
+        }
+        const img = cs.backgroundImage?.trim() || "";
+        const col = cs.backgroundColor?.trim() || "";
+        if (img && img !== "none") {
+          grad = img;
+          tintOpacity = Number.isNaN(op) ? "1" : String(op);
+          if (isVisibleColor(col)) {
+            tintColor = col;
+          }
+          break;
+        }
+        if (isVisibleColor(col)) {
+          tintColor = col;
+          grad = `linear-gradient(0deg, ${col}, ${col})`;
+          tintOpacity = Number.isNaN(op) ? "1" : String(op);
+          break;
         }
       }
     }
 
-    const bgVar = bgStyle?.getPropertyValue("--zen-main-browser-background")?.trim() || "";
-    let grad = "none";
-    if (bgVar && bgVar !== "none" && /gradient\(/i.test(bgVar)) {
-      grad = bgVar;
-    } else if (info?.gradient && /gradient\(/i.test(info.gradient)) {
-      grad = info.gradient;
-    } else if (info?.toolbarGradient && /gradient\(/i.test(info.toolbarGradient)) {
-      grad = info.toolbarGradient;
-    } else if (bgVar && bgVar !== "none" && bgVar !== "transparent") {
-      grad = `linear-gradient(0deg, ${bgVar}, ${bgVar})`;
+    // Fallback: synthesize pure literal rgba() gradient directly from workspace theme
+    // gradientColors so custom colored spaces never drop to flat grey.
+    if (grad === "none" && !isVisibleColor(tintColor) && ws?.theme?.gradientColors?.length) {
+      const op = typeof ws.theme.opacity === "number" ? Math.max(0.25, Math.min(1, ws.theme.opacity)) : 0.55;
+      const stops = ws.theme.gradientColors
+        .map((entry) =>
+          Array.isArray(entry?.c) && entry.c.length >= 3
+            ? `rgba(${Math.round(entry.c[0])}, ${Math.round(entry.c[1])}, ${Math.round(entry.c[2])}, ${op.toFixed(3)})`
+            : null
+        )
+        .filter(Boolean);
+      if (stops.length === 1) {
+        tintColor = stops[0];
+        grad = `linear-gradient(0deg, ${stops[0]}, ${stops[0]})`;
+      } else if (stops.length >= 2) {
+        grad = `linear-gradient(135deg, ${stops.join(", ")})`;
+      }
     }
-    return { base, grad, extraVars, bgLayer };
+
+    return { base, grad, tintColor, tintOpacity, bgLayer };
   }
 
   function clearOpaqueDragTimers() {
@@ -11936,11 +11970,14 @@
     clearOpaqueDragTimers();
     st.active = true;
 
-    const { base, grad, extraVars, bgLayer } = computeOpaqueDragBackdropStyle();
+    const { base, grad, tintColor, tintOpacity, bgLayer } = computeOpaqueDragBackdropStyle();
     let el = st.el && st.el.isConnected ? st.el : document.getElementById("zia-opaque-drag-backdrop");
     if (!el) {
       el = document.createElementNS(XHTML_NS, "div");
       el.id = "zia-opaque-drag-backdrop";
+      const tint = document.createElementNS(XHTML_NS, "div");
+      tint.className = "zia-opaque-drag-tint";
+      el.appendChild(tint);
       if (bgLayer?.parentNode) {
         bgLayer.after(el);
       } else {
@@ -11949,18 +11986,10 @@
     }
     st.el = el;
 
-    for (const prop of st.copiedVars) {
-      el.style.removeProperty(prop);
-      root.style.removeProperty(prop);
-    }
-    st.copiedVars = [];
-    for (const [prop, val] of extraVars) {
-      el.style.setProperty(prop, val);
-      root.style.setProperty(prop, val);
-      st.copiedVars.push(prop);
-    }
     el.style.setProperty("--zia-opaque-drag-base", base);
     el.style.setProperty("--zia-opaque-drag-grad", grad);
+    el.style.setProperty("--zia-opaque-drag-tint-color", tintColor);
+    el.style.setProperty("--zia-opaque-drag-tint-opacity", tintOpacity);
     root.style.setProperty("--zia-opaque-drag-base", base);
     root.style.setProperty("--zia-opaque-drag-grad", grad);
 
@@ -12012,10 +12041,6 @@
     const el = st.el;
     if (!el?.isConnected) {
       st.el = null;
-      for (const prop of st.copiedVars) {
-        root.style.removeProperty(prop);
-      }
-      st.copiedVars = [];
       root.style.removeProperty("--zia-opaque-drag-base");
       root.style.removeProperty("--zia-opaque-drag-grad");
       return;
@@ -12030,10 +12055,6 @@
       if (st.el === el) {
         st.el = null;
       }
-      for (const prop of st.copiedVars) {
-        root.style.removeProperty(prop);
-      }
-      st.copiedVars = [];
       root.style.removeProperty("--zia-opaque-drag-base");
       root.style.removeProperty("--zia-opaque-drag-grad");
     };

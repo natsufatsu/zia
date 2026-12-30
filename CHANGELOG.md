@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.251] — 2026-12-30
+
+### Fixed
+- **Fixed opaque drag backdrop falling back to flat grey instead of the active workspace gradient (`src/js/11-split-panes.js`, `src/css/12-split-panes-and-bottom-address-bar.css`, `preferences.json`):**
+  - Read Gecko's already-resolved computed `backgroundImage` / `backgroundColor` / `opacity` directly from `#zen-browser-background::after` (with `::before`, element, and `ws.theme.gradientColors` literal `rgba()` fallbacks) instead of copying raw `--zen-main-browser-background` custom properties that failed to resolve when referencing unpropagated internal Zen gradient variables.
+  - Added a dedicated `.zia-opaque-drag-tint` child layer inside `#zia-opaque-drag-backdrop` so the workspace gradient and opacity composite identically over the solid dark/light base.
+  - Shortened the `Pre-baked image (lower GPU)` option label in `preferences.json` so it no longer clips inside the Zia Settings dropdown pill.
+
 ## [2.122.250] — 2026-12-30
 
 ### Added

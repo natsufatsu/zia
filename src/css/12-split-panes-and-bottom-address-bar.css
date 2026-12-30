@@ -447,10 +447,20 @@
   z-index: 0 !important;
   pointer-events: none !important;
   background-color: var(--zia-opaque-drag-base, rgb(24, 24, 26)) !important;
-  background-image: var(--zia-opaque-drag-grad, none) !important;
   opacity: 0 !important;
   transition: opacity 150ms ease !important;
   will-change: opacity !important;
+
+  & > .zia-opaque-drag-tint {
+    position: absolute !important;
+    inset: 0 !important;
+    pointer-events: none !important;
+    background-color: var(--zia-opaque-drag-tint-color, transparent) !important;
+    background-image: var(--zia-opaque-drag-grad, none) !important;
+    background-size: cover !important;
+    background-repeat: no-repeat !important;
+    opacity: var(--zia-opaque-drag-tint-opacity, 1) !important;
+  }
 }
 
 #zia-opaque-drag-backdrop[data-visible="true"] {
