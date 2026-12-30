@@ -1721,6 +1721,13 @@
     ]
   },
   {
+    "type": "checkbox",
+    "label": "Limit split-pane drag to 60 Hz (caps split drag animation updates to 60 fps to lower GPU power on high-refresh displays)",
+    "property": "zia.perf.split-drag-60hz",
+    "since": "2.122.249",
+    "defaultValue": false
+  },
+  {
     "type": "separator",
     "label": "Install count",
     "id": "zia-section-install-count"

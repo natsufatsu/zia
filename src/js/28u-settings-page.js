@@ -176,6 +176,7 @@
     "zia.chat.agy-path": ["Antigravity binary path", "Optional override if agy isn't on PATH."],
     "zia.chat.opencode-path": ["OpenCode binary path", "Optional override if opencode isn't on PATH."],
     "zia.perf.split-drag-mode": ["Split-pane drag rendering", "Default keeps the full live card and shadow. Pre-baked static image flattens the card once on drag start to lower GPU and CPU usage."],
+    "zia.perf.split-drag-60hz": ["Limit split-pane drag to 60 Hz", "Caps split-pane drag updates to 60 fps instead of 120+ Hz to lower GPU power on high-refresh laptops."],
     "zia.install-count": ["Count this install", "Once a day, with nothing about you or your browsing. Helps show how many use Zia."],
     "zia.welcome.show": ["Tour after updates", "Shows the welcome tour when an update brings something new."],
     "zia.welcome.again": ["Show the welcome tour", "Turns itself back off."],

@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.249] — 2026-12-30
+
+### Added
+- **Optional 60 Hz cap for split-pane dragging (`preferences.json`, `src/js/28u-settings-page.js`, `src/js/11-split-panes.js`, `src/js/09-split-drop-cards.js`):**
+  - Added **Limit split-pane drag to 60 Hz** (`zia.perf.split-drag-60hz`, default `false`) under **Performance** in Zia Settings.
+  - Keeps full native refresh rate and default `V0` live split-pane drag visuals by default; when enabled, throttles split-pane drag card updates (`startPaneDrag` and `startDiaSplitCard`) to 60 fps (`15 ms` gate) to lower GPU power and compositor load on 120+ Hz laptops.
+
 ## [2.122.248] — 2026-12-29
 
 ### Changed

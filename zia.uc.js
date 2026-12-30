@@ -10156,6 +10156,7 @@
     const initX = cursorX || box.left + box.width / 2;
     const initY = cursorY || box.top + box.height / 2;
     const useBaked = useBakedSplitDragCard();
+    const limit60Hz = limitSplitDrag60Hz();
     const layoutKey = `${isColLayout ? "col" : "row"}:${colCount}:${useBaked ? "baked" : "live"}`;
 
     // Fast path: reuse the already-built, already-snapshotted card if the user
@@ -10175,6 +10176,8 @@
       cached.angVel = 0;
       cached.scale = 0.36;
       cached.active = true;
+      cached.limit60Hz = limit60Hz;
+      cached.lastCommitTime = 0;
       cached.lastTime = performance.now();
       cached.card.classList.remove("zia-split-create-dismissing", "zia-drag-card-settling", "zia-split-create-fadeout");
       cached.card.removeAttribute("zia-dia-hidden");
@@ -10296,6 +10299,8 @@
       lastAngle: NaN,
       lastScale: NaN,
       rafId: 0,
+      limit60Hz,
+      lastCommitTime: 0,
       lastTime: performance.now(),
       active: true,
       shotPromise: null,
@@ -10340,6 +10345,11 @@
       if (!state.active) {
         return;
       }
+      if (state.limit60Hz && state.lastCommitTime && now - state.lastCommitTime < 15.0) {
+        state.rafId = requestAnimationFrame(state.tick);
+        return;
+      }
+      state.lastCommitTime = now;
       const dt = Math.min(Math.max((now - state.lastTime) / 1000, 0.001), 0.05);
       state.lastTime = now;
 
@@ -10369,6 +10379,7 @@
         Math.abs(wantScale - state.scale) < 0.001;
 
       if (settled) {
+        state.lastCommitTime = 0;
         state.smoothX = state.targetX;
         state.smoothY = state.targetY;
         state.smoothVx = 0;
@@ -11813,6 +11824,14 @@
     }
   }
 
+  function limitSplitDrag60Hz() {
+    try {
+      return Services.prefs.getBoolPref("zia.perf.split-drag-60hz", false);
+    } catch {
+      return false;
+    }
+  }
+
   async function capturePaneBitmap(browser, fallbackBg, scaleFactor = 1, dprCap = 1) {
     if (!browser) {
       return { bitmap: null, transparent: false };
@@ -12441,6 +12460,8 @@
     let active = false;
     let rafId = 0;
     let lastTime = 0;
+    let lastCommitTime = 0;
+    const limit60Hz = limitSplitDrag60Hz();
     let lastClientX = startX;
     let lastClientY = startY;
     let frameDx = 0;
@@ -13608,6 +13629,11 @@
       if (!active) {
         return;
       }
+      if (limit60Hz && lastCommitTime && now - lastCommitTime < 15.0) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastCommitTime = now;
       const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
       lastTime = now;
 
@@ -13630,6 +13656,7 @@
         Math.abs(TARGET_SCALE - scale) < 0.001;
 
       if (settled) {
+        lastCommitTime = 0;
         smoothVx = 0;
         angle = 0;
         angVel = 0;
@@ -37902,6 +37929,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     "zia.chat.agy-path": ["Antigravity binary path", "Optional override if agy isn't on PATH."],
     "zia.chat.opencode-path": ["OpenCode binary path", "Optional override if opencode isn't on PATH."],
     "zia.perf.split-drag-mode": ["Split-pane drag rendering", "Default keeps the full live card and shadow. Pre-baked static image flattens the card once on drag start to lower GPU and CPU usage."],
+    "zia.perf.split-drag-60hz": ["Limit split-pane drag to 60 Hz", "Caps split-pane drag updates to 60 fps instead of 120+ Hz to lower GPU power on high-refresh laptops."],
     "zia.install-count": ["Count this install", "Once a day, with nothing about you or your browsing. Helps show how many use Zia."],
     "zia.welcome.show": ["Tour after updates", "Shows the welcome tour when an update brings something new."],
     "zia.welcome.again": ["Show the welcome tour", "Turns itself back off."],

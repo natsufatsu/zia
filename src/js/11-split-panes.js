@@ -129,6 +129,14 @@
     }
   }
 
+  function limitSplitDrag60Hz() {
+    try {
+      return Services.prefs.getBoolPref("zia.perf.split-drag-60hz", false);
+    } catch {
+      return false;
+    }
+  }
+
   async function capturePaneBitmap(browser, fallbackBg, scaleFactor = 1, dprCap = 1) {
     if (!browser) {
       return { bitmap: null, transparent: false };
@@ -757,6 +765,8 @@
     let active = false;
     let rafId = 0;
     let lastTime = 0;
+    let lastCommitTime = 0;
+    const limit60Hz = limitSplitDrag60Hz();
     let lastClientX = startX;
     let lastClientY = startY;
     let frameDx = 0;
@@ -1924,6 +1934,11 @@
       if (!active) {
         return;
       }
+      if (limit60Hz && lastCommitTime && now - lastCommitTime < 15.0) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastCommitTime = now;
       const dt = Math.min(Math.max((now - lastTime) / 1000, 0.001), 0.05);
       lastTime = now;
 
@@ -1946,6 +1961,7 @@
         Math.abs(TARGET_SCALE - scale) < 0.001;
 
       if (settled) {
+        lastCommitTime = 0;
         smoothVx = 0;
         angle = 0;
         angVel = 0;
