@@ -62,6 +62,14 @@
   clip-path: none !important;
 }
 
+/* Zen puts overflow: hidden on zen-workspace > arrowscrollbox, which shrinks
+   to fit the tabs above .zen-workspace-empty-space. When dragging any tab down
+   into the empty space below the last tab, clear that clip so it stays visible
+   (only while not overflowing so scrollable tab strips keep auto-scrolling). */
+zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing]) {
+  overflow: visible !important;
+}
+
 /* A collapsed folder showing its open tab clips its other tabs away (the
    ones above are pushed up out of it). The open tab's glow reaches further
    than that clip allowed, so the clip gives it the glow's full reach all
