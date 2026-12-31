@@ -599,7 +599,7 @@
   // when zia.folders.bounce is enabled, or Zen's 240ms cubic-bezier(0.32, 0.72, 0, 1) when off.
   const RECENTS_PLAIN_MS = 240;
   const RECENTS_PLAIN_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
-  const RECENTS_MAX_ANIM_ITEMS = 30;
+  const RECENTS_MAX_ANIM_ITEMS = 80;
 
   function isSelectedRecentsChild(el) {
     if (!el) {
@@ -646,15 +646,14 @@
           settledItemStates.set(el, {
             height: el.getBoundingClientRect().height,
             opacity: parseFloat(cs.opacity),
+            marginTop: parseFloat(cs.marginTop) || 0,
+            marginBottom: parseFloat(cs.marginBottom) || 0,
           });
         }
       }
       prev.cancel();
       ws.__ziaRecentsAnim = null;
     }
-
-    const scrollbox = ws.querySelector(":scope .workspace-arrowscrollbox");
-    const vpRect = scrollbox?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight, height: window.innerHeight };
 
     const token = (ws.__ziaRecentsAnimToken || 0) + 1;
     ws.__ziaRecentsAnimToken = token;
@@ -664,6 +663,11 @@
       setAttr(ws, "zia-recents-animating", "true");
       setAttr(ws, "zia-recents-collapsed", null);
     }
+
+    // Measure the full workspace viewport AFTER unhiding (scrollbox shrinks while collapsed).
+    const wsRect = ws.getBoundingClientRect();
+    const vpRect =
+      wsRect.height > 0 ? wsRect : { top: 0, bottom: window.innerHeight, height: window.innerHeight };
 
     const directChildren = [...normalSection.children].filter((el) => {
       if (el.id === "tabbrowser-arrowscrollbox-periphery") {
@@ -712,10 +716,19 @@
       if (r.height <= 0) {
         continue;
       }
-      const nearViewport = r.bottom >= vpRect.top - 80 && r.top <= vpRect.bottom + 160;
+      const nearViewport = r.bottom >= vpRect.top - 80 && r.top <= vpRect.bottom + 80;
       if (nearViewport && toAnimate.length < RECENTS_MAX_ANIM_ITEMS) {
-        toAnimate.push({ el, height: r.height });
-      } else if (collapse) {
+        const cs = getComputedStyle(el);
+        toAnimate.push({
+          el,
+          height: r.height,
+          mT: parseFloat(cs.marginTop) || 0,
+          mB: parseFloat(cs.marginBottom) || 0,
+        });
+      } else {
+        // Hide offscreen items on BOTH collapse and expand using !important (Zen sets
+        // `display: flex !important` on .tabbrowser-tab) so un-animated offscreen tabs
+        // never slide into view mid-animation and pop out at cleanup.
         hiddenOffscreen.push(el);
       }
     }
@@ -731,15 +744,19 @@
     }
 
     for (const el of hiddenOffscreen) {
-      el.style.display = "none";
+      el.style.setProperty("display", "none", "important");
     }
 
-    for (const { el, height } of toAnimate) {
+    for (const { el, height, mT, mB } of toAnimate) {
       const settled = settledItemStates.get(el);
       const fromH = settled && Number.isFinite(settled.height) ? settled.height : collapse ? height : 0;
       const fromOp = settled && Number.isFinite(settled.opacity) ? settled.opacity : collapse ? 1 : 0;
+      const fromMT = settled && Number.isFinite(settled.marginTop) ? settled.marginTop : collapse ? mT : 0;
+      const fromMB = settled && Number.isFinite(settled.marginBottom) ? settled.marginBottom : collapse ? mB : 0;
       const toH = collapse ? 0 : height;
       const toOp = collapse ? 0 : 1;
+      const toMT = collapse ? 0 : mT;
+      const toMB = collapse ? 0 : mB;
 
       el.style.overflow = "hidden";
       el.style.minHeight = "0px";
@@ -749,9 +766,28 @@
         anims.push(
           el.animate(
             [
-              { height: `${fromH}px`, opacity: String(fromOp), offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
-              { height: `${toH}px`, opacity: String(toOp), offset: FOLDER_ARRIVE },
-              { height: `${toH}px`, opacity: String(toOp), offset: 1 },
+              {
+                height: `${fromH}px`,
+                marginTop: `${fromMT}px`,
+                marginBottom: `${fromMB}px`,
+                opacity: String(fromOp),
+                offset: 0,
+                easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+              },
+              {
+                height: `${toH}px`,
+                marginTop: `${toMT}px`,
+                marginBottom: `${toMB}px`,
+                opacity: String(toOp),
+                offset: FOLDER_ARRIVE,
+              },
+              {
+                height: `${toH}px`,
+                marginTop: `${toMT}px`,
+                marginBottom: `${toMB}px`,
+                opacity: String(toOp),
+                offset: 1,
+              },
             ],
             { duration: FOLDER_SPRING_MS, easing: "linear", fill: "forwards" }
           )
@@ -760,8 +796,8 @@
         anims.push(
           el.animate(
             [
-              { height: `${fromH}px`, opacity: String(fromOp) },
-              { height: `${toH}px`, opacity: String(toOp) },
+              { height: `${fromH}px`, marginTop: `${fromMT}px`, marginBottom: `${fromMB}px`, opacity: String(fromOp) },
+              { height: `${toH}px`, marginTop: `${toMT}px`, marginBottom: `${toMB}px`, opacity: String(toOp) },
             ],
             { duration: RECENTS_PLAIN_MS, easing: RECENTS_PLAIN_EASING, fill: "forwards" }
           )

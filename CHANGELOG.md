@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.270] — 2026-12-31
+
+### Fixed
+- **Offscreen tabs sliding in & popping out when collapsing/expanding an overflowing `Recents` list (`src/js/04-space-label.js`):**
+  - Used `el.style.setProperty("display", "none", "important")` to hide offscreen items during both collapse and expand (Zen sets `display: flex !important` on `.tabbrowser-tab`, so plain `el.style.display = "none"` was ignored and offscreen tabs stayed at full height until cleanup).
+  - Raised `RECENTS_MAX_ANIM_ITEMS` from `30` to `80`, animated `marginTop`/`marginBottom` alongside `height` + `opacity`, and measured the full workspace viewport (`ws.getBoundingClientRect()`) after unhiding on expand so every visible tab animates smoothly with zero pop-in.
+
 ## [2.122.269] — 2026-12-31
 
 ### Fixed
