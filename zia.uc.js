@@ -7463,8 +7463,23 @@
     }
 
     const settledStates = new Map();
+    let settledStartMargin = null;
+    let settledBounceMargin = 0;
+    let prevEndHoldMargin = null;
     if (container.__ziaPinnedAnim) {
       const prev = container.__ziaPinnedAnim;
+      prevEndHoldMargin = prev.endHoldMargin;
+      // Zen's #animateItem cancels start's prior animation right before calling start.animate(),
+      // so spring.from carries the exact mid-flight marginTop Zen sampled before canceling.
+      if (Number.isFinite(spring.from)) {
+        settledStartMargin = spring.from;
+      }
+      if (prev.bounceTarget?.isConnected && prev.bounceProp) {
+        const curB = parseFloat(getComputedStyle(prev.bounceTarget)[prev.bounceProp]);
+        if (Number.isFinite(curB)) {
+          settledBounceMargin = curB;
+        }
+      }
       for (const el of prev.itemEls || []) {
         if (!el.isConnected) {
           continue;
@@ -7473,13 +7488,15 @@
         settledStates.set(el, {
           height: el.getBoundingClientRect().height,
           opacity: parseFloat(cs.opacity),
+          marginTop: parseFloat(cs.marginTop) || 0,
+          marginBottom: parseFloat(cs.marginBottom) || 0,
         });
       }
       prev.cancel();
       container.__ziaPinnedAnim = null;
     }
 
-    const { closing, to, plain } = spring;
+    const { closing, from, to, plain } = spring;
     const token = (container.__ziaPinnedAnimToken || 0) + 1;
     container.__ziaPinnedAnimToken = token;
 
@@ -7493,16 +7510,39 @@
       return el.classList?.contains("tabbrowser-tab") || el.localName === "tab-group" || el.localName === "zen-folder";
     });
 
+    // On expand, ZenFolders.animateExpand starts its own itemsToReveal WAAPI animations
+    // right before animating groupStart. Cancel those competing item animations after
+    // snapshotting settledStates so we measure true natural heights and avoid double-animating.
+    for (const el of items) {
+      for (const a of el.getAnimations?.() || []) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+    }
+
     const measured = [];
+    let deltaItems = 0;
     for (const el of items) {
       const h = el.getBoundingClientRect().height;
       if (h > 0) {
-        measured.push({ el, height: h });
+        const cs = getComputedStyle(el);
+        const mT = parseFloat(cs.marginTop) || 0;
+        const mB = parseFloat(cs.marginBottom) || 0;
+        measured.push({ el, height: h, mT, mB });
+        deltaItems += h + mT + mB;
       }
     }
     if (!measured.length) {
       return null;
     }
+
+    // Match Zen's exact collapsed resting offset (includes collapsedMarginOffset -4px and any
+    // flex row-gap remaining between 0-height items) so Recents lands with 0.0px jolt when
+    // Zen commits start.style.marginTop = to at animation end.
+    const collapsedMargin = closing ? to : from;
+    const endHoldMargin =
+      !closing && prevEndHoldMargin !== null ? prevEndHoldMargin : Math.min(0, collapsedMargin + deltaItems);
 
     const duration = plain ? spring.options.duration || 240 : FOLDER_SPRING_MS;
     const anims = [];
@@ -7529,12 +7569,16 @@
       }
     };
 
-    for (const { el, height } of measured) {
+    for (const { el, height, mT, mB } of measured) {
       const settled = settledStates.get(el);
       const fromH = settled && Number.isFinite(settled.height) ? settled.height : closing ? height : 0;
       const fromOp = settled && Number.isFinite(settled.opacity) ? settled.opacity : closing ? 1 : 0;
+      const fromMT = settled && Number.isFinite(settled.marginTop) ? settled.marginTop : closing ? mT : 0;
+      const fromMB = settled && Number.isFinite(settled.marginBottom) ? settled.marginBottom : closing ? mB : 0;
       const toH = closing ? 0 : height;
       const toOp = closing ? 0 : 1;
+      const toMT = closing ? 0 : mT;
+      const toMB = closing ? 0 : mB;
 
       el.style.overflow = "hidden";
       el.style.minHeight = "0px";
@@ -7545,9 +7589,28 @@
           animate.call(
             el,
             [
-              { height: `${fromH}px`, opacity: String(fromOp), offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
-              { height: `${toH}px`, opacity: String(toOp), offset: FOLDER_ARRIVE },
-              { height: `${toH}px`, opacity: String(toOp), offset: 1 },
+              {
+                height: `${fromH}px`,
+                marginTop: `${fromMT}px`,
+                marginBottom: `${fromMB}px`,
+                opacity: String(fromOp),
+                offset: 0,
+                easing: "cubic-bezier(0.25, 1, 0.5, 1)",
+              },
+              {
+                height: `${toH}px`,
+                marginTop: `${toMT}px`,
+                marginBottom: `${toMB}px`,
+                opacity: String(toOp),
+                offset: FOLDER_ARRIVE,
+              },
+              {
+                height: `${toH}px`,
+                marginTop: `${toMT}px`,
+                marginBottom: `${toMB}px`,
+                opacity: String(toOp),
+                offset: 1,
+              },
             ],
             { duration, easing: "linear", fill: "forwards" }
           )
@@ -7557,8 +7620,8 @@
           animate.call(
             el,
             [
-              { height: `${fromH}px`, opacity: String(fromOp) },
-              { height: `${toH}px`, opacity: String(toOp) },
+              { height: `${fromH}px`, marginTop: `${fromMT}px`, marginBottom: `${fromMB}px`, opacity: String(fromOp) },
+              { height: `${toH}px`, marginTop: `${toMT}px`, marginBottom: `${toMB}px`, opacity: String(toOp) },
             ],
             { duration, easing: spring.options.easing || "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" }
           )
@@ -7566,16 +7629,20 @@
       }
     }
 
+    let bounceTarget = null;
+    let bounceProp = null;
     if (!plain) {
       const bouncePx = closing ? -FOLDER_CLOSE_BOUNCE_PX : FOLDER_OVERSHOOT_PX;
       const line = container.querySelector(":scope > .pinned-tabs-container-separator");
       const target = line && line.getBoundingClientRect().height > 0 ? line : container;
       const prop = target === line ? "marginTop" : "marginBottom";
+      bounceTarget = target;
+      bounceProp = prop;
       anims.push(
         animate.call(
           target,
           [
-            { [prop]: "0px", offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { [prop]: `${settledBounceMargin}px`, offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
             { [prop]: `${bouncePx}px`, offset: FOLDER_ARRIVE, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
             { [prop]: "0px", offset: 1 },
           ],
@@ -7584,16 +7651,53 @@
       );
     }
 
-    container.__ziaPinnedAnim = { cancel: () => cleanup(false), token, itemEls: activeItemEls };
+    container.__ziaPinnedAnim = {
+      cancel: () => cleanup(false),
+      token,
+      itemEls: activeItemEls,
+      endHoldMargin,
+      bounceTarget,
+      bounceProp,
+    };
     Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
       if (container.__ziaPinnedAnimToken === token) {
         cleanup(true);
       }
     });
 
-    return closing
-      ? [{ marginTop: "0px" }, { marginTop: "0px", offset: 0.999 }, { marginTop: `${to}px`, offset: 1 }]
-      : [{ marginTop: "0px" }, { marginTop: "0px" }];
+    const startFrom =
+      settledStartMargin !== null
+        ? Math.max(endHoldMargin, Math.min(0, settledStartMargin))
+        : closing
+          ? 0
+          : endHoldMargin;
+    const startTo = closing ? endHoldMargin : 0;
+
+    // Never jump start.marginTop to `to` inside the keyframes (interpolating 0.999->1
+    // causes a 1-frame offscreen slam); cleanup(true) commits start.style.marginTop = to
+    // synchronously right before canceling the item animations.
+    if (closing) {
+      return plain
+        ? [
+            { marginTop: `${startFrom}px`, offset: 0, easing: spring.options.easing || "cubic-bezier(0.32, 0.72, 0, 1)" },
+            { marginTop: `${startTo}px`, offset: 1 },
+          ]
+        : [
+            { marginTop: `${startFrom}px`, offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { marginTop: `${startTo}px`, offset: FOLDER_ARRIVE },
+            { marginTop: `${startTo}px`, offset: 1 },
+          ];
+    }
+    return plain
+      ? [
+          { marginTop: `${startFrom}px`, offset: 0, easing: spring.options.easing || "cubic-bezier(0.32, 0.72, 0, 1)" },
+          { marginTop: "0px", offset: 1 },
+        ]
+      : [
+          { marginTop: `${startFrom}px`, offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+          { marginTop: "0px", offset: FOLDER_ARRIVE },
+          { marginTop: "0px", offset: 1 },
+        ];
   }
 
   // Zen opens a folder by sliding its contents down from under its name (a clipped

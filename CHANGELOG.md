@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.268] — 2026-12-31
+
+### Fixed
+- **End-of-animation jolt when collapsing `Pinned` tabs (`src/js/06-tab-animations-and-folder-bounce.js`):**
+  - Animated each pinned item's `marginTop`/`marginBottom` alongside `height` + `opacity` and smoothly interpolated `space-fake-collapsible-start`'s `marginTop` to Zen's exact resting offset (`endHoldMargin = collapsedMargin + deltaItems`, accounting for Zen's `-4px` `collapsedMarginOffset` and any container flex gap), verified at `0.000px` completion jolt across 5-tab, expanded-folder, collapsed-folder, and rapid double-click tests.
+  - Eliminated a latent 1-frame `0.999 → 1.0` offscreen slam by committing `start.style.marginTop = to` synchronously in `cleanup(true)` instead of jumping in keyframes, canceled competing `ZenFolders.animateExpand` item animations on rapid reversal, and carried over mid-flight `start`/`separator` offsets seamlessly.
+
 ## [2.122.267] — 2026-12-31
 
 ### Fixed
