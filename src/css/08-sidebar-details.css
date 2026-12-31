@@ -201,17 +201,32 @@
 
 /* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/groups
    (keeping any active selected unpinned tab visible, matching Zen's collapsible pins).
-   Held off while [zia-recents-animating] runs the collapse/expand transition. */
+   When no unpinned tab is selected, collapse the container in O(1) via content-visibility
+   + height: 0 instead of toggling display: none on hundreds of individual tab frames.
+   Held off while [zia-recents-animating] runs the GPU transform+opacity transition. */
 :root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed]:not([zia-recents-animating]) .zen-workspace-normal-tabs-section {
   &:not(:has(.tabbrowser-tab[visuallyselected])) {
+    height: 0 !important;
+    min-height: 0 !important;
+    max-height: 0 !important;
     padding-bottom: 0 !important;
+    overflow: hidden !important;
+    content-visibility: hidden !important;
   }
 
-  & > #tabbrowser-arrowscrollbox-periphery,
-  & > .tabbrowser-tab:not([visuallyselected]),
-  & > :is(tab-group, zen-folder):not(:has(.tabbrowser-tab[visuallyselected])) {
-    display: none !important;
+  &:has(.tabbrowser-tab[visuallyselected]) {
+    & > #tabbrowser-arrowscrollbox-periphery,
+    & > .tabbrowser-tab:not([visuallyselected]),
+    & > :is(tab-group, zen-folder):not(:has(.tabbrowser-tab[visuallyselected])) {
+      display: none !important;
+    }
   }
+}
+
+/* Suppress Zen's per-tab close-button rotate CSSTransitions when unhiding
+   dozens/hundreds of Recents tabs during expand (avoids ~2×N spurious transitions). */
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-animating] .zen-workspace-normal-tabs-section .tab-close-button {
+  transition: none !important;
 }
 
 .tabbrowser-tab:not([zen-essential], [visuallyselected]):hover > .tab-stack > .tab-background {

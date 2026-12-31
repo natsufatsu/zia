@@ -594,12 +594,13 @@
 
   // ---------- Interactive Collapsible "Pinned" & "Recents" Section Headers ----------
   let sectionHeadersBound = false;
-  // Unified per-item shrink + fade animation matching Pinned tabs (both with and without
-  // an active tab): 420ms native spring (0.62 arrival + container marginBottom bounce)
-  // when zia.folders.bounce is enabled, or Zen's 240ms cubic-bezier(0.32, 0.72, 0, 1) when off.
+  // GPU-only OMTA accordion collapse/expand (transform + opacity only: zero per-frame
+  // layout/reflow, zero offscreen tab frame teardown, early-exit viewport scan).
+  // Matches Pinned tabs' 420ms spring (0.62 arrival + bounce) when zia.folders.bounce is on,
+  // or Zen's 240ms cubic-bezier(0.32, 0.72, 0, 1) when off.
   const RECENTS_PLAIN_MS = 240;
   const RECENTS_PLAIN_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
-  const RECENTS_MAX_ANIM_ITEMS = 80;
+  const RECENTS_MAX_ANIM_ITEMS = 60;
 
   function isSelectedRecentsChild(el) {
     if (!el) {
@@ -612,6 +613,19 @@
       return !!el.querySelector(".tabbrowser-tab[visuallyselected]");
     }
     return false;
+  }
+
+  function currentTranslateY(el) {
+    try {
+      const tf = getComputedStyle(el).transform;
+      if (!tf || tf === "none") {
+        return 0;
+      }
+      const m = new DOMMatrixReadOnly(tf);
+      return Number.isFinite(m.m42) ? m.m42 : 0;
+    } catch {
+      return 0;
+    }
   }
 
   function setRecentsCollapsed(ws, collapse) {
@@ -633,23 +647,20 @@
       return;
     }
 
-    // Snapshot any mid-flight item states before canceling so rapid clicks reverse smoothly.
-    const settledItemStates = new Map();
+    // Snapshot mid-flight compositor states (translateY + opacity) before canceling
+    // so rapid clicks reverse seamlessly on the GPU without snapping.
+    const settledStates = new Map();
     if (ws.__ziaRecentsAnim) {
       const prev = ws.__ziaRecentsAnim;
-      if (prev.itemEls) {
-        for (const el of prev.itemEls) {
-          if (!el.isConnected) {
-            continue;
-          }
-          const cs = getComputedStyle(el);
-          settledItemStates.set(el, {
-            height: el.getBoundingClientRect().height,
-            opacity: parseFloat(cs.opacity),
-            marginTop: parseFloat(cs.marginTop) || 0,
-            marginBottom: parseFloat(cs.marginBottom) || 0,
-          });
+      for (const el of prev.itemEls || []) {
+        if (!el.isConnected) {
+          continue;
         }
+        const op = parseFloat(getComputedStyle(el).opacity);
+        settledStates.set(el, {
+          y: currentTranslateY(el),
+          opacity: Number.isFinite(op) ? op : 1,
+        });
       }
       prev.cancel();
       ws.__ziaRecentsAnim = null;
@@ -658,31 +669,95 @@
     const token = (ws.__ziaRecentsAnimToken || 0) + 1;
     ws.__ziaRecentsAnimToken = token;
 
-    // For expand, unhide first (with zia-recents-animating active) so natural geometry is measurable.
+    // On expand, unhide the container first (with zia-recents-animating active) and do one
+    // layout flush via normalSection.getBoundingClientRect() so getBoundsWithoutFlushing works.
     if (!collapse) {
       setAttr(ws, "zia-recents-animating", "true");
       setAttr(ws, "zia-recents-collapsed", null);
     }
 
-    // Measure the full workspace viewport AFTER unhiding (scrollbox shrinks while collapsed).
-    const wsRect = ws.getBoundingClientRect();
-    const vpRect =
-      wsRect.height > 0 ? wsRect : { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+    const sectionRect = normalSection.getBoundingClientRect();
+    const wsRect = window.windowUtils?.getBoundsWithoutFlushing
+      ? window.windowUtils.getBoundsWithoutFlushing(ws)
+      : ws.getBoundingClientRect();
+    const vpTop = wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const anchorTop = sectionRect.top;
 
-    const directChildren = [...normalSection.children].filter((el) => {
-      if (el.id === "tabbrowser-arrowscrollbox-periphery") {
-        return true;
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+
+    const selectedChild = normalSection.querySelector(
+      ":scope > .tabbrowser-tab[visuallyselected], :scope > :is(tab-group, zen-folder):has(.tabbrowser-tab[visuallyselected])"
+    );
+    const selRect = selectedChild ? getBounds(selectedChild) : null;
+    const selHeight = selRect && selRect.height > 0 ? selRect.height : 0;
+    const selTop = selRect ? selRect.top : Infinity;
+    const selOnscreen = !!selRect && selRect.height > 0 && selRect.bottom >= vpTop - 80 && selRect.top <= vpBottom + 120;
+
+    // Early-exit viewport scan: check periphery first (order: -1 when show-newtab-button-top),
+    // then scan children top-to-bottom and break immediately past vpBottom + 80 (O(visible),
+    // never scanning hundreds of offscreen tabs).
+    const visibleItems = [];
+    const seen = new Set();
+    const considerItem = (el) => {
+      if (!el || seen.has(el) || el === selectedChild) {
+        return "skip";
       }
-      if (el.classList?.contains("tabbrowser-tab")) {
-        return !el.hidden;
+      if (el.id !== "tabbrowser-arrowscrollbox-periphery") {
+        if (el.classList?.contains("tabbrowser-tab")) {
+          if (el.hidden) {
+            return "skip";
+          }
+        } else if (el.localName !== "tab-group" && el.localName !== "zen-folder") {
+          return "skip";
+        }
       }
-      return el.localName === "tab-group" || el.localName === "zen-folder";
-    });
+      const r = getBounds(el);
+      if (r.height <= 0) {
+        return "skip";
+      }
+      if (r.bottom < vpTop - 80) {
+        return "above";
+      }
+      if (r.top > vpBottom + 80) {
+        return "below";
+      }
+      seen.add(el);
+      visibleItems.push({ el, top: r.top });
+      return "added";
+    };
+
+    const periphery = normalSection.querySelector(":scope > #tabbrowser-arrowscrollbox-periphery");
+    if (periphery) {
+      considerItem(periphery);
+    }
+
+    for (const el of normalSection.children) {
+      if (visibleItems.length >= RECENTS_MAX_ANIM_ITEMS) {
+        break;
+      }
+      const status = considerItem(el);
+      if (status === "below") {
+        break;
+      }
+    }
+
+    if (collapse) {
+      setAttr(ws, "zia-recents-animating", "true");
+      setAttr(ws, "zia-recents-collapsed", "true");
+    }
+
+    if (!visibleItems.length && !selectedChild) {
+      setAttr(ws, "zia-recents-animating", null);
+      return;
+    }
 
     const useBounce = bounceOn();
     const anims = [];
     const touchedEls = [];
-    const hiddenOffscreen = [];
     const activeItemEls = [];
 
     const cleanup = () => {
@@ -692,14 +767,9 @@
         } catch {}
       }
       for (const el of touchedEls) {
-        el.style.removeProperty("overflow");
-        el.style.removeProperty("height");
-        el.style.removeProperty("min-height");
-        el.style.removeProperty("margin-bottom");
-        el.style.removeProperty("opacity");
-      }
-      for (const el of hiddenOffscreen) {
-        el.style.removeProperty("display");
+        el.style.removeProperty("z-index");
+        el.style.removeProperty("position");
+        el.style.removeProperty("pointer-events");
       }
       if (ws.__ziaRecentsAnimToken === token) {
         setAttr(ws, "zia-recents-animating", null);
@@ -707,87 +777,16 @@
       }
     };
 
-    const toAnimate = [];
-    for (const el of directChildren) {
-      if (isSelectedRecentsChild(el)) {
-        continue;
-      }
-      const r = el.getBoundingClientRect();
-      if (r.height <= 0) {
-        continue;
-      }
-      const nearViewport = r.bottom >= vpRect.top - 80 && r.top <= vpRect.bottom + 80;
-      if (nearViewport && toAnimate.length < RECENTS_MAX_ANIM_ITEMS) {
-        const cs = getComputedStyle(el);
-        toAnimate.push({
-          el,
-          height: r.height,
-          mT: parseFloat(cs.marginTop) || 0,
-          mB: parseFloat(cs.marginBottom) || 0,
-        });
-      } else {
-        // Hide offscreen items on BOTH collapse and expand using !important (Zen sets
-        // `display: flex !important` on .tabbrowser-tab) so un-animated offscreen tabs
-        // never slide into view mid-animation and pop out at cleanup.
-        hiddenOffscreen.push(el);
-      }
-    }
-
-    if (collapse) {
-      setAttr(ws, "zia-recents-animating", "true");
-      setAttr(ws, "zia-recents-collapsed", "true");
-    }
-
-    if (!toAnimate.length) {
-      cleanup();
-      return;
-    }
-
-    for (const el of hiddenOffscreen) {
-      el.style.setProperty("display", "none", "important");
-    }
-
-    for (const { el, height, mT, mB } of toAnimate) {
-      const settled = settledItemStates.get(el);
-      const fromH = settled && Number.isFinite(settled.height) ? settled.height : collapse ? height : 0;
-      const fromOp = settled && Number.isFinite(settled.opacity) ? settled.opacity : collapse ? 1 : 0;
-      const fromMT = settled && Number.isFinite(settled.marginTop) ? settled.marginTop : collapse ? mT : 0;
-      const fromMB = settled && Number.isFinite(settled.marginBottom) ? settled.marginBottom : collapse ? mB : 0;
-      const toH = collapse ? 0 : height;
-      const toOp = collapse ? 0 : 1;
-      const toMT = collapse ? 0 : mT;
-      const toMB = collapse ? 0 : mB;
-
-      el.style.overflow = "hidden";
-      el.style.minHeight = "0px";
-      touchedEls.push(el);
+    const runTransformFade = (el, fromY, toY, fromOp, toOp, bouncePx = 0) => {
       activeItemEls.push(el);
       if (useBounce) {
+        const midY = toY + bouncePx;
         anims.push(
           el.animate(
             [
-              {
-                height: `${fromH}px`,
-                marginTop: `${fromMT}px`,
-                marginBottom: `${fromMB}px`,
-                opacity: String(fromOp),
-                offset: 0,
-                easing: "cubic-bezier(0.25, 1, 0.5, 1)",
-              },
-              {
-                height: `${toH}px`,
-                marginTop: `${toMT}px`,
-                marginBottom: `${toMB}px`,
-                opacity: String(toOp),
-                offset: FOLDER_ARRIVE,
-              },
-              {
-                height: `${toH}px`,
-                marginTop: `${toMT}px`,
-                marginBottom: `${toMB}px`,
-                opacity: String(toOp),
-                offset: 1,
-              },
+              { transform: `translateY(${fromY}px)`, opacity: String(fromOp), offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+              { transform: `translateY(${midY}px)`, opacity: String(toOp), offset: FOLDER_ARRIVE, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+              { transform: `translateY(${toY}px)`, opacity: String(toOp), offset: 1 },
             ],
             { duration: FOLDER_SPRING_MS, easing: "linear", fill: "forwards" }
           )
@@ -796,28 +795,59 @@
         anims.push(
           el.animate(
             [
-              { height: `${fromH}px`, marginTop: `${fromMT}px`, marginBottom: `${fromMB}px`, opacity: String(fromOp) },
-              { height: `${toH}px`, marginTop: `${toMT}px`, marginBottom: `${toMB}px`, opacity: String(toOp) },
+              { transform: `translateY(${fromY}px)`, opacity: String(fromOp) },
+              { transform: `translateY(${toY}px)`, opacity: String(toOp) },
             ],
             { duration: RECENTS_PLAIN_MS, easing: RECENTS_PLAIN_EASING, fill: "forwards" }
           )
         );
       }
+    };
+
+    // Visible non-selected items glide along the exact accordion trajectory:
+    // items above selectedChild collapse into anchorTop; items below collapse into anchorTop + selHeight.
+    // Because layout heights never change mid-animation, offscreen tabs remain offscreen below the fold
+    // with zero display:none frame teardown and zero per-frame layout reflow.
+    for (const { el, top } of visibleItems) {
+      const targetY = selectedChild && top > selTop ? anchorTop + selHeight : anchorTop;
+      const collapsedDy = targetY - top;
+      const settled = settledStates.get(el);
+      const fromY = settled ? settled.y : collapse ? 0 : collapsedDy;
+      const toY = collapse ? collapsedDy : 0;
+      const fromOp = settled ? settled.opacity : collapse ? 1 : 0;
+      const toOp = collapse ? 0 : 1;
+
+      el.style.pointerEvents = "none";
+      touchedEls.push(el);
+      runTransformFade(el, fromY, toY, fromOp, toOp, 0);
     }
 
-    if (useBounce) {
+    // Selected unpinned tab stays above fading siblings and glides smoothly to/from slot #1 (anchorTop)
+    // with the subtle spring overshoot bounce matching Pinned tabs.
+    if (selectedChild && selRect && selRect.height > 0) {
+      const collapsedDy = anchorTop - selRect.top;
+      const settled = settledStates.get(selectedChild);
+      let fromY;
+      let fromOp;
+      let toY;
+      let toOp;
+      if (selOnscreen || settled) {
+        fromY = settled ? settled.y : collapse ? 0 : collapsedDy;
+        toY = collapse ? collapsedDy : 0;
+        fromOp = settled ? settled.opacity : 1;
+        toOp = 1;
+      } else {
+        // Active tab is far offscreen below: gently glide into/out of anchorTop instead of flying 1500px.
+        fromY = collapse ? collapsedDy + 48 : collapsedDy;
+        toY = collapse ? collapsedDy : collapsedDy + 48;
+        fromOp = collapse ? 0 : 1;
+        toOp = collapse ? 1 : 0;
+      }
+      selectedChild.style.position = "relative";
+      selectedChild.style.zIndex = "2";
+      touchedEls.push(selectedChild);
       const bouncePx = collapse ? -FOLDER_CLOSE_BOUNCE_PX : FOLDER_OVERSHOOT_PX;
-      touchedEls.push(normalSection);
-      anims.push(
-        normalSection.animate(
-          [
-            { marginBottom: "0px", offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
-            { marginBottom: `${bouncePx}px`, offset: FOLDER_ARRIVE, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
-            { marginBottom: "0px", offset: 1 },
-          ],
-          { duration: FOLDER_SPRING_MS, easing: "linear" }
-        )
-      );
+      runTransformFade(selectedChild, fromY, toY, fromOp, toOp, bouncePx);
     }
 
     ws.__ziaRecentsAnim = { cancel: cleanup, token, itemEls: activeItemEls };

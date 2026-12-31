@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.271] — 2026-12-31
+
+### Performance
+- **GPU-only OMTA `Recents` collapse/expand + O(1) offscreen handling (`src/js/04-space-label.js`, `src/css/08-sidebar-details.css`):**
+  - Replaced per-frame `height`/`margin` layout reflows on `Recents` with pure GPU compositor (`transform: translateY(...)` + `opacity`) accordion animations along the exact same trajectory, keeping any active unpinned tab gliding smoothly into/out of slot #1 (and gently fading in/out when far offscreen).
+  - Added early-exit viewport scanning via `getBoundsWithoutFlushing` (stopping immediately past `vpBottom + 80` instead of walking hundreds of offscreen tabs), O(1) container collapse via `content-visibility: hidden; height: 0` when no unpinned tab is selected, and suppressed spurious `.tab-close-button` `rotate` CSS transitions on unhide during `[zia-recents-animating]`.
+  - Benchmarked on 150 unpinned tabs: locked 60/60 FPS (`16.67ms` avg/p95/max, `0.81–2.58ms` click), `0.00px` cleanup/reversal jump, 0 stragglers, and 0 console errors.
+
 ## [2.122.270] — 2026-12-31
 
 ### Fixed
