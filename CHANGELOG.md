@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.267] — 2026-12-31
+
+### Fixed
+- **Actually fix dragged tabs clipping below the last tab (`src/js/28-tab-dragging.js`, `src/css/05-tab-dragging.css`):** Sine loads `chrome.css` as a `USER_SHEET`, and Gecko ignores `::part()` selectors in `USER_SHEET`, so `v2.122.265`'s `::part(scrollbox)` rule never matched `<scrollbox part="scrollbox">`. Injected `zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing])::part(scrollbox) { overflow: visible !important; }` as a document author `<style>` (`#zia-drag-scrollbox-style`) and visually verified unclipped dragging in an isolated Zen instance.
+
 ## [2.122.266] — 2026-12-31
 
 ### Changed

@@ -25116,6 +25116,17 @@
     };
     patchWorkspaceMovingTabRule();
 
+    // Gecko ignores ::part() selectors in USER_SHEET (how Sine loads chrome.css),
+    // so inject the non-overflowing scrollbox unclip rule as an author <style> once
+    // to override xul.css's `scrollbox { overflow: hidden }` during tab drags.
+    if (!document.getElementById("zia-drag-scrollbox-style")) {
+      const style = document.createElementNS(XHTML_NS, "style");
+      style.id = "zia-drag-scrollbox-style";
+      style.textContent =
+        "zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing])::part(scrollbox) { overflow: visible !important; }";
+      document.documentElement.appendChild(style);
+    }
+
     const markDragScope = (moving) => {
       clearDragScope();
       const ws = moving?.closest?.("zen-workspace") || window.gZenWorkspaces?.activeWorkspaceElement || document.querySelector("zen-workspace[active]");
