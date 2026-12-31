@@ -71,16 +71,16 @@
    (a folder Zia's own opening holds is clipped by its height). */
 zen-folder[collapsed][has-active] > .tab-group-container,
 zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected], :has(.tabbrowser-tab[selected]))) > .tab-group-container:not([zia-folder-holding]),
-zen-workspace[collapsedpinnedtabs] .zen-workspace-pinned-tabs-section:not([zia-drag-section]):has(.tabbrowser-tab:is([selected], [visuallyselected])) {
+.zen-workspace-pinned-tabs-section:not([zia-drag-section]):has(.tabbrowser-tab:is([selected], [visuallyselected])) {
   --zia-glow-room: calc(-1 * (var(--zia-active-glow-blur) + var(--zia-active-glow-spread) + var(--zia-active-glow-reach)));
   overflow: visible !important;
   clip-path: inset(var(--zia-glow-room));
 }
 
-/* Growing back from nothing as a folder opens, a tab's name and icon
-   spilled out of it, so the tabs showed piled up for a moment */
+/* Growing back from nothing as a folder or pinned section opens, a tab's
+   name and icon spilled out of it, so the tabs showed piled up for a moment */
 :is(zen-folder, tab-group:not([split-view-group])) > .tab-group-container > .tabbrowser-tab:not([selected], [visuallyselected]),
-zen-workspace[collapsedpinnedtabs] .zen-workspace-pinned-tabs-section > .tabbrowser-tab:not([selected], [visuallyselected]) {
+.zen-workspace-pinned-tabs-section > .tabbrowser-tab:not([selected], [visuallyselected], [zia-dragging]) {
   overflow-y: clip;
 }
 

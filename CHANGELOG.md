@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.263] — 2026-12-31
+
+### Fixed
+- **Active pinned tab glow momentarily clipped while expanding `Pinned` (`src/css/05-tab-dragging.css`):** Dropped the `[collapsedpinnedtabs]` requirement from the `.zen-workspace-pinned-tabs-section` glow-room rule (matching folders) so `overflow: visible !important` also overrides Zen's inline `overflow-y: hidden` during `animateExpand`.
+
 ## [2.122.262] — 2026-12-31
 
 ### Fixed
