@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.259] — 2026-12-31
+
+### Changed
+- **Exact parity between `Recents` and Zen's `Pinned` collapse animation (`src/js/04-space-label.js`, `src/css/08-sidebar-details.css`):** Switched `Recents` and its chevron to Zen `ZenFolders.mjs`'s exact `240ms cubic-bezier(0.32, 0.72, 0, 1)` curve, full-opacity `marginTop` drawer slide with `overflow-y: clip` (`collapsedMarginOffset = 4px`) when no unpinned tab is selected, and smooth mid-flight reversal on rapid clicks.
+
 ## [2.122.258] — 2026-12-31
 
 ### Added

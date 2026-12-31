@@ -2855,8 +2855,12 @@
 
   // ---------- Interactive Collapsible "Pinned" & "Recents" Section Headers ----------
   let sectionHeadersBound = false;
+  // Match Zen's ZenFolders.mjs collapsible-pins animation exactly:
+  // 240ms, cubic-bezier(0.32, 0.72, 0, 1), marginTop slide with overflow-y: clip (no opacity fade)
+  // when no tab is selected, and per-item height+opacity glide when an active tab stays visible.
   const RECENTS_ANIM_MS = 240;
-  const RECENTS_ANIM_EASING = "cubic-bezier(0.42, 0, 0.58, 1)";
+  const RECENTS_ANIM_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+  const RECENTS_COLLAPSED_MARGIN_OFFSET = 4;
   const RECENTS_MAX_ANIM_ITEMS = 30;
 
   function isSelectedRecentsChild(el) {
@@ -2881,17 +2885,42 @@
       return;
     }
 
-    if (ws.__ziaRecentsAnim) {
-      ws.__ziaRecentsAnim.cancel();
-      ws.__ziaRecentsAnim = null;
-    }
-
     const normalSection = ws.querySelector(":scope .zen-workspace-normal-tabs-section");
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!normalSection || reducedMotion || typeof normalSection.animate !== "function") {
+      ws.__ziaRecentsAnim?.cancel();
+      ws.__ziaRecentsAnim = null;
       setAttr(ws, "zia-recents-animating", null);
       setAttr(ws, "zia-recents-collapsed", collapse ? "true" : null);
       return;
+    }
+
+    // Snapshot any mid-flight animation values (like ZenFolders.#settleAnimation) before canceling
+    // so rapid clicks reverse smoothly from the exact current position.
+    let settledMarginTop = null;
+    const settledItemStates = new Map();
+    if (ws.__ziaRecentsAnim) {
+      const prev = ws.__ziaRecentsAnim;
+      if (prev.topChild?.isConnected) {
+        const val = parseFloat(getComputedStyle(prev.topChild).marginTop);
+        if (Number.isFinite(val)) {
+          settledMarginTop = val;
+        }
+      }
+      if (prev.itemEls) {
+        for (const el of prev.itemEls) {
+          if (!el.isConnected) {
+            continue;
+          }
+          const cs = getComputedStyle(el);
+          settledItemStates.set(el, {
+            height: `${el.getBoundingClientRect().height}px`,
+            opacity: cs.opacity || "1",
+          });
+        }
+      }
+      prev.cancel();
+      ws.__ziaRecentsAnim = null;
     }
 
     const scrollbox = ws.querySelector(":scope .workspace-arrowscrollbox");
@@ -2901,7 +2930,7 @@
     const token = (ws.__ziaRecentsAnimToken || 0) + 1;
     ws.__ziaRecentsAnimToken = token;
 
-    // For expand, unhide first (with zia-recents-animating active) so we can measure natural sizes.
+    // For expand, unhide first (with zia-recents-animating active) so natural geometry is measurable.
     if (!collapse) {
       setAttr(ws, "zia-recents-animating", "true");
       setAttr(ws, "zia-recents-collapsed", null);
@@ -2921,6 +2950,8 @@
     const anims = [];
     const touchedEls = [];
     const hiddenOffscreen = [];
+    let activeTopChild = null;
+    const activeItemEls = [];
 
     const cleanup = () => {
       for (const anim of anims) {
@@ -2930,9 +2961,9 @@
       }
       for (const el of touchedEls) {
         el.style.removeProperty("overflow");
+        el.style.removeProperty("overflow-y");
         el.style.removeProperty("height");
         el.style.removeProperty("min-height");
-        el.style.removeProperty("max-height");
         el.style.removeProperty("padding-bottom");
         el.style.removeProperty("margin-top");
         el.style.removeProperty("opacity");
@@ -2947,23 +2978,48 @@
     };
 
     if (!hasSelected) {
-      // Whole section collapses/expands as a single clipped block (fast even with thousands of tabs).
-      const sectionRect = normalSection.getBoundingClientRect();
-      const clampedH = Math.min(Math.max(sectionRect.height, 0), vpHeight + 120);
-      if (clampedH < 1) {
-        setAttr(ws, "zia-recents-animating", null);
+      // Exact Zen collapsible-pins drawer slide: overflow-y: clip + negative marginTop on the
+      // topmost child at full 100% opacity, with offscreen clipping on huge workspaces.
+      normalSection.style.setProperty("overflow-y", "clip", "important");
+      normalSection.style.setProperty("padding-bottom", "0px", "important");
+      touchedEls.push(normalSection);
+
+      let topChild = null;
+      let minTop = Infinity;
+      const measuredRects = [];
+      for (const el of directChildren) {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0) {
+          measuredRects.push({ el, r });
+          if (r.top < minTop) {
+            minTop = r.top;
+            topChild = el;
+          }
+        }
+      }
+
+      if (!topChild) {
+        cleanup();
         setAttr(ws, "zia-recents-collapsed", collapse ? "true" : null);
         return;
       }
 
-      let topChild = null;
-      let minTop = Infinity;
-      for (const el of directChildren) {
-        const r = el.getBoundingClientRect();
-        if (r.height > 0 && r.top < minTop) {
-          minTop = r.top;
-          topChild = el;
+      const rawHeight = normalSection.getBoundingClientRect().height;
+      if (rawHeight > vpHeight + 80) {
+        const cutoffBottom = vpRect.bottom + 80;
+        for (const { el, r } of measuredRects) {
+          if (el !== topChild && r.top > cutoffBottom) {
+            el.style.display = "none";
+            hiddenOffscreen.push(el);
+          }
         }
+      }
+
+      const collapsedShift = normalSection.getBoundingClientRect().height + RECENTS_COLLAPSED_MARGIN_OFFSET;
+      if (collapsedShift <= RECENTS_COLLAPSED_MARGIN_OFFSET) {
+        cleanup();
+        setAttr(ws, "zia-recents-collapsed", collapse ? "true" : null);
+        return;
       }
 
       if (collapse) {
@@ -2971,39 +3027,25 @@
         setAttr(ws, "zia-recents-collapsed", "true");
       }
 
-      const slidePx = Math.min(clampedH, 56);
-      normalSection.style.overflow = "hidden";
-      normalSection.style.paddingBottom = "0px";
-      touchedEls.push(normalSection);
+      const fromMargin =
+        settledMarginTop !== null
+          ? Math.max(-collapsedShift, Math.min(0, settledMarginTop))
+          : collapse
+            ? 0
+            : -collapsedShift;
+      const toMargin = collapse ? -collapsedShift : 0;
 
+      activeTopChild = topChild;
+      touchedEls.push(topChild);
       anims.push(
-        normalSection.animate(
-          collapse
-            ? [
-                { height: `${clampedH}px`, opacity: 1 },
-                { height: "0px", opacity: 0 },
-              ]
-            : [
-                { height: "0px", opacity: 0 },
-                { height: `${clampedH}px`, opacity: 1 },
-              ],
+        topChild.animate(
+          [{ marginTop: `${fromMargin}px` }, { marginTop: `${toMargin}px` }],
           { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
         )
       );
-
-      if (topChild) {
-        touchedEls.push(topChild);
-        anims.push(
-          topChild.animate(
-            collapse
-              ? [{ marginTop: "0px" }, { marginTop: `${-slidePx}px` }]
-              : [{ marginTop: `${-slidePx}px` }, { marginTop: "0px" }],
-            { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
-          )
-        );
-      }
     } else {
-      // Selected unpinned tab stays visible while visible non-selected siblings glide closed/open around it.
+      // Exact ZenFolders active-tab branch: non-selected siblings glide height + opacity
+      // smoothly around the active unpinned tab with the same 240ms spring curve.
       const toAnimate = [];
       for (const el of directChildren) {
         if (isSelectedRecentsChild(el)) {
@@ -3036,27 +3078,29 @@
       }
 
       for (const { el, height } of toAnimate) {
+        const settled = settledItemStates.get(el);
+        const fromHeight = settled ? settled.height : collapse ? `${height}px` : "0px";
+        const fromOpacity = settled ? settled.opacity : collapse ? "1" : "0";
+        const toHeight = collapse ? "0px" : `${height}px`;
+        const toOpacity = collapse ? "0" : "1";
+
         el.style.overflow = "hidden";
         el.style.minHeight = "0px";
         touchedEls.push(el);
+        activeItemEls.push(el);
         anims.push(
           el.animate(
-            collapse
-              ? [
-                  { height: `${height}px`, opacity: 1 },
-                  { height: "0px", opacity: 0 },
-                ]
-              : [
-                  { height: "0px", opacity: 0 },
-                  { height: `${height}px`, opacity: 1 },
-                ],
+            [
+              { height: fromHeight, opacity: fromOpacity },
+              { height: toHeight, opacity: toOpacity },
+            ],
             { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
           )
         );
       }
     }
 
-    ws.__ziaRecentsAnim = { cancel: cleanup, token };
+    ws.__ziaRecentsAnim = { cancel: cleanup, token, topChild: activeTopChild, itemEls: activeItemEls };
     Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
       if (ws.__ziaRecentsAnimToken === token) {
         cleanup();
