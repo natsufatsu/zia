@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.254] — 2026-12-31
+
+### Fixed
+- **Cleaned up the "Ask Zia" Chat sticker icon in the Add popover (`src/js/28z-chat-pane.js`, `src/css/28z-chat-pane.css`):** Replaced the lumpy hand-drawn bezier bubble with a crisp Dia-style geometric capsule tilted at `8.5°` with a curved bottom-right speech tail, solid white sticker border, and bolder centered `"Ask Zia"` label.
+
 ## [2.122.253] — 2026-12-31
 
 ### Fixed

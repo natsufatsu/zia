@@ -4241,24 +4241,26 @@
   function makeChatStickerSvg() {
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("class", "zia-chat-sticker-svg");
-    svg.setAttribute("viewBox", "0 0 92 64");
-    svg.setAttribute("width", "74");
+    svg.setAttribute("viewBox", "0 0 98 68");
+    svg.setAttribute("width", "76");
     svg.setAttribute("height", "52");
     svg.setAttribute("aria-hidden", "true");
+    const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("transform", "rotate(8.5 49 32)");
     const bubblePath = document.createElementNS(SVG_NS, "path");
     bubblePath.setAttribute(
       "d",
-      "M20 11 C40 8 60 9 74 13 C82 15.5 85 22 84 30 C83 38 78 44 68 46 L69 54 C69 55.8 67 56.6 65.6 55.4 L56 47.2 C42 48.2 28 47.4 17 44.5 C9.5 42.5 7 36.5 7.5 28 C8 19.5 11.5 12.2 20 11 Z"
+      "M 27 11 H 71 A 18.5 18.5 0 0 1 77.2 46.9 C 76.2 50.8 78.6 53.8 81.2 55.4 C 75.8 55.8 70.0 53.4 66.8 48.0 H 27 A 18.5 18.5 0 0 1 27 11 Z"
     );
     bubblePath.setAttribute("class", "zia-chat-sticker-bubble");
     const stickerText = document.createElementNS(SVG_NS, "text");
-    stickerText.setAttribute("x", "46");
-    stickerText.setAttribute("y", "33");
+    stickerText.setAttribute("x", "49");
+    stickerText.setAttribute("y", "34.5");
     stickerText.setAttribute("text-anchor", "middle");
-    stickerText.setAttribute("transform", "rotate(3 46 31)");
     stickerText.setAttribute("class", "zia-chat-sticker-label");
     stickerText.textContent = "Ask Zia";
-    svg.append(bubblePath, stickerText);
+    group.append(bubblePath, stickerText);
+    svg.append(group);
     return svg;
   }
 

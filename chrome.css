@@ -14041,16 +14041,17 @@ zen-workspace-creation {
 
 .zia-chat-sticker-bubble {
   fill: color-mix(in srgb, var(--zia-chat-accent, #a83c54) 76%, #4a1e2a);
-  stroke: rgba(255, 255, 255, 0.94);
-  stroke-width: 2.8px;
+  stroke: #ffffff;
+  stroke-width: 2.7px;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .zia-chat-sticker-label {
-  fill: rgba(255, 255, 255, 0.95);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  fill: #ffffff;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 
 .zia-add-pin-badge {
