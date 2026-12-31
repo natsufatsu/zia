@@ -197,12 +197,20 @@
     }
     // Opening, the margin goes a little past 0; closing, a little past shut, so the
     // rows below rise past their place and drop back.
+    // Pinned-tabs section (spaceStart) has no 1px glass-folder border outline, so use
+    // native full-refresh-rate WAAPI interpolation instead of quantized pixelSteps.
     const past = pastEnd(from, to);
     return {
       from,
       to,
       closing,
-      keyframes: pixelSteps("marginTop", [[0, from, EASE_OUT], [0.62, past, EASE_IN_OUT], [1, to]], FOLDER_SPRING_MS, to),
+      keyframes: spaceStart
+        ? [
+            { marginTop: `${from}px`, offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { marginTop: `${past}px`, offset: 0.62, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+            { marginTop: `${to}px`, offset: 1 },
+          ]
+        : pixelSteps("marginTop", [[0, from, EASE_OUT], [0.62, past, EASE_IN_OUT], [1, to]], FOLDER_SPRING_MS, to),
       options: { ...options, duration: FOLDER_SPRING_MS, easing: "linear" },
     };
   }
@@ -459,44 +467,71 @@
     if (!bounceOn()) {
       return null;
     }
-    const count = Math.max(2, Math.ceil((FOLDER_SPRING_MS / 1000) * STEPS_PER_SECOND));
-    const frames = [];
-    for (let i = 0; i <= count; i++) {
-      const offset = i / count;
-      const k = offset >= FOLDER_ARRIVE ? 1 : EASE_OUT(offset / FOLDER_ARRIVE);
-      const frame = { offset, easing: "steps(1, end)" };
+    const isCollapsiblePins = motion.group?.localName === "zen-workspace-collapsible-pins";
+    let frames;
+    if (isCollapsiblePins) {
+      const f0 = { offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" };
+      const fMid = { offset: FOLDER_ARRIVE };
+      const fEnd = { offset: 1 };
       for (const track of tracks) {
         if (track.hold !== undefined) {
-          frame[track.prop] = i === count ? track.end : track.hold;
-          continue;
+          f0[track.prop] = track.hold;
+          fMid[track.prop] = track.hold;
+          fEnd[track.prop] = track.end;
+        } else {
+          f0[track.prop] = `${track.from}${track.unit}`;
+          fMid[track.prop] = `${track.to}${track.unit}`;
+          fEnd[track.prop] = track.end !== undefined ? track.end : `${track.to}${track.unit}`;
         }
-        if (track.end !== undefined && i === count) {
-          frame[track.prop] = track.end;
-          continue;
-        }
-        let value = track.from + (track.to - track.from) * k;
-        if (track.unit) {
-          value = track.to + Math.round((value - track.to) * scale) / scale;
-        }
-        frame[track.prop] = `${value}${track.unit}`;
       }
-      frames.push(frame);
+      frames = [f0, fMid, fEnd];
+    } else {
+      const count = Math.max(2, Math.ceil((FOLDER_SPRING_MS / 1000) * STEPS_PER_SECOND));
+      frames = [];
+      for (let i = 0; i <= count; i++) {
+        const offset = i / count;
+        const k = offset >= FOLDER_ARRIVE ? 1 : EASE_OUT(offset / FOLDER_ARRIVE);
+        const frame = { offset, easing: "steps(1, end)" };
+        for (const track of tracks) {
+          if (track.hold !== undefined) {
+            frame[track.prop] = i === count ? track.end : track.hold;
+            continue;
+          }
+          if (track.end !== undefined && i === count) {
+            frame[track.prop] = track.end;
+            continue;
+          }
+          let value = track.from + (track.to - track.from) * k;
+          if (track.unit) {
+            value = track.to + Math.round((value - track.to) * scale) / scale;
+          }
+          frame[track.prop] = `${value}${track.unit}`;
+        }
+        frames.push(frame);
+      }
+      delete frames.at(-1).easing;
     }
-    delete frames.at(-1).easing;
+    const bouncePx = motion.closing ? -FOLDER_CLOSE_BOUNCE_PX : FOLDER_OVERSHOOT_PX;
     const bounce = motion.bounced
       ? null
       : {
           container,
-          keyframes: pixelSteps(
-            "marginBottom",
-            [
-              [0, 0, EASE_OUT],
-              [FOLDER_ARRIVE, motion.closing ? -FOLDER_CLOSE_BOUNCE_PX : FOLDER_OVERSHOOT_PX, EASE_IN_OUT],
-              [1, 0],
-            ],
-            FOLDER_SPRING_MS,
-            0
-          ),
+          keyframes: isCollapsiblePins
+            ? [
+                { marginBottom: "0px", offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+                { marginBottom: `${bouncePx}px`, offset: FOLDER_ARRIVE, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+                { marginBottom: "0px", offset: 1 },
+              ]
+            : pixelSteps(
+                "marginBottom",
+                [
+                  [0, 0, EASE_OUT],
+                  [FOLDER_ARRIVE, bouncePx, EASE_IN_OUT],
+                  [1, 0],
+                ],
+                FOLDER_SPRING_MS,
+                0
+              ),
         };
     motion.bounced = true;
     return {

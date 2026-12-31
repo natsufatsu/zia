@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.260] — 2026-12-31
+
+### Fixed
+- **Full-FPS native spring parity between `Pinned` and `Recents` (`src/js/04-space-label.js`, `src/js/06-tab-animations-and-folder-bounce.js`, `src/css/08-sidebar-details.css`):**
+  - Replaced `pixelSteps` (`steps(1, end)` quantized keyframes that made `Pinned` feel lower-FPS on high-refresh displays) on `Pinned` (`space-fake-collapsible-start` / `zen-workspace-collapsible-pins`, which have no 1px glass-folder border) with smooth native WAAPI `cubic-bezier` 3-keyframe springs (`420ms`, `0.62` arrival, `2px`/`1.5px` overshoot).
+  - Updated `Recents` to use the exact same smooth `420ms` native spring (and Zen's `240ms` curve when `zia.folders.bounce` is off), so both sections now animate identically at full native refresh rate.
+
 ## [2.122.259] — 2026-12-31
 
 ### Changed
