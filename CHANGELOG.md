@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.253] — 2026-12-31
+
+### Fixed
+- **Opaque white backgrounds on Zia Chat context icon tiles (`chat/chat.css`):** Changed `.context-icon-tile` and `.hp-icon-tile` backgrounds from translucent `rgba(255, 255, 255, 0.92)` / `0.98` to solid `#ffffff` so overlapping favicon tiles don't bleed through each other.
+
 ## [2.122.252] — 2026-12-31
 
 ### Improved
