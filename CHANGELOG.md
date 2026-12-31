@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.269] — 2026-12-31
+
+### Fixed
+- **Top scroll divider line staying stuck above `Pinned ›` when scrolling back up (`src/js/04-space-label.js`):** Wrapped each workspace's `scrollbox._getScrollableElements()` (`patchWorkspaceScrollableElements`) to exclude collapsed pinned items sitting at negative `marginTop` above the scrollbox top (and hidden collapsed `Recents` items) and prepend `.zia-pinned-header` when visible, so `arrowscrollbox` accurately sets `scrolledtostart="true"` at `scrollTop === 0` and hides the top divider line cleanly.
+
 ## [2.122.268] — 2026-12-31
 
 ### Fixed

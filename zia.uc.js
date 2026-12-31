@@ -3089,9 +3089,54 @@
     return btn;
   }
 
+  function patchWorkspaceScrollableElements(ws) {
+    const scrollbox = ws?.scrollbox || ws?.querySelector?.(":scope > .workspace-arrowscrollbox");
+    if (!scrollbox || typeof scrollbox._getScrollableElements !== "function" || scrollbox._getScrollableElements.__ziaPatched) {
+      return;
+    }
+    const origGetScrollable = scrollbox._getScrollableElements.bind(scrollbox);
+    const wrapped = () => {
+      let els = origGetScrollable();
+      if (ws.hasAttribute("collapsedpinnedtabs")) {
+        const pinnedSec = ws.pinnedTabsContainer || ws.querySelector(":scope .zen-workspace-pinned-tabs-section");
+        if (pinnedSec) {
+          // Collapsed pinned items are shifted above the scrollbox top via negative marginTop,
+          // which makes arrowscrollbox's isAtEdge(elements[0], true) return false even at scrollTop === 0
+          // and leaves Zen's top overflow divider line stuck visible.
+          els = els.filter((el) => {
+            if (!pinnedSec.contains(el)) {
+              return true;
+            }
+            if (el.classList?.contains("pinned-tabs-container-separator")) {
+              return true;
+            }
+            if (el.classList?.contains("tabbrowser-tab")) {
+              return el.hasAttribute("visuallyselected") || el.selected;
+            }
+            return !!el.querySelector?.(".tabbrowser-tab:is([visuallyselected], [selected])");
+          });
+        }
+      }
+      if (ws.hasAttribute("zia-recents-collapsed")) {
+        const normalSec = ws.tabsContainer || ws.querySelector(":scope .zen-workspace-normal-tabs-section");
+        if (normalSec) {
+          els = els.filter((el) => !normalSec.contains(el) || isSelectedRecentsChild(el));
+        }
+      }
+      const header = ws.querySelector(":scope .zia-pinned-header");
+      if (header && ws.hasAttribute("haspinnedtabs") && document.documentElement.getAttribute("zen-sidebar-expanded") === "true") {
+        els = [header, ...els];
+      }
+      return els;
+    };
+    wrapped.__ziaPatched = true;
+    scrollbox._getScrollableElements = wrapped;
+  }
+
   function syncSidebarSectionHeaders() {
     const workspaces = document.querySelectorAll("zen-workspace");
     for (const ws of workspaces) {
+      patchWorkspaceScrollableElements(ws);
       const pinnedSection = ws.querySelector(":scope .zen-workspace-pinned-tabs-section");
       if (pinnedSection?.parentNode) {
         const prev = pinnedSection.previousElementSibling;
