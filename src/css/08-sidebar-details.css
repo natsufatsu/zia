@@ -201,8 +201,12 @@
 
 /* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/groups
    (keeping any active selected unpinned tab visible, matching Zen's collapsible pins).
-   Held off while [zia-recents-animating] runs the 240ms collapse/expand transition. */
+   Held off while [zia-recents-animating] runs the collapse/expand transition. */
 :root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed]:not([zia-recents-animating]) .zen-workspace-normal-tabs-section {
+  &:not(:has(.tabbrowser-tab[visuallyselected])) {
+    padding-bottom: 0 !important;
+  }
+
   & > #tabbrowser-arrowscrollbox-periphery,
   & > .tabbrowser-tab:not([visuallyselected]),
   & > :is(tab-group, zen-folder):not(:has(.tabbrowser-tab[visuallyselected])) {

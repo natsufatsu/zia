@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.266] — 2026-12-31
+
+### Changed
+- **Unified per-item shrink + fade collapse/expand animation across both `Pinned` and `Recents` (`src/js/04-space-label.js`, `src/js/06-tab-animations-and-folder-bounce.js`, `src/css/08-sidebar-details.css`):** Both `Pinned` and `Recents` now always use the exact same smooth per-item `height + opacity` shrink/expand spring (`420ms` native `cubic-bezier` with `0.62` arrival + bounce when `zia.folders.bounce` is on, or Zen's `240ms` curve when off) whether a tab inside the section is selected or not, while still keeping any active tab visible and working with Glass Folders either on or off.
+
 ## [2.122.265] — 2026-12-31
 
 ### Fixed
