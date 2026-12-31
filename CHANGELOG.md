@@ -4,6 +4,17 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.256] — 2026-12-31
+
+### Added
+- **Dia-style Space Switcher dropdown on workspace icon click (`src/js/04-space-label.js`, `src/css/03-space-label.css`):**
+  - Left-clicking the workspace indicator/icon now opens a native `<menupopup>` (`#zia-space-switcher-popup` — native Tahoe Liquid Glass on macOS) listing every Zen Space with colored theme dots, active checkmark, `New Space…`, `Change Theme…`, and `Space Settings`, instead of collapsing pinned tabs.
+  - Hid Zen's old collapse chevron on `.zen-current-workspace-indicator`.
+- **Interactive collapsible `Pinned` and `Recents` section headers with hover chevron (`src/js/04-space-label.js`, `src/css/08-sidebar-details.css`, `src/css/23-light-spaces.css`):**
+  - Replaced the static CSS `::before` labels with clickable `<button class="zia-section-header">` controls (`Pinned` sibling before `.zen-workspace-pinned-tabs-section` so Zen's `checkPinsExistence()` child count stays untouched; `Recents` inside `.pinned-tabs-container-separator` beside hover `Clear`).
+  - Hovering `Pinned` or `Recents` reveals a subtle `⌄` chevron; clicking collapses/expands the section (`ws.collapsiblePins.toggle()` for `Pinned`, `zia-recents-collapsed` with auto-expand on `TabOpen` for `Recents`) and rotates the chevron to `›` while collapsed.
+  - Fixed `Pinned` showing in workspaces that only have Essentials (now strictly gated on `zen-workspace[haspinnedtabs]`) and aligned both headers flush with `+ New Tab` and the tab icon column.
+
 ## [2.122.255] — 2026-12-31
 
 ### Added

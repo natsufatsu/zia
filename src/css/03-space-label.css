@@ -37,6 +37,10 @@
       pointer-events: auto !important;
     }
 
+    & > #zia-space-label {
+      cursor: pointer !important;
+    }
+
     & > #zia-space-label:hover,
     &:has(> .zen-current-workspace-indicator-stack:hover) > #zia-space-label {
       background-color: var(--zia-space-pill-bg) !important;
@@ -69,21 +73,14 @@
   }
 }
 
-:root[zen-sidebar-expanded] #zia-workspace-slot[collapsedpinnedtabs] > .zen-current-workspace-indicator {
-  .zen-current-workspace-indicator-stack:not([zen-emoji-open="true"]) {
-    .zen-current-workspace-indicator-chevron {
-      display: flex;
-      opacity: 1;
-    }
-
-    .zen-current-workspace-indicator-icon {
-      display: none;
-    }
-  }
+/* Clicking the workspace indicator now opens the Space Switcher dropdown instead
+   of collapsing pinned tabs, so never swap its icon for Zen's collapse chevron. */
+.zen-current-workspace-indicator .zen-current-workspace-indicator-chevron {
+  display: none !important;
 }
 
-:root[zen-sidebar-expanded] #zia-workspace-slot[collapsedpinnedtabs] .zen-current-workspace-indicator-chevron {
-  transform: rotate(0deg);
+.zen-current-workspace-indicator-stack:not([no-icon="true"]) .zen-current-workspace-indicator-icon {
+  display: flex !important;
 }
 
 /* Optional: the space's icon only, its name hidden. The top row is as wide

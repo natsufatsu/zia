@@ -388,7 +388,7 @@
     background: rgba(0, 0, 0, 0.12) !important;
   }
 
-  & :is(.zen-workspace-pinned-tabs-section, .pinned-tabs-container-separator, .zen-workspace-normal-tabs-section)::before {
+  & .zia-section-header {
     color: var(--zia-sidebar-ink) !important;
   }
 

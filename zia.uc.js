@@ -2359,7 +2359,10 @@
     for (const type of ["ZenWorkspacesUIUpdate", "ZenWorkspaceDataChanged", "AfterWorkspacesSessionRestore"]) {
       window.addEventListener(type, () => {
         prewarmSpaceSvgs();
-        setTimeout(placeWorkspaceIndicator, 0);
+        setTimeout(() => {
+          placeWorkspaceIndicator();
+          syncSidebarSectionHeaders();
+        }, 0);
       });
     }
 
@@ -2385,11 +2388,17 @@
     });
     prewarmSpaceSvgs();
     placeWorkspaceIndicator();
+    installWorkspaceSwitcherDropdown();
+    installSidebarSectionHeaders();
     setTimeout(() => {
       prewarmSpaceSvgs();
       placeWorkspaceIndicator();
+      syncSidebarSectionHeaders();
     }, 500);
-    setTimeout(placeWorkspaceIndicator, 2000);
+    setTimeout(() => {
+      placeWorkspaceIndicator();
+      syncSidebarSectionHeaders();
+    }, 2000);
   }
 
   function syncSpaceLabel(indicator) {
@@ -2662,6 +2671,273 @@
       spaceAttrObserver.observe(space, { attributes: true, attributeFilter: MIRRORED_SPACE_ATTRS });
     }
     setFlag("zia-workspace-slot", !!indicator);
+  }
+
+  // ---------- Native Dia-style Space Switcher dropdown on workspace icon click ----------
+  let spaceSwitcherPopup = null;
+  let spaceSwitcherBound = false;
+  let lastSpacePopupHiddenAt = 0;
+
+  function spaceDotSvgDataUri(ws) {
+    let fill = "rgba(155, 162, 178, 0.9)";
+    try {
+      const colors = ws?.theme?.gradientColors;
+      if (Array.isArray(colors) && colors.length) {
+        const primary = colors.find((c) => c?.isPrimary) || colors[0];
+        if (Array.isArray(primary?.c) && primary.c.length >= 3) {
+          fill = `rgb(${Math.round(primary.c[0])},${Math.round(primary.c[1])},${Math.round(primary.c[2])})`;
+        } else if (typeof primary?.c === "string" && primary.c.trim()) {
+          fill = primary.c.trim();
+        }
+      }
+    } catch {}
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.8" fill="${fill}"/></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function getWorkspacesSync() {
+    try {
+      const direct = window.gZenWorkspaces?.getWorkspaces?.();
+      if (Array.isArray(direct) && direct.length) {
+        return direct;
+      }
+      const cached = window.gZenWorkspaces?._workspaceCache?.workspaces;
+      if (Array.isArray(cached) && cached.length) {
+        return cached;
+      }
+    } catch {}
+    return [];
+  }
+
+  function populateSpaceSwitcherPopup(popup) {
+    popup.replaceChildren();
+    const workspaces = getWorkspacesSync();
+    const activeId = window.gZenWorkspaces?.activeWorkspace || "";
+    const blank = /^[\s\u200b-\u200f\u2060\ufe00-\ufe0f]+|[\s\u200b-\u200f\u2060\ufe00-\ufe0f]+$/gu;
+
+    for (const ws of workspaces) {
+      if (!ws?.uuid) {
+        continue;
+      }
+      const item = document.createXULElement("menuitem");
+      item.setAttribute("type", "checkbox");
+      item.className = "menuitem-iconic zia-space-menu-item";
+      const cleanName = (ws.name || "Space").replace(blank, "") || "Space";
+      item.setAttribute("label", cleanName);
+      item.setAttribute("image", spaceDotSvgDataUri(ws));
+      if (ws.uuid === activeId) {
+        item.setAttribute("checked", "true");
+      }
+      item.addEventListener("command", () => {
+        try {
+          if (ws.uuid !== window.gZenWorkspaces?.activeWorkspace) {
+            window.gZenWorkspaces?.changeWorkspaceWithID?.(ws.uuid);
+          }
+        } catch (err) {
+          noteError("space switcher: change workspace", err);
+        }
+      });
+      popup.appendChild(item);
+    }
+
+    const newItem = document.createXULElement("menuitem");
+    newItem.setAttribute("label", "New Space\u2026");
+    newItem.addEventListener("command", () => {
+      try {
+        const cmd = document.getElementById("cmd_zenOpenWorkspaceCreation");
+        if (cmd) {
+          cmd.doCommand();
+        } else {
+          window.gZenWorkspaces?.openWorkspaceCreation?.();
+        }
+      } catch (err) {
+        noteError("space switcher: new space", err);
+      }
+    });
+    popup.appendChild(newItem);
+
+    popup.appendChild(document.createXULElement("menuseparator"));
+
+    const themeItem = document.createXULElement("menuitem");
+    themeItem.setAttribute("label", "Change Theme\u2026");
+    themeItem.addEventListener("command", () => {
+      try {
+        document.getElementById("cmd_zenOpenZenThemePicker")?.doCommand();
+      } catch (err) {
+        noteError("space switcher: theme picker", err);
+      }
+    });
+    popup.appendChild(themeItem);
+
+    const settingsItem = document.createXULElement("menuitem");
+    settingsItem.setAttribute("label", "Space Settings");
+    settingsItem.addEventListener("command", () => {
+      try {
+        const manageCmd = Services.prefs.getBoolPref("zen.library.enabled", false)
+          ? document.getElementById("cmd_zenManageWorkspaces")
+          : null;
+        const routeCmd = document.getElementById("cmd_zenOpenSpaceRoutingSettings");
+        if (manageCmd) {
+          manageCmd.doCommand();
+        } else if (routeCmd) {
+          routeCmd.doCommand();
+        } else if (typeof window.openPreferences === "function") {
+          window.openPreferences("paneZenLooks");
+        }
+      } catch (err) {
+        noteError("space switcher: settings", err);
+      }
+    });
+    popup.appendChild(settingsItem);
+  }
+
+  function ensureSpaceSwitcherPopup() {
+    if (spaceSwitcherPopup?.isConnected) {
+      return spaceSwitcherPopup;
+    }
+    const popupSet = document.getElementById("mainPopupSet") || root;
+    const popup = document.createXULElement("menupopup");
+    popup.id = "zia-space-switcher-popup";
+    popup.addEventListener("popupshowing", (ev) => {
+      if (ev.target === popup) {
+        populateSpaceSwitcherPopup(popup);
+      }
+    });
+    popup.addEventListener("popuphidden", (ev) => {
+      if (ev.target === popup) {
+        lastSpacePopupHiddenAt = performance.now();
+      }
+    });
+    popupSet.appendChild(popup);
+    spaceSwitcherPopup = popup;
+    return popup;
+  }
+
+  function installWorkspaceSwitcherDropdown() {
+    if (spaceSwitcherBound) {
+      return;
+    }
+    spaceSwitcherBound = true;
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (event.button !== 0) {
+          return;
+        }
+        const indicator = event.target?.closest?.(".zen-current-workspace-indicator");
+        if (!indicator) {
+          return;
+        }
+        if (event.target?.closest?.(".zen-workspaces-actions, .zen-workspace-move-tabs-button")) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        const popup = ensureSpaceSwitcherPopup();
+        if (popup.state === "open" || popup.state === "showing") {
+          popup.hidePopup();
+          return;
+        }
+        if (performance.now() - lastSpacePopupHiddenAt < 180) {
+          return;
+        }
+        const anchor = indicator.querySelector("#zia-space-label") || indicator;
+        try {
+          popup.openPopup(anchor, "after_start", 0, 4, false, false);
+        } catch (err) {
+          noteError("space switcher: open popup", err);
+        }
+      },
+      true
+    );
+  }
+
+  // ---------- Interactive Collapsible "Pinned" & "Recents" Section Headers ----------
+  let sectionHeadersBound = false;
+
+  function makeSectionChevronSvg() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "zia-section-chevron");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("width", "11");
+    svg.setAttribute("height", "11");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M2.5 4.25 L6 7.75 L9.5 4.25");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function makeSectionHeaderButton(label, extraClass, onClick) {
+    const btn = document.createElementNS(XHTML_NS, "button");
+    btn.type = "button";
+    btn.className = `zia-section-header ${extraClass}`;
+    const span = document.createElementNS(XHTML_NS, "span");
+    span.textContent = label;
+    btn.append(span, makeSectionChevronSvg());
+    btn.addEventListener("click", (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    return btn;
+  }
+
+  function syncSidebarSectionHeaders() {
+    const workspaces = document.querySelectorAll("zen-workspace");
+    for (const ws of workspaces) {
+      const pinnedSection = ws.querySelector(":scope .zen-workspace-pinned-tabs-section");
+      if (pinnedSection?.parentNode) {
+        const prev = pinnedSection.previousElementSibling;
+        if (!prev || !prev.classList.contains("zia-pinned-header")) {
+          // Insert as a sibling BEFORE pinnedTabsContainer so pinnedTabsContainer.children.length
+          // is never altered (ZenSpace.checkPinsExistence depends on that exact count).
+          const pinnedBtn = makeSectionHeaderButton("Pinned", "zia-pinned-header", () => {
+            try {
+              ws.collapsiblePins?.toggle?.();
+            } catch (err) {
+              noteError("section header: toggle pinned", err);
+            }
+          });
+          pinnedSection.before(pinnedBtn);
+        }
+      }
+      const sep = pinnedSection?.querySelector(":scope > .pinned-tabs-container-separator");
+      if (sep && !sep.querySelector(":scope > .zia-recents-header")) {
+        const recentsBtn = makeSectionHeaderButton("Recents", "zia-recents-header", () => {
+          ws.toggleAttribute("zia-recents-collapsed");
+        });
+        sep.prepend(recentsBtn);
+      }
+    }
+  }
+
+  function installSidebarSectionHeaders() {
+    syncSidebarSectionHeaders();
+    if (sectionHeadersBound) {
+      return;
+    }
+    sectionHeadersBound = true;
+    // Auto-expand Recents when a new unpinned tab opens in a collapsed workspace
+    gBrowser.tabContainer.addEventListener("TabOpen", (event) => {
+      const tab = event.target;
+      if (!tab || tab.pinned || tab.hasAttribute("zen-essential")) {
+        return;
+      }
+      const ws = tab.closest?.("zen-workspace") || window.gZenWorkspaces?.activeWorkspaceElement;
+      if (ws?.hasAttribute("zia-recents-collapsed")) {
+        ws.removeAttribute("zia-recents-collapsed");
+      }
+    });
   }
 
   // ---------- Zen's sidebar button, at the start of the toolbar

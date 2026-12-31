@@ -2029,6 +2029,10 @@
       pointer-events: auto !important;
     }
 
+    & > #zia-space-label {
+      cursor: pointer !important;
+    }
+
     & > #zia-space-label:hover,
     &:has(> .zen-current-workspace-indicator-stack:hover) > #zia-space-label {
       background-color: var(--zia-space-pill-bg) !important;
@@ -2061,21 +2065,14 @@
   }
 }
 
-:root[zen-sidebar-expanded] #zia-workspace-slot[collapsedpinnedtabs] > .zen-current-workspace-indicator {
-  .zen-current-workspace-indicator-stack:not([zen-emoji-open="true"]) {
-    .zen-current-workspace-indicator-chevron {
-      display: flex;
-      opacity: 1;
-    }
-
-    .zen-current-workspace-indicator-icon {
-      display: none;
-    }
-  }
+/* Clicking the workspace indicator now opens the Space Switcher dropdown instead
+   of collapsing pinned tabs, so never swap its icon for Zen's collapse chevron. */
+.zen-current-workspace-indicator .zen-current-workspace-indicator-chevron {
+  display: none !important;
 }
 
-:root[zen-sidebar-expanded] #zia-workspace-slot[collapsedpinnedtabs] .zen-current-workspace-indicator-chevron {
-  transform: rotate(0deg);
+.zen-current-workspace-indicator-stack:not([no-icon="true"]) .zen-current-workspace-indicator-icon {
+  display: flex !important;
 }
 
 /* Optional: the space's icon only, its name hidden. The top row is as wide
@@ -5614,45 +5611,93 @@ zen-split-fake-tab {
   background: rgba(255, 255, 255, 0.13) !important;
 }
 
-/* Dia-style sidebar section headers ("Pinned" and "Recents") when expanded */
-:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section:not([hide-separator])::before {
-  content: "Pinned";
-  order: -9998;
-  display: block;
-  flex: none;
-  font-size: 12px;
-  font-weight: 540;
-  line-height: 1;
-  letter-spacing: -0.005em;
-  color: inherit;
-  opacity: 0.56;
-  padding: 8px 0 5px 12px;
-  white-space: nowrap;
-  user-select: none;
-  pointer-events: none;
+/* Dia-style interactive sidebar section headers ("Pinned" and "Recents") when expanded.
+   Clicking either header collapses/expands its section; chevron reveals on hover
+   and stays visible (rotated right) while collapsed. */
+.zia-section-header {
+  display: none !important;
 }
 
-:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section:not([hide-separator]) > .pinned-tabs-container-separator,
+:root[zen-sidebar-expanded="true"] .zia-section-header {
+  appearance: none !important;
+  border: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 540 !important;
+  line-height: 1 !important;
+  letter-spacing: -0.005em !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  width: fit-content !important;
+  flex: none !important;
+  white-space: nowrap !important;
+  user-select: none !important;
+  cursor: pointer !important;
+  opacity: 0.56 !important;
+  transition: opacity 140ms ease !important;
+
+  &:hover {
+    opacity: 0.84 !important;
+  }
+
+  & > .zia-section-chevron {
+    width: 11px !important;
+    height: 11px !important;
+    flex: none !important;
+    opacity: 0 !important;
+    transform: rotate(0deg) !important;
+    transition:
+      opacity 140ms ease,
+      transform 170ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+
+  &:hover > .zia-section-chevron {
+    opacity: 0.85 !important;
+  }
+}
+
+/* Only show "Pinned" when the workspace actually has pinned tabs/folders (never for Essentials alone). */
+:root[zen-sidebar-expanded="true"] zen-workspace:not([haspinnedtabs]) .zia-pinned-header {
+  display: none !important;
+}
+
+:root[zen-sidebar-expanded="true"] zen-workspace[haspinnedtabs] .zia-pinned-header {
+  padding: 8px 8px 5px calc(var(--zen-toolbox-padding, 5px) + 15px) !important;
+}
+
+:root[zen-sidebar-expanded="true"] zen-workspace[collapsedpinnedtabs] .zia-pinned-header > .zia-section-chevron {
+  opacity: 0.78 !important;
+  transform: rotate(-90deg) !important;
+}
+
+/* Keep the separator row visible in expanded mode so "Recents" + hover "Clear" always appear cleanly. */
+:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section > .pinned-tabs-container-separator,
 :root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator[zia-sep-open] {
+  display: flex !important;
   height: auto !important;
   min-height: 26px !important;
+  opacity: 1 !important;
   padding: 10px 4px 4px 0 !important;
   align-items: center !important;
+  overflow: visible !important;
 }
 
-:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator::before {
-  content: "Recents";
-  flex: none;
-  font-size: 12px;
-  font-weight: 540;
-  line-height: 1;
-  letter-spacing: -0.005em;
-  color: inherit;
-  opacity: 0.56;
-  padding-inline: 12px 6px;
-  white-space: nowrap;
-  user-select: none;
-  pointer-events: none;
+:root[zen-sidebar-expanded="true"] zen-workspace:not([haspinnedtabs]) .zen-workspace-pinned-tabs-section > .pinned-tabs-container-separator {
+  padding-top: 8px !important;
+}
+
+:root[zen-sidebar-expanded="true"] .zia-recents-header {
+  order: -10 !important;
+  padding: 2px 6px 2px 15px !important;
+}
+
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed="true"] .zia-recents-header > .zia-section-chevron {
+  opacity: 0.78 !important;
+  transform: rotate(-90deg) !important;
 }
 
 /* Hide the horizontal divider line in expanded mode so "Recents" matches Dia's
@@ -5665,23 +5710,14 @@ zen-split-fake-tab {
   background-image: none !important;
 }
 
-/* When a workspace has no pinned tabs (separator collapsed), show "Recents"
-   directly above + New Tab at the exact same horizontal column. */
-:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section[hide-separator]:not(:has(.pinned-tabs-container-separator[zia-sep-open])) + .zen-workspace-normal-tabs-section::before {
-  content: "Recents";
-  order: -10;
-  display: block;
-  flex: none;
-  font-size: 12px;
-  font-weight: 540;
-  line-height: 1;
-  letter-spacing: -0.005em;
-  color: inherit;
-  opacity: 0.56;
-  padding: 8px 0 5px 12px;
-  white-space: nowrap;
-  user-select: none;
-  pointer-events: none;
+/* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/split-groups
+   (keeping any active selected unpinned tab visible, matching Zen's collapsible pins). */
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed="true"] .zen-workspace-normal-tabs-section {
+  & > #tabbrowser-arrowscrollbox-periphery,
+  & > .tabbrowser-tab:not([visuallyselected]),
+  & > tab-group[split-view-group]:not(:has(.tabbrowser-tab[visuallyselected])) {
+    display: none !important;
+  }
 }
 
 .tabbrowser-tab:not([zen-essential], [visuallyselected]):hover > .tab-stack > .tab-background {
@@ -11413,7 +11449,7 @@ zen-folder .tab-reset-button {
     background: rgba(0, 0, 0, 0.12) !important;
   }
 
-  & :is(.zen-workspace-pinned-tabs-section, .pinned-tabs-container-separator, .zen-workspace-normal-tabs-section)::before {
+  & .zia-section-header {
     color: var(--zia-sidebar-ink) !important;
   }
 
