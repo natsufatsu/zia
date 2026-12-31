@@ -2909,6 +2909,13 @@ tab-group[split-view-group]:has(.tabbrowser-tab[zia-split-of]) {
   }
 }
 
+/* Same for a collapsed Pinned section: dragging a pinned tab out of it
+   must clear both Zen's overflow-y: clip and our glow clip-path. */
+.zen-workspace-pinned-tabs-section[zia-drag-section] {
+  overflow: visible !important;
+  clip-path: none !important;
+}
+
 /* A collapsed folder showing its open tab clips its other tabs away (the
    ones above are pushed up out of it). The open tab's glow reaches further
    than that clip allowed, so the clip gives it the glow's full reach all
@@ -2918,7 +2925,7 @@ tab-group[split-view-group]:has(.tabbrowser-tab[zia-split-of]) {
    (a folder Zia's own opening holds is clipped by its height). */
 zen-folder[collapsed][has-active] > .tab-group-container,
 zen-folder:has(> .tab-group-container > :is(.tabbrowser-tab, tab-group[split-view-group]):is([selected], [visuallyselected], :has(.tabbrowser-tab[selected]))) > .tab-group-container:not([zia-folder-holding]),
-zen-workspace[collapsedpinnedtabs] .zen-workspace-pinned-tabs-section:has(.tabbrowser-tab:is([selected], [visuallyselected])) {
+zen-workspace[collapsedpinnedtabs] .zen-workspace-pinned-tabs-section:not([zia-drag-section]):has(.tabbrowser-tab:is([selected], [visuallyselected])) {
   --zia-glow-room: calc(-1 * (var(--zia-active-glow-blur) + var(--zia-active-glow-spread) + var(--zia-active-glow-reach)));
   overflow: visible !important;
   clip-path: inset(var(--zia-glow-room));

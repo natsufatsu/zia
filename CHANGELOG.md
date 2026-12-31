@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.262] — 2026-12-31
+
+### Fixed
+- **Pinned tab clipped/vanishing when dragged out of a collapsed `Pinned` section (`src/css/05-tab-dragging.css`):** Cleared `overflow: visible !important; clip-path: none !important;` on `.zen-workspace-pinned-tabs-section[zia-drag-section]` (matching `[zia-drag-host]` on collapsed folders) and gated the collapsed-pinned glow `clip-path` on `:not([zia-drag-section])` so dragging a pinned tab downward past the section never clips or hides it.
+
 ## [2.122.261] — 2026-12-31
 
 ### Fixed
