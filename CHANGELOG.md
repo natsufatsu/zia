@@ -4,6 +4,12 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.258] — 2026-12-31
+
+### Added
+- **Smooth `Recents` collapse/expand animation (`src/js/04-space-label.js`, `src/css/08-sidebar-details.css`):** Matched Zen's `240ms ease-in-out` collapsible-pins timing so collapsing/expanding `Recents` smoothly slides & fades the section (or glides non-selected tabs around an active unpinned tab while keeping viewport animation bounded on large workspaces).
+- **Symmetric sidebar edge padding for `Pinned` and `Recents` (`src/css/08-sidebar-details.css`):** Shifted both section titles left (`6px` inside `--zen-toolbox-padding`, matching `Clear`'s `12px` distance from the opposite sidebar edge).
+
 ## [2.122.257] — 2026-12-31
 
 ### Fixed

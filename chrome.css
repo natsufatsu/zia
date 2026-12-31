@@ -5653,7 +5653,7 @@ zen-split-fake-tab {
     transform: rotate(0deg) !important;
     transition:
       opacity 140ms ease,
-      transform 170ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+      transform 240ms cubic-bezier(0.42, 0, 0.58, 1) !important;
   }
 
   &:hover > .zia-section-chevron {
@@ -5667,7 +5667,7 @@ zen-split-fake-tab {
 }
 
 :root[zen-sidebar-expanded="true"] zen-workspace[haspinnedtabs] .zia-pinned-header {
-  padding: 8px 8px 5px calc(var(--zen-toolbox-padding, 5px) + 15px) !important;
+  padding: 8px 8px 5px calc(var(--zen-toolbox-padding, 5px) + 6px) !important;
 }
 
 :root[zen-sidebar-expanded="true"] zen-workspace[collapsedpinnedtabs] .zia-pinned-header > .zia-section-chevron {
@@ -5693,7 +5693,7 @@ zen-split-fake-tab {
 
 :root[zen-sidebar-expanded="true"] .zia-recents-header {
   order: -10 !important;
-  padding: 2px 6px 2px 15px !important;
+  padding: 2px 6px 2px 6px !important;
 }
 
 :root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed] .zia-recents-header > .zia-section-chevron {
@@ -5712,8 +5712,9 @@ zen-split-fake-tab {
 }
 
 /* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/groups
-   (keeping any active selected unpinned tab visible, matching Zen's collapsible pins). */
-:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed] .zen-workspace-normal-tabs-section {
+   (keeping any active selected unpinned tab visible, matching Zen's collapsible pins).
+   Held off while [zia-recents-animating] runs the 240ms collapse/expand transition. */
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed]:not([zia-recents-animating]) .zen-workspace-normal-tabs-section {
   & > #tabbrowser-arrowscrollbox-periphery,
   & > .tabbrowser-tab:not([visuallyselected]),
   & > :is(tab-group, zen-folder):not(:has(.tabbrowser-tab[visuallyselected])) {

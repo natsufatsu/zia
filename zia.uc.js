@@ -2855,6 +2855,214 @@
 
   // ---------- Interactive Collapsible "Pinned" & "Recents" Section Headers ----------
   let sectionHeadersBound = false;
+  const RECENTS_ANIM_MS = 240;
+  const RECENTS_ANIM_EASING = "cubic-bezier(0.42, 0, 0.58, 1)";
+  const RECENTS_MAX_ANIM_ITEMS = 30;
+
+  function isSelectedRecentsChild(el) {
+    if (!el) {
+      return false;
+    }
+    if (el.classList?.contains("tabbrowser-tab")) {
+      return el.hasAttribute("visuallyselected");
+    }
+    if (el.localName === "tab-group" || el.localName === "zen-folder") {
+      return !!el.querySelector(".tabbrowser-tab[visuallyselected]");
+    }
+    return false;
+  }
+
+  function setRecentsCollapsed(ws, collapse) {
+    if (!ws) {
+      return;
+    }
+    const currentlyCollapsed = ws.hasAttribute("zia-recents-collapsed");
+    if (currentlyCollapsed === collapse) {
+      return;
+    }
+
+    if (ws.__ziaRecentsAnim) {
+      ws.__ziaRecentsAnim.cancel();
+      ws.__ziaRecentsAnim = null;
+    }
+
+    const normalSection = ws.querySelector(":scope .zen-workspace-normal-tabs-section");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!normalSection || reducedMotion || typeof normalSection.animate !== "function") {
+      setAttr(ws, "zia-recents-animating", null);
+      setAttr(ws, "zia-recents-collapsed", collapse ? "true" : null);
+      return;
+    }
+
+    const scrollbox = ws.querySelector(":scope .workspace-arrowscrollbox");
+    const vpRect = scrollbox?.getBoundingClientRect() || { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+    const vpHeight = Math.max(200, vpRect.height || window.innerHeight);
+
+    const token = (ws.__ziaRecentsAnimToken || 0) + 1;
+    ws.__ziaRecentsAnimToken = token;
+
+    // For expand, unhide first (with zia-recents-animating active) so we can measure natural sizes.
+    if (!collapse) {
+      setAttr(ws, "zia-recents-animating", "true");
+      setAttr(ws, "zia-recents-collapsed", null);
+    }
+
+    const directChildren = [...normalSection.children].filter((el) => {
+      if (el.id === "tabbrowser-arrowscrollbox-periphery") {
+        return true;
+      }
+      if (el.classList?.contains("tabbrowser-tab")) {
+        return !el.hidden;
+      }
+      return el.localName === "tab-group" || el.localName === "zen-folder";
+    });
+
+    const hasSelected = directChildren.some(isSelectedRecentsChild);
+    const anims = [];
+    const touchedEls = [];
+    const hiddenOffscreen = [];
+
+    const cleanup = () => {
+      for (const anim of anims) {
+        try {
+          anim.cancel();
+        } catch {}
+      }
+      for (const el of touchedEls) {
+        el.style.removeProperty("overflow");
+        el.style.removeProperty("height");
+        el.style.removeProperty("min-height");
+        el.style.removeProperty("max-height");
+        el.style.removeProperty("padding-bottom");
+        el.style.removeProperty("margin-top");
+        el.style.removeProperty("opacity");
+      }
+      for (const el of hiddenOffscreen) {
+        el.style.removeProperty("display");
+      }
+      if (ws.__ziaRecentsAnimToken === token) {
+        setAttr(ws, "zia-recents-animating", null);
+        ws.__ziaRecentsAnim = null;
+      }
+    };
+
+    if (!hasSelected) {
+      // Whole section collapses/expands as a single clipped block (fast even with thousands of tabs).
+      const sectionRect = normalSection.getBoundingClientRect();
+      const clampedH = Math.min(Math.max(sectionRect.height, 0), vpHeight + 120);
+      if (clampedH < 1) {
+        setAttr(ws, "zia-recents-animating", null);
+        setAttr(ws, "zia-recents-collapsed", collapse ? "true" : null);
+        return;
+      }
+
+      let topChild = null;
+      let minTop = Infinity;
+      for (const el of directChildren) {
+        const r = el.getBoundingClientRect();
+        if (r.height > 0 && r.top < minTop) {
+          minTop = r.top;
+          topChild = el;
+        }
+      }
+
+      if (collapse) {
+        setAttr(ws, "zia-recents-animating", "true");
+        setAttr(ws, "zia-recents-collapsed", "true");
+      }
+
+      const slidePx = Math.min(clampedH, 56);
+      normalSection.style.overflow = "hidden";
+      normalSection.style.paddingBottom = "0px";
+      touchedEls.push(normalSection);
+
+      anims.push(
+        normalSection.animate(
+          collapse
+            ? [
+                { height: `${clampedH}px`, opacity: 1 },
+                { height: "0px", opacity: 0 },
+              ]
+            : [
+                { height: "0px", opacity: 0 },
+                { height: `${clampedH}px`, opacity: 1 },
+              ],
+          { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
+        )
+      );
+
+      if (topChild) {
+        touchedEls.push(topChild);
+        anims.push(
+          topChild.animate(
+            collapse
+              ? [{ marginTop: "0px" }, { marginTop: `${-slidePx}px` }]
+              : [{ marginTop: `${-slidePx}px` }, { marginTop: "0px" }],
+            { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
+          )
+        );
+      }
+    } else {
+      // Selected unpinned tab stays visible while visible non-selected siblings glide closed/open around it.
+      const toAnimate = [];
+      for (const el of directChildren) {
+        if (isSelectedRecentsChild(el)) {
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        if (r.height <= 0) {
+          continue;
+        }
+        const nearViewport = r.bottom >= vpRect.top - 80 && r.top <= vpRect.bottom + 160;
+        if (nearViewport && toAnimate.length < RECENTS_MAX_ANIM_ITEMS) {
+          toAnimate.push({ el, height: r.height });
+        } else if (collapse) {
+          hiddenOffscreen.push(el);
+        }
+      }
+
+      if (collapse) {
+        setAttr(ws, "zia-recents-animating", "true");
+        setAttr(ws, "zia-recents-collapsed", "true");
+      }
+
+      if (!toAnimate.length) {
+        setAttr(ws, "zia-recents-animating", null);
+        return;
+      }
+
+      for (const el of hiddenOffscreen) {
+        el.style.display = "none";
+      }
+
+      for (const { el, height } of toAnimate) {
+        el.style.overflow = "hidden";
+        el.style.minHeight = "0px";
+        touchedEls.push(el);
+        anims.push(
+          el.animate(
+            collapse
+              ? [
+                  { height: `${height}px`, opacity: 1 },
+                  { height: "0px", opacity: 0 },
+                ]
+              : [
+                  { height: "0px", opacity: 0 },
+                  { height: `${height}px`, opacity: 1 },
+                ],
+            { duration: RECENTS_ANIM_MS, easing: RECENTS_ANIM_EASING, fill: "forwards" }
+          )
+        );
+      }
+    }
+
+    ws.__ziaRecentsAnim = { cancel: cleanup, token };
+    Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
+      if (ws.__ziaRecentsAnimToken === token) {
+        cleanup();
+      }
+    });
+  }
 
   function makeSectionChevronSvg() {
     const svg = document.createElementNS(SVG_NS, "svg");
@@ -2914,7 +3122,7 @@
       const sep = pinnedSection?.querySelector(":scope > .pinned-tabs-container-separator");
       if (sep && !sep.querySelector(":scope > .zia-recents-header")) {
         const recentsBtn = makeSectionHeaderButton("Recents", "zia-recents-header", () => {
-          setAttr(ws, "zia-recents-collapsed", ws.hasAttribute("zia-recents-collapsed") ? null : "true");
+          setRecentsCollapsed(ws, !ws.hasAttribute("zia-recents-collapsed"));
         });
         sep.prepend(recentsBtn);
       }
@@ -2935,7 +3143,7 @@
       }
       const ws = tab.closest?.("zen-workspace") || window.gZenWorkspaces?.activeWorkspaceElement;
       if (ws?.hasAttribute("zia-recents-collapsed")) {
-        ws.removeAttribute("zia-recents-collapsed");
+        setRecentsCollapsed(ws, false);
       }
     });
   }
