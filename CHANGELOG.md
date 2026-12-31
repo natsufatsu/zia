@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.265] — 2026-12-31
+
+### Fixed
+- **Inner `<scrollbox>` still clipping dragged tabs below the last tab (`src/css/05-tab-dragging.css`):** Firefox's `xul.css` sets `overflow: hidden` directly on `<scrollbox>` inside `<arrowscrollbox>`, so clearing `overflow` on `arrowscrollbox` alone wasn't enough. Extended the drag rule to `zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing])::part(scrollbox) { overflow: visible !important; }`.
+
 ## [2.122.264] — 2026-12-31
 
 ### Fixed

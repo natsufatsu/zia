@@ -62,11 +62,13 @@
   clip-path: none !important;
 }
 
-/* Zen puts overflow: hidden on zen-workspace > arrowscrollbox, which shrinks
-   to fit the tabs above .zen-workspace-empty-space. When dragging any tab down
-   into the empty space below the last tab, clear that clip so it stays visible
-   (only while not overflowing so scrollable tab strips keep auto-scrolling). */
-zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing]) {
+/* Zen puts overflow: hidden on zen-workspace > arrowscrollbox, and Firefox's
+   xul.css puts overflow: hidden on its inner <scrollbox part="scrollbox">,
+   which stops right below the last tab above .zen-workspace-empty-space.
+   Clear both while dragging in a non-overflowing workspace so dragged tabs
+   stay visible all the way down into the empty space. */
+zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing]),
+zen-workspace[zia-drag-workspace] > arrowscrollbox:not([overflowing])::part(scrollbox) {
   overflow: visible !important;
 }
 
