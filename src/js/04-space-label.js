@@ -653,7 +653,7 @@
       const sep = pinnedSection?.querySelector(":scope > .pinned-tabs-container-separator");
       if (sep && !sep.querySelector(":scope > .zia-recents-header")) {
         const recentsBtn = makeSectionHeaderButton("Recents", "zia-recents-header", () => {
-          ws.toggleAttribute("zia-recents-collapsed");
+          setAttr(ws, "zia-recents-collapsed", ws.hasAttribute("zia-recents-collapsed") ? null : "true");
         });
         sep.prepend(recentsBtn);
       }

@@ -124,6 +124,7 @@
   flex: none !important;
   white-space: nowrap !important;
   user-select: none !important;
+  pointer-events: auto !important;
   cursor: pointer !important;
   opacity: 0.56 !important;
   transition: opacity 140ms ease !important;
@@ -183,7 +184,7 @@
   padding: 2px 6px 2px 15px !important;
 }
 
-:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed="true"] .zia-recents-header > .zia-section-chevron {
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed] .zia-recents-header > .zia-section-chevron {
   opacity: 0.78 !important;
   transform: rotate(-90deg) !important;
 }
@@ -198,12 +199,12 @@
   background-image: none !important;
 }
 
-/* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/split-groups
+/* Collapsing "Recents" hides + New Tab and all non-selected unpinned tabs/groups
    (keeping any active selected unpinned tab visible, matching Zen's collapsible pins). */
-:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed="true"] .zen-workspace-normal-tabs-section {
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-collapsed] .zen-workspace-normal-tabs-section {
   & > #tabbrowser-arrowscrollbox-periphery,
   & > .tabbrowser-tab:not([visuallyselected]),
-  & > tab-group[split-view-group]:not(:has(.tabbrowser-tab[visuallyselected])) {
+  & > :is(tab-group, zen-folder):not(:has(.tabbrowser-tab[visuallyselected])) {
     display: none !important;
   }
 }

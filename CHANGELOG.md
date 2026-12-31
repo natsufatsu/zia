@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.257] — 2026-12-31
+
+### Fixed
+- **Collapsing `Recents` section (`src/js/04-space-label.js`, `src/css/08-sidebar-details.css`):** Fixed `ws.toggleAttribute("zia-recents-collapsed")` setting an empty-string attribute that didn't match `[zia-recents-collapsed="true"]`; switched to `setAttr(..., "true" | null)`, presence-based `[zia-recents-collapsed]` CSS selectors, explicit `pointer-events: auto`, and collapsing unpinned tab groups/folders as well.
+
 ## [2.122.256] — 2026-12-31
 
 ### Added
