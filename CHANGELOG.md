@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.261] — 2026-12-31
+
+### Fixed
+- **Active pinned tab glow clipped when `Pinned` is collapsed (`src/css/05-tab-dragging.css`):** Extended Zia's collapsed-folder glow-room rule (`overflow: visible !important; clip-path: inset(var(--zia-glow-room))`) to `zen-workspace[collapsedpinnedtabs] .zen-workspace-pinned-tabs-section:has(.tabbrowser-tab:is([selected], [visuallyselected]))` so Zen's `overflow-y: clip` no longer chops off the top of the selected pinned tab's glow while keeping non-selected pinned tabs clipped on themselves.
+
 ## [2.122.260] — 2026-12-31
 
 ### Fixed
