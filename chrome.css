@@ -5614,6 +5614,76 @@ zen-split-fake-tab {
   background: rgba(255, 255, 255, 0.13) !important;
 }
 
+/* Dia-style sidebar section headers ("Pinned" and "Recents") when expanded */
+:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section:not([hide-separator])::before {
+  content: "Pinned";
+  order: -9998;
+  display: block;
+  flex: none;
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  color: inherit;
+  opacity: 0.56;
+  padding: 8px 0 5px 12px;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section:not([hide-separator]) > .pinned-tabs-container-separator,
+:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator[zia-sep-open] {
+  height: auto !important;
+  min-height: 26px !important;
+  padding: 10px 4px 4px 0 !important;
+  align-items: center !important;
+}
+
+:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator::before {
+  content: "Recents";
+  flex: none;
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  color: inherit;
+  opacity: 0.56;
+  padding-inline: 12px 6px;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Hide the horizontal divider line in expanded mode so "Recents" matches Dia's
+   clean section label while keeping toolbarseparator as a flex spacer for Clear. */
+:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator toolbarseparator {
+  background: transparent !important;
+}
+
+:root[zen-sidebar-expanded="true"] .pinned-tabs-container-separator toolbarbutton {
+  background-image: none !important;
+}
+
+/* When a workspace has no pinned tabs (separator collapsed), show "Recents"
+   directly above + New Tab at the exact same horizontal column. */
+:root[zen-sidebar-expanded="true"] .zen-workspace-pinned-tabs-section[hide-separator]:not(:has(.pinned-tabs-container-separator[zia-sep-open])) + .zen-workspace-normal-tabs-section::before {
+  content: "Recents";
+  order: -10;
+  display: block;
+  flex: none;
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 1;
+  letter-spacing: -0.005em;
+  color: inherit;
+  opacity: 0.56;
+  padding: 8px 0 5px 12px;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
 .tabbrowser-tab:not([zen-essential], [visuallyselected]):hover > .tab-stack > .tab-background {
   background: var(--zia-tab-hover-bg) !important;
 }
@@ -11338,9 +11408,13 @@ zen-folder .tab-reset-button {
     }
   }
 
-  /* the line above the tabs, the sound bars' hover */
-  & .pinned-tabs-container-separator toolbarseparator {
+  /* the line above the tabs (collapsed sidebar only; expanded uses Dia section labels), the sound bars' hover */
+  :root:not([zen-sidebar-expanded="true"]) & .pinned-tabs-container-separator toolbarseparator {
     background: rgba(0, 0, 0, 0.12) !important;
+  }
+
+  & :is(.zen-workspace-pinned-tabs-section, .pinned-tabs-container-separator, .zen-workspace-normal-tabs-section)::before {
+    color: var(--zia-sidebar-ink) !important;
   }
 
   & .zia-tab-sound:hover {

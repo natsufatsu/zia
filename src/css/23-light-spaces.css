@@ -383,9 +383,13 @@
     }
   }
 
-  /* the line above the tabs, the sound bars' hover */
-  & .pinned-tabs-container-separator toolbarseparator {
+  /* the line above the tabs (collapsed sidebar only; expanded uses Dia section labels), the sound bars' hover */
+  :root:not([zen-sidebar-expanded="true"]) & .pinned-tabs-container-separator toolbarseparator {
     background: rgba(0, 0, 0, 0.12) !important;
+  }
+
+  & :is(.zen-workspace-pinned-tabs-section, .pinned-tabs-container-separator, .zen-workspace-normal-tabs-section)::before {
+    color: var(--zia-sidebar-ink) !important;
   }
 
   & .zia-tab-sound:hover {

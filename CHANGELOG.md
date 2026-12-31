@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.255] — 2026-12-31
+
+### Added
+- **Dia-style `Pinned` and `Recents` sidebar section headers (`src/css/08-sidebar-details.css`, `src/css/23-light-spaces.css`):**
+  - Added subtle `Pinned` and `Recents` section labels (`12px`, `540` weight, `0.56` opacity) aligned flush with the tab/folder icon column when the sidebar is expanded.
+  - Replaced the horizontal separator line in expanded mode with the clean `Recents` label while keeping Zen's hover-revealed `Clear` button right-aligned on the same row.
+  - Automatically hides `Pinned` (and displays `Recents` directly above `+ New Tab`) in workspaces with no pinned tabs, and keeps `Pinned` tucked smoothly when collapsible pins are collapsed.
+
 ## [2.122.254] — 2026-12-31
 
 ### Fixed
