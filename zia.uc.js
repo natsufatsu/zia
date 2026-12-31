@@ -3145,6 +3145,7 @@
   const ZIA_NEWTAB_SHORTCUTS_CACHE = new Map();
   let shortcutsWriteQueue = Promise.resolve();
   let cachedSearchEngineName = "";
+  let cachedDefaultSearchEngine = null;
   let cachedSearchService = null;
   let cachedSearchSuggestionControllerCtor = null;
   let cachedFormHistory = null;
@@ -3930,8 +3931,9 @@
       const switched = switchToTabByUrl(p.url, p.userContextId);
       if (!switched && p.url) {
         navigateFromNewTab(doc, p.url, newTab);
+        return { ok: true };
       }
-      return { ok: true };
+      return { ok: true, stayed: true };
     }
 
     if (result.type === RT.DYNAMIC) {
@@ -3942,7 +3944,7 @@
         } catch (err) {
           noteError("newtab: copy calc", err);
         }
-        return { ok: true, copied: str };
+        return { ok: true, copied: str, stayed: true };
       }
       if (result.source === RS.WORKSPACES) {
         try {
@@ -3952,7 +3954,7 @@
         } catch (err) {
           noteError("newtab: workspace switch", err);
         }
-        return { ok: true };
+        return { ok: true, stayed: true };
       }
       if (result.source === RS.ZEN_ACTIONS) {
         try {
@@ -3969,7 +3971,7 @@
         } catch (err) {
           noteError("newtab: zen action", err);
         }
-        return { ok: true };
+        return { ok: true, stayed: true };
       }
     }
 
@@ -4107,8 +4109,10 @@
     try {
       const search = await getNewTabSearchService();
       const engine = await search.getDefault();
+      cachedDefaultSearchEngine = engine || null;
       cachedSearchEngineName = engine?.name || "";
     } catch {
+      cachedDefaultSearchEngine = null;
       cachedSearchEngineName = "";
     }
     return cachedSearchEngineName;
@@ -5238,11 +5242,63 @@
     return out;
   }
 
+  function watchNewTabNavReset(doc, browser) {
+    if (!doc?.defaultView || !browser?.webProgress) {
+      return;
+    }
+    let done = false;
+    const detach = () => {
+      if (done) {
+        return;
+      }
+      done = true;
+      try {
+        browser.webProgress?.removeProgressListener?.(listener);
+      } catch {}
+      try {
+        doc.defaultView?.removeEventListener?.("pagehide", detach);
+      } catch {}
+    };
+    const listener = {
+      QueryInterface: ChromeUtils.generateQI(["nsIWebProgressListener", "nsISupportsWeakReference"]),
+      onStateChange(_wp, _req, stateFlags) {
+        if (done) {
+          return;
+        }
+        const stopped = (stateFlags & Ci.nsIWebProgressListener.STATE_STOP) &&
+          (stateFlags & Ci.nsIWebProgressListener.STATE_IS_NETWORK);
+        if (!stopped) {
+          return;
+        }
+        detach();
+        try {
+          if (doc.defaultView && !doc.defaultView.closed && isZiaNewTab(browser.currentURI)) {
+            doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:NavReset"));
+          }
+        } catch {}
+      },
+    };
+    try {
+      browser.webProgress.addProgressListener(listener, Ci.nsIWebProgress.NOTIFY_STATE_NETWORK);
+      doc.defaultView.addEventListener("pagehide", detach, { once: true });
+    } catch {
+      detach();
+    }
+  }
+
   function navigateFromNewTab(doc, url, newTab = false) {
     const safe = normalizeNavigableUrl(url);
     if (!safe) {
+      try {
+        if (!newTab && doc?.defaultView && !doc.defaultView.closed) {
+          doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:NavReset"));
+        }
+      } catch {}
       return;
     }
+    // Stop background suggestion/urlbar queries so they don't compete with the page load.
+    cancelNativeUrlbarQuery(doc);
+    stopNewTabSearchSuggestions(doc);
     // Use system principal (matching Firefox's address bar / openTrustedLinkIn) so
     // about: / chrome: / file: pages load cleanly and Gecko sends Sec-Fetch-Site: none.
     const triggeringPrincipal = Services.scriptSecurityManager.getSystemPrincipal();
@@ -5254,7 +5310,29 @@
       return;
     }
     const browser = doc.defaultView?.browsingContext?.embedderElement || gBrowser.selectedBrowser;
+    watchNewTabNavReset(doc, browser);
     browser?.loadURI(Services.io.newURI(safe), { triggeringPrincipal });
+  }
+
+  function bumpNewTabSearchHistory(engineName, text) {
+    if (cachedPrivateWindow || !engineName) {
+      return;
+    }
+    try {
+      const formHistory = getNewTabFormHistory();
+      if (formHistory?.enabled) {
+        formHistory
+          .update({
+            op: "bump",
+            fieldname: cachedFormHistoryField,
+            value: text,
+            source: engineName,
+          })
+          ?.catch?.(() => {});
+      }
+    } catch {
+      // ignore disabled or unavailable form history
+    }
   }
 
   async function searchFromNewTab(doc, query, newTab = false, engineName = null) {
@@ -5262,40 +5340,50 @@
     if (!text) {
       return;
     }
+    const explicitName = typeof engineName === "string" ? engineName.trim() : "";
+    // Fast synchronous path: use cached default engine so browser.loadURI fires on the
+    // exact same tick as Enter with zero async SearchService round-trip.
+    if (!explicitName && cachedDefaultSearchEngine) {
+      try {
+        const fastUrl = cachedDefaultSearchEngine.getSubmission(text)?.uri?.spec;
+        if (fastUrl) {
+          navigateFromNewTab(doc, fastUrl, newTab);
+          bumpNewTabSearchHistory(cachedDefaultSearchEngine.name, text);
+          return;
+        }
+      } catch {
+        // fall through to async SearchService lookup
+      }
+    }
     try {
       const search = await getNewTabSearchService();
       let engine = null;
-      if (typeof engineName === "string" && engineName.trim()) {
+      if (explicitName) {
         engine =
-          (typeof search.getEngineByName === "function" ? search.getEngineByName(engineName.trim()) : null) ||
-          ((await search.getVisibleEngines()).find((e) => e.name === engineName.trim()) || null);
+          (typeof search.getEngineByName === "function" ? search.getEngineByName(explicitName) : null) ||
+          ((await search.getVisibleEngines()).find((e) => e.name === explicitName) || null);
       }
       if (!engine) {
         engine = await search.getDefault();
+        if (engine) {
+          cachedDefaultSearchEngine = engine;
+          cachedSearchEngineName = engine.name || cachedSearchEngineName;
+        }
       }
       const url = engine?.getSubmission(text)?.uri?.spec;
       if (url) {
-        if (!cachedPrivateWindow && engine?.name) {
-          try {
-            const formHistory = getNewTabFormHistory();
-            if (formHistory?.enabled) {
-              formHistory
-                .update({
-                  op: "bump",
-                  fieldname: cachedFormHistoryField,
-                  value: text,
-                  source: engine.name,
-                })
-                ?.catch?.(() => {});
-            }
-          } catch {
-            // ignore disabled or unavailable form history
-          }
-        }
         navigateFromNewTab(doc, url, newTab);
+        bumpNewTabSearchHistory(engine?.name, text);
+      } else if (!newTab && doc?.defaultView && !doc.defaultView.closed) {
+        doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:NavReset"));
       }
     } catch (err) {
       noteError("newtab: search", err);
+      if (!newTab && doc?.defaultView && !doc.defaultView.closed) {
+        try {
+          doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaNewTab:NavReset"));
+        } catch {}
+      }
     }
   }
 

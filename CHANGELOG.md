@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.252] — 2026-12-31
+
+### Improved
+- **Instant New Tab search & navigation response (`newtab/newtab.js`, `newtab/newtab.css`, `src/js/05b-newtab-page.js`):**
+  - On Frame 0 when submitting a same-tab search, URL, suggestion, or shortcut from the Zia New Tab page, immediately closes the suggestion dropdown, blurs the searchbox, cancels background suggestion queries, and smoothly dissolves the New Tab center UI out (`115 ms` ease) so the page no longer sits frozen while waiting for the remote server's first paint.
+  - Cached the default `SearchEngine` object synchronously (`cachedDefaultSearchEngine`) so default-engine searches dispatch `browser.loadURI()` on the exact same tick as Enter with zero async SearchService round-trip.
+  - Added clean automatic restore (`ZiaNewTab:NavReset` on `STATE_STOP` if still on New Tab, `Escape`, and `pageshow` for bfcache Back navigation) so cancelled loads, downloads, and external protocol links never leave a blank New Tab.
+
 ## [2.122.251] — 2026-12-30
 
 ### Fixed

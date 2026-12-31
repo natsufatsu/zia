@@ -83,6 +83,7 @@
   let searchSuggestionsEnabled = true;
   let askUsesChat = false;
   let morphInFlight = false;
+  let navigatingOut = false;
   let sweepEnabled = true;
   let logoGlowMode = "full"; // "full" | "cursor"
   let siteButtonStyle = "solid"; // "minimal" | "solid"
@@ -2390,8 +2391,33 @@
     return true;
   }
 
+  const NON_NAVIGATING_KINDS = new Set(["tab", "calculator", "action", "space", "site-search"]);
+
+  function beginNavigatingOut() {
+    if (navigatingOut || morphInFlight) {
+      return;
+    }
+    navigatingOut = true;
+    querySeq++;
+    clearTimeout(staleRowsTimer);
+    staleRowsTimer = 0;
+    pendingFreshItems = null;
+    resultsWrap.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.blur();
+    document.body.classList.add("is-navigating");
+  }
+
+  function cancelNavigatingOut() {
+    if (!navigatingOut) {
+      return;
+    }
+    navigatingOut = false;
+    document.body.classList.remove("is-navigating");
+  }
+
   function activateItem(item, newTab = false, rowEl = null) {
-    if (!item || morphInFlight) {
+    if (!item || morphInFlight || navigatingOut) {
       return;
     }
     if ((item.kind === "lens" || item.kind === "image-ask") && attachedImage) {
@@ -2400,6 +2426,9 @@
         const qSnap = input.value.trim();
         startAskChatMorph(qSnap, imgSnap, newTab).then((handled) => {
           if (!handled && imgSnap) {
+            if (!newTab) {
+              beginNavigatingOut();
+            }
             request("imageSearch", {
               name: imgSnap.name,
               mimeType: imgSnap.mimeType,
@@ -2407,10 +2436,17 @@
               query: qSnap,
               mode: "ask",
               newTab,
+            }).then((res) => {
+              if (!newTab && !res?.ok) {
+                cancelNavigatingOut();
+              }
             });
           }
         });
         return;
+      }
+      if (!newTab) {
+        beginNavigatingOut();
       }
       request("imageSearch", {
         name: attachedImage.name,
@@ -2419,6 +2455,10 @@
         query: input.value.trim(),
         mode: item.kind === "image-ask" ? "ask" : "lens",
         newTab,
+      }).then((res) => {
+        if (!newTab && !res?.ok) {
+          cancelNavigatingOut();
+        }
       });
       return;
     }
@@ -2426,17 +2466,27 @@
       const qSnap = (item.query || item.title || input.value).trim();
       startAskChatMorph(qSnap, null, newTab).then((handled) => {
         if (!handled && item.url) {
+          if (!newTab) {
+            beginNavigatingOut();
+          }
           request("navigate", { url: item.url, newTab });
         }
       });
       return;
     }
     if (item.nativeId) {
+      const willNavigate = !newTab && !NON_NAVIGATING_KINDS.has(item.kind);
+      if (willNavigate) {
+        beginNavigatingOut();
+      }
       request("urlbarPick", {
         nativeId: item.nativeId,
         newTab,
         typed: activeQueryTyped.trim() || input.value.trim(),
       }).then((res) => {
+        if (willNavigate && (!res?.ok || res?.copied || res?.stayed)) {
+          cancelNavigatingOut();
+        }
         if (res?.copied && rowEl) {
           const act = rowEl.querySelector(".result-action");
           if (act) {
@@ -2455,16 +2505,22 @@
       return;
     }
     if (item.kind === "search" || item.kind === "recent-search" || item.kind === "engine") {
+      if (!newTab) {
+        beginNavigatingOut();
+      }
       request("search", { query: item.query, engineName: item.engineName || null, newTab });
       return;
     }
     if (item.url) {
+      if (!newTab) {
+        beginNavigatingOut();
+      }
       request("navigate", { url: item.url, newTab });
     }
   }
 
   function submitCurrent(newTab = false) {
-    if (morphInFlight) {
+    if (morphInFlight || navigatingOut) {
       return;
     }
     if (attachedImage) {
@@ -2474,6 +2530,9 @@
         const qSnap = input.value.trim();
         startAskChatMorph(qSnap, imgSnap, newTab).then((handled) => {
           if (!handled && imgSnap) {
+            if (!newTab) {
+              beginNavigatingOut();
+            }
             request("imageSearch", {
               name: imgSnap.name,
               mimeType: imgSnap.mimeType,
@@ -2481,10 +2540,17 @@
               query: qSnap,
               mode: "ask",
               newTab,
+            }).then((res) => {
+              if (!newTab && !res?.ok) {
+                cancelNavigatingOut();
+              }
             });
           }
         });
         return;
+      }
+      if (!newTab) {
+        beginNavigatingOut();
       }
       request("imageSearch", {
         name: attachedImage.name,
@@ -2493,6 +2559,10 @@
         query: input.value.trim(),
         mode,
         newTab,
+      }).then((res) => {
+        if (!newTab && !res?.ok) {
+          cancelNavigatingOut();
+        }
       });
       return;
     }
@@ -2504,6 +2574,9 @@
     const raw = input.value.trim();
     if (!raw) {
       return;
+    }
+    if (!newTab) {
+      beginNavigatingOut();
     }
     if (activeSearchMode?.mode === "engine" && activeSearchMode.engineName) {
       request("search", { query: raw, engineName: activeSearchMode.engineName, newTab });
@@ -2554,7 +2627,11 @@
       wrap.append(btn, removeBtn);
 
       btn.addEventListener("click", (event) => {
-        request("navigate", { url: entry.url, newTab: event.ctrlKey || event.metaKey });
+        const openInNewTab = event.ctrlKey || event.metaKey;
+        if (!openInNewTab) {
+          beginNavigatingOut();
+        }
+        request("navigate", { url: entry.url, newTab: openInNewTab });
       });
       btn.addEventListener("auxclick", (event) => {
         if (event.button === 1) {
@@ -3444,9 +3521,14 @@
     }
   });
 
+  document.addEventListener("ZiaNewTab:NavReset", cancelNavigatingOut);
+  window.addEventListener("pageshow", cancelNavigatingOut);
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      if (settingsState !== "closed") {
+      if (navigatingOut) {
+        cancelNavigatingOut();
+      } else if (settingsState !== "closed") {
         event.preventDefault();
         closeSettingsPanel(true);
       } else if (!modalScrim.hidden) {

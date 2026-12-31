@@ -204,6 +204,27 @@ body {
   flex-direction: column;
   align-items: center;
   transform: translateY(-2.5vh);
+  transition:
+    opacity 115ms var(--nt-ease),
+    transform 135ms var(--nt-ease);
+}
+
+/* Frame-0 exit when submitting a search/URL so the new tab clears out
+   immediately instead of sitting frozen until the remote page finishes loading. */
+body.is-navigating .center {
+  opacity: 0;
+  transform: translateY(calc(-2.5vh - 6px)) scale(0.985);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .center {
+    transition: opacity 70ms linear;
+  }
+
+  body.is-navigating .center {
+    transform: translateY(-2.5vh);
+  }
 }
 
 /* ---------- Recessed arch emblem (interactive settings trigger) ---------- */
