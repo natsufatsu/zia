@@ -905,6 +905,8 @@
       if (ws.hasAttribute("collapsedpinnedtabs")) {
         const pinnedSec = ws.pinnedTabsContainer || ws.querySelector(":scope .zen-workspace-pinned-tabs-section");
         if (pinnedSec) {
+          const hasPinsActive = ws.hasAttribute("zia-pins-has-active");
+          const selectedInPins = hasPinsActive || pinnedSec.contains(gBrowser.selectedTab);
           // Collapsed pinned items are shifted above the scrollbox top via negative marginTop,
           // which makes arrowscrollbox's isAtEdge(elements[0], true) return false even at scrollTop === 0
           // and leaves Zen's top overflow divider line stuck visible.
@@ -914,6 +916,12 @@
             }
             if (el.classList?.contains("pinned-tabs-container-separator")) {
               return true;
+            }
+            if (!selectedInPins) {
+              return false;
+            }
+            if (hasPinsActive) {
+              return el.hasAttribute?.("zia-pins-keep");
             }
             if (el.classList?.contains("tabbrowser-tab")) {
               return el.hasAttribute("visuallyselected") || el.selected;

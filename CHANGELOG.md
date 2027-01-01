@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.274] — 2027-01-01
+
+### Performance
+- **Eliminated browser freeze when expanding/collapsing 1,000+ `Pinned` tabs & deeply nested folders (`src/js/06-tab-animations-and-folder-bounce.js`, `src/css/08-sidebar-details.css`, `src/css/06a-glass-folders.css`, `src/js/04-space-label.js`):**
+  - Wrapped `gZenFolders.animateExpand`, `animateCollapse`, `animateSelect`, and `animateUnload` specifically for `zen-workspace-collapsible-pins` to bypass Zen's recursive `childGroupsAndTabs` walk and ~3,000 interleaved style-dirty → synchronous layout flushes / 1,000+ no-op WAAPI animations.
+  - Upgraded `Pinned` collapse/expand to GPU-only OMTA (`transform: translateY(...)` + `opacity`) with early-exit viewport scanning (`getBoundsWithoutFlushing`), O(1) `[zia-pins-keep]` CSS hiding (`content-visibility: hidden`) when a pinned tab inside nested folders is active, and removed expensive `:has()` scans on `[collapsedpinnedtabs]` toggles — preserving all expanded, collapsed, and `[collapsed][has-active]` nested folder states intact.
+  - Benchmarked on 1,000 pinned tabs across 15 nested folders (depth 3): `Pinned` expand click dropped from `178–200ms` (with `183–199ms` freeze) to `15.1–15.9ms` at locked `60.1 fps` (`16.67ms` max frame), active-in-nested-folder expand improved `5.8–7.0×`, rapid 4× reversal dropped `maxFrameMs` `13×` (`216.7ms → 16.67ms`), and small workspaces landed with `0.000px` jolt.
+
 ## [2.122.273] — 2027-01-01
 
 ### Changed

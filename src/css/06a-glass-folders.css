@@ -525,7 +525,7 @@
      floating on its own. Marked on the space while it's collapsed and until
      it has finished opening again (zia.uc.js): Zen leaves the name at no
      height, which showed for a moment as it opened. */
-  zen-workspace[zia-keep-folder-names] :is(zen-folder, tab-group:not([split-view-group])):has(.tabbrowser-tab[selected]) > .tab-group-label-container {
+  zen-workspace[zia-keep-folder-names] :is(zen-folder, tab-group:not([split-view-group])):is([zia-pins-keep], :has(.tabbrowser-tab[selected])) > .tab-group-label-container {
     /* (Zen's own height for it, which its collapse animates to nothing) */
     height: calc(var(--tab-margin-block) * 2 + var(--tab-min-height)) !important;
     opacity: 1 !important;
@@ -599,9 +599,10 @@
 
   /* ...and the folders it hides go entirely: Zen shrinks their contents to
      nothing, but their colour and outline stayed, squashed into a thin
-     bright line above the kept folder */
-  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::before,
-  zen-workspace[collapsedpinnedtabs] :is(zen-folder, tab-group:not([split-view-group])):not(:has(.tabbrowser-tab[selected]))::after {
+     bright line above the kept folder. Gated to [zia-pins-has-active] using
+     [zia-pins-keep] (no :has() scan over 1,000 pinned tabs on every toggle). */
+  zen-workspace[collapsedpinnedtabs][zia-pins-has-active]:not([zia-pins-animating]) :is(zen-folder, tab-group:not([split-view-group])):not([zia-pins-keep])::before,
+  zen-workspace[collapsedpinnedtabs][zia-pins-has-active]:not([zia-pins-animating]) :is(zen-folder, tab-group:not([split-view-group])):not([zia-pins-keep])::after {
     opacity: 0 !important;
   }
 

@@ -3166,6 +3166,8 @@
       if (ws.hasAttribute("collapsedpinnedtabs")) {
         const pinnedSec = ws.pinnedTabsContainer || ws.querySelector(":scope .zen-workspace-pinned-tabs-section");
         if (pinnedSec) {
+          const hasPinsActive = ws.hasAttribute("zia-pins-has-active");
+          const selectedInPins = hasPinsActive || pinnedSec.contains(gBrowser.selectedTab);
           // Collapsed pinned items are shifted above the scrollbox top via negative marginTop,
           // which makes arrowscrollbox's isAtEdge(elements[0], true) return false even at scrollTop === 0
           // and leaves Zen's top overflow divider line stuck visible.
@@ -3175,6 +3177,12 @@
             }
             if (el.classList?.contains("pinned-tabs-container-separator")) {
               return true;
+            }
+            if (!selectedInPins) {
+              return false;
+            }
+            if (hasPinsActive) {
+              return el.hasAttribute?.("zia-pins-keep");
             }
             if (el.classList?.contains("tabbrowser-tab")) {
               return el.hasAttribute("visuallyselected") || el.selected;
@@ -8209,11 +8217,944 @@
     return keyframes;
   }
 
+  // Fast O(visible) GPU OMTA collapse/expand/select/unload for zen-workspace-collapsible-pins
+  // ("Pinned"). Bypasses ZenFolders.mjs's recursive childGroupsAndTabs walk and ~3,000
+  // interleaved style-dirty -> synchronous layout flushes on 1,000+ pinned tabs & nested
+  // folders, animating only the visible viewport rows on the GPU compositor thread.
+  const PINS_PLAIN_MS = 240;
+  const PINS_PLAIN_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+  const PINS_MAX_ANIM_ITEMS = 60;
+  const PINS_COLLAPSED_OFFSET = 4;
+
+  const isCollapsiblePinsGroup = (group) => group?.localName === "zen-workspace-collapsible-pins";
+
+  function getActivePinnedTabs(pins, container) {
+    if (!pins || !container) {
+      return [];
+    }
+    const found = new Set();
+    const consider = (tab) => {
+      if (
+        !tab ||
+        tab.localName !== "tab" ||
+        !tab.pinned ||
+        tab.hasAttribute("zen-essential") ||
+        tab.hasAttribute("zen-empty-tab") ||
+        !container.contains(tab)
+      ) {
+        return;
+      }
+      found.add(tab);
+    };
+    consider(gBrowser.selectedTab);
+    if (Array.isArray(gBrowser.selectedTabs)) {
+      for (const t of gBrowser.selectedTabs) {
+        if (t?.multiselected || t?.selected) {
+          consider(t);
+        }
+      }
+    }
+    for (const t of container.querySelectorAll('.tabbrowser-tab[folder-active="true"], .tabbrowser-tab[glance-id]')) {
+      if (t.glanceTab?.selected || (t.hasAttribute("folder-active") && t.group === pins)) {
+        consider(t);
+      }
+    }
+    const list = [...found];
+    if (list.length > 1) {
+      list.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    }
+    return list;
+  }
+
+  function syncPinnedKeepMarks(ws, container, activeTabs) {
+    if (container) {
+      for (const el of container.querySelectorAll("[zia-pins-keep]")) {
+        el.removeAttribute("zia-pins-keep");
+      }
+    }
+    if (!ws || !container || !activeTabs || !activeTabs.length) {
+      ws?.removeAttribute("zia-pins-has-active");
+      return;
+    }
+    for (const tab of activeTabs) {
+      if (!tab?.isConnected || !container.contains(tab)) {
+        continue;
+      }
+      const topItem = tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab;
+      topItem.setAttribute("zia-pins-keep", "true");
+      for (let cur = topItem.parentElement; cur && cur !== container; cur = cur.parentElement) {
+        if (cur.localName === "zen-folder" || cur.localName === "tab-group") {
+          cur.setAttribute("zia-pins-keep", "true");
+        }
+      }
+    }
+    ws.setAttribute("zia-pins-has-active", "true");
+  }
+
+  function cleanStrayPinStyles(container) {
+    if (!container) {
+      return;
+    }
+    for (const el of container.querySelectorAll("[style]")) {
+      if (el.classList.contains("zen-tab-group-start") || el.classList.contains("pinned-tabs-container-separator")) {
+        continue;
+      }
+      const st = el.style;
+      if (!st.opacity && !st.height && !st.minHeight) {
+        continue;
+      }
+      if (el.closest("zen-folder[collapsed][has-active]")) {
+        continue;
+      }
+      st.removeProperty("opacity");
+      st.removeProperty("height");
+      st.removeProperty("min-height");
+    }
+  }
+
+  function collectVisiblePinItems(container, vpTop, vpBottom, keepBranchSet, getBounds) {
+    const fadingItems = [];
+    const keptItems = [];
+    const keptHeaders = [];
+    const walkContainer = (box) => {
+      for (const el of box.children) {
+        if (fadingItems.length >= PINS_MAX_ANIM_ITEMS && !keepBranchSet?.has(el)) {
+          break;
+        }
+        if (
+          el.classList?.contains("zen-tab-group-start") ||
+          el.classList?.contains("pinned-tabs-container-separator") ||
+          el.hidden ||
+          el.hasAttribute("zen-empty-tab")
+        ) {
+          continue;
+        }
+        const isTab = el.classList?.contains("tabbrowser-tab");
+        const isGroup = el.localName === "tab-group" || el.localName === "zen-folder";
+        if (!isTab && !isGroup) {
+          continue;
+        }
+        const r = getBounds(el);
+        if (r.height <= 0) {
+          continue;
+        }
+        if (r.bottom < vpTop - 80) {
+          continue;
+        }
+        if (r.top > vpBottom + 80) {
+          break;
+        }
+        if (keepBranchSet?.has(el)) {
+          if (isGroup && !el.hasAttribute("split-view-group")) {
+            const labelEl = el.querySelector(":scope > .tab-group-label-container");
+            if (labelEl) {
+              const lr = getBounds(labelEl);
+              if (lr.height > 0 && lr.bottom >= vpTop - 80 && lr.top <= vpBottom + 80) {
+                if (glassFoldersOn()) {
+                  keptHeaders.push({ el: labelEl, top: lr.top, height: lr.height });
+                } else {
+                  fadingItems.push({ el: labelEl, top: lr.top, height: lr.height, isTallFolder: false });
+                }
+              }
+            }
+            const inner = el.groupContainer || el.querySelector(":scope > .tab-group-container");
+            if (inner && !inner.hidden) {
+              walkContainer(inner);
+            }
+          } else {
+            keptItems.push({ el, top: r.top, height: r.height });
+          }
+        } else {
+          fadingItems.push({
+            el,
+            top: r.top,
+            height: r.height,
+            isTallFolder: el.localName === "zen-folder" && r.height > 200,
+          });
+        }
+      }
+    };
+    walkContainer(container);
+    return { fadingItems, keptItems, keptHeaders };
+  }
+
+  function pinTranslateY(el) {
+    try {
+      const tf = getComputedStyle(el).transform;
+      if (!tf || tf === "none") {
+        return 0;
+      }
+      const m = new DOMMatrixReadOnly(tf);
+      return Number.isFinite(m.m42) ? m.m42 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function startPinGpuAnim(rawAnimate, anims, activeEls, el, fromY, toY, fromOp, toOp, bouncePx, useBounce, duration) {
+    activeEls.push(el);
+    if (useBounce) {
+      const midY = toY + bouncePx;
+      anims.push(
+        rawAnimate.call(
+          el,
+          [
+            { transform: `translateY(${fromY}px)`, opacity: String(fromOp), offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { transform: `translateY(${midY}px)`, opacity: String(toOp), offset: FOLDER_ARRIVE, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+            { transform: `translateY(${toY}px)`, opacity: String(toOp), offset: 1 },
+          ],
+          { duration, easing: "linear", fill: "forwards" }
+        )
+      );
+    } else {
+      anims.push(
+        rawAnimate.call(
+          el,
+          [
+            { transform: `translateY(${fromY}px)`, opacity: String(fromOp) },
+            { transform: `translateY(${toY}px)`, opacity: String(toOp) },
+          ],
+          { duration, easing: PINS_PLAIN_EASING, fill: "forwards" }
+        )
+      );
+    }
+  }
+
+  function snapshotAndCancelFastPins(container) {
+    const settledStates = new Map();
+    if (container?.__ziaFastPinsAnim) {
+      const prev = container.__ziaFastPinsAnim;
+      for (const el of prev.itemEls || []) {
+        if (!el?.isConnected) {
+          continue;
+        }
+        const op = parseFloat(getComputedStyle(el).opacity);
+        settledStates.set(el, {
+          y: pinTranslateY(el),
+          opacity: Number.isFinite(op) ? op : 1,
+        });
+      }
+      prev.cancel();
+      container.__ziaFastPinsAnim = null;
+    }
+    return settledStates;
+  }
+
+  async function fastAnimatePinsCollapse(zen, pins, rawAnimate) {
+    zen.cancelPopupTimer?.();
+    const container = pins?.groupContainer;
+    const start = pins?.groupStartElement;
+    const ws = container?.closest?.("zen-workspace");
+    if (!container || !start || !ws) {
+      return;
+    }
+    const sep = container.separatorElement || container.querySelector(":scope > .pinned-tabs-container-separator");
+    const normalSection = ws.tabsContainer || ws.querySelector(":scope .zen-workspace-normal-tabs-section");
+
+    const settledStates = snapshotAndCancelFastPins(container);
+    const token = (container.__ziaFastPinsToken || 0) + 1;
+    container.__ziaFastPinsToken = token;
+
+    const selectedTabs = getActivePinnedTabs(pins, container);
+    const hasActive = selectedTabs.length > 0;
+    const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
+
+    if (hasActive) {
+      container.removeAttribute("hidden");
+      pins.setAttribute("has-active", "true");
+      pins.activeTabs = selectedTabs;
+      for (const tab of selectedTabs) {
+        zen.setFolderIndentation([tab], pins, true);
+      }
+      syncPinnedKeepMarks(ws, container, selectedTabs);
+    } else {
+      syncPinnedKeepMarks(ws, container, []);
+    }
+    gBrowser.tabContainer._invalidateCachedVisibleTabs();
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
+      ws.removeAttribute("zia-pins-animating");
+      start.style.marginTop = "0px";
+      if (!hasActive) {
+        const cRect = container.getBoundingClientRect();
+        const sH = sep ? sep.getBoundingClientRect().height : 0;
+        const fullH = Math.max(0, cRect.height - sH);
+        start.style.marginTop = `${-(fullH + collapsedOffset)}px`;
+      }
+      return;
+    }
+
+    // Hold expanded layout while we measure and run the GPU accordion.
+    ws.setAttribute("zia-pins-animating", "true");
+    start.style.marginTop = "0px";
+
+    const containerRect = container.getBoundingClientRect();
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+    const wsRect = getBounds(ws);
+    const vpTop = wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const vpHeight = wsRect.height > 0 ? wsRect.height : window.innerHeight;
+    const anchorTop = containerRect.top;
+
+    const sepRect = sep ? getBounds(sep) : null;
+    const sepHeight = sepRect ? sepRect.height : 0;
+    const fullPinnedHeight = Math.max(0, containerRect.height - sepHeight);
+    const collapsedMarginTop = -(fullPinnedHeight + collapsedOffset);
+
+    const keepBranchSet = hasActive ? new Set(container.querySelectorAll("[zia-pins-keep]")) : null;
+    const { fadingItems, keptItems, keptHeaders } = collectVisiblePinItems(
+      container,
+      vpTop,
+      vpBottom,
+      keepBranchSet,
+      getBounds
+    );
+
+    const sepOnscreen = !!sepRect && sepRect.top <= vpBottom + 80;
+    let exactSepDelta = null;
+    const exactKeptTops = new Map();
+
+    // Only when the entire pinned section fits near/within one viewport (small pinned list,
+    // never 1,000 tabs!), probe the exact resting collapsed tops so landing jolt is 0.000px.
+    if (sepOnscreen && fullPinnedHeight <= vpHeight + 120) {
+      if (!hasActive) {
+        start.style.marginTop = `${collapsedMarginTop}px`;
+        const sepAfter = sep.getBoundingClientRect().top;
+        start.style.marginTop = "0px";
+        exactSepDelta = sepAfter - sepRect.top;
+      } else {
+        ws.removeAttribute("zia-pins-animating");
+        const sepAfter = sep.getBoundingClientRect().top;
+        for (const k of keptHeaders) {
+          exactKeptTops.set(k.el, getBounds(k.el).top);
+        }
+        for (const k of keptItems) {
+          exactKeptTops.set(k.el, getBounds(k.el).top);
+        }
+        ws.setAttribute("zia-pins-animating", "true");
+        exactSepDelta = sepAfter - sepRect.top;
+      }
+    }
+
+    if (!fadingItems.length && !keptItems.length && exactSepDelta === null) {
+      ws.removeAttribute("zia-pins-animating");
+      if (!hasActive) {
+        start.style.marginTop = `${collapsedMarginTop}px`;
+      }
+      return;
+    }
+
+    const useBounce = bounceOn();
+    const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const largeOverflow = exactSepDelta === null;
+    const fadeDuration = largeOverflow ? Math.round(duration * (useBounce ? FOLDER_ARRIVE : 0.68)) : duration;
+    const settleDuration = Math.max(100, duration - fadeDuration);
+
+    const anims = [];
+    const touchedEls = [];
+    const activeEls = [];
+    let settleTimer = null;
+    let resolveDone = null;
+    const donePromise = new Promise((r) => {
+      resolveDone = r;
+    });
+
+    const clearTouched = () => {
+      for (const el of touchedEls) {
+        el.style.removeProperty("pointer-events");
+        el.style.removeProperty("position");
+        el.style.removeProperty("z-index");
+      }
+      touchedEls.length = 0;
+    };
+
+    const cleanup = (isComplete = false) => {
+      if (settleTimer !== null) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      if (isComplete && ws.hasAttribute("collapsedpinnedtabs")) {
+        if (!hasActive) {
+          start.style.marginTop = `${collapsedMarginTop}px`;
+        }
+        ws.removeAttribute("zia-pins-animating");
+      }
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      anims.length = 0;
+      clearTouched();
+      if (container.__ziaFastPinsToken === token) {
+        ws.removeAttribute("zia-pins-animating");
+        container.__ziaFastPinsAnim = null;
+      }
+      resolveDone?.();
+    };
+
+    container.__ziaFastPinsAnim = {
+      cancel: () => cleanup(false),
+      token,
+      itemEls: activeEls,
+    };
+
+    // Determine kept anchor span for fading items below the active tab
+    let keptFirstTop = Infinity;
+    let keptTargetBottom = anchorTop;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      if (k.top < keptFirstTop) {
+        keptFirstTop = k.top;
+      }
+      const restTop = exactKeptTops.has(k.el) ? exactKeptTops.get(k.el) : keptTargetBottom;
+      keptTargetBottom = Math.max(keptTargetBottom, restTop + k.height);
+    }
+
+    // Animate visible non-kept pinned items smoothly up + fade out on GPU
+    for (const item of fadingItems) {
+      const targetY = hasActive && keptFirstTop < Infinity && item.top > keptFirstTop ? keptTargetBottom : anchorTop;
+      let collapsedDy = targetY - item.top;
+      if (item.isTallFolder && Math.abs(collapsedDy) < 16) {
+        collapsedDy = -18;
+      }
+      const settled = settledStates.get(item.el);
+      const fromY = settled ? settled.y : 0;
+      const fromOp = settled ? settled.opacity : 1;
+      item.el.style.pointerEvents = "none";
+      touchedEls.push(item.el);
+      if (largeOverflow) {
+        activeEls.push(item.el);
+        anims.push(
+          rawAnimate.call(
+            item.el,
+            [
+              { transform: `translateY(${fromY}px)`, opacity: String(fromOp) },
+              { transform: `translateY(${collapsedDy}px)`, opacity: "0" },
+            ],
+            { duration: fadeDuration, easing: "cubic-bezier(0.25, 1, 0.5, 1)", fill: "forwards" }
+          )
+        );
+      } else {
+        startPinGpuAnim(rawAnimate, anims, activeEls, item.el, fromY, collapsedDy, fromOp, 0, 0, useBounce, duration);
+      }
+    }
+
+    // Animate kept active tab(s) and kept ancestor folder headers to their exact resting slot
+    let estKeptY = anchorTop;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      const restTop = exactKeptTops.has(k.el) ? exactKeptTops.get(k.el) : estKeptY;
+      estKeptY = restTop + k.height;
+      const toY = restTop - k.top;
+      const settled = settledStates.get(k.el);
+      const fromY = settled ? settled.y : 0;
+      const fromOp = settled ? settled.opacity : 1;
+      k.el.style.position = "relative";
+      k.el.style.zIndex = "2";
+      touchedEls.push(k.el);
+      const bouncePx = -FOLDER_CLOSE_BOUNCE_PX;
+      if (largeOverflow) {
+        activeEls.push(k.el);
+        anims.push(
+          rawAnimate.call(
+            k.el,
+            [
+              { transform: `translateY(${fromY}px)`, opacity: String(fromOp) },
+              { transform: `translateY(${toY}px)`, opacity: "1" },
+            ],
+            { duration: fadeDuration, easing: "cubic-bezier(0.25, 1, 0.5, 1)", fill: "forwards" }
+          )
+        );
+      } else {
+        startPinGpuAnim(rawAnimate, anims, activeEls, k.el, fromY, toY, fromOp, 1, bouncePx, useBounce, duration);
+      }
+    }
+
+    // Small/normal pinned list: glide Recents separator + normalSection continuously in lockstep
+    if (!largeOverflow && Math.abs(exactSepDelta) > 0.5) {
+      const bouncePx = -FOLDER_CLOSE_BOUNCE_PX;
+      for (const follower of [sep, normalSection]) {
+        if (!follower) {
+          continue;
+        }
+        const settled = settledStates.get(follower);
+        const fromY = settled ? settled.y : 0;
+        startPinGpuAnim(rawAnimate, anims, activeEls, follower, fromY, exactSepDelta, 1, 1, bouncePx, useBounce, duration);
+      }
+      await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+      if (container.__ziaFastPinsToken === token) {
+        cleanup(true);
+      }
+      return donePromise;
+    }
+
+    // Huge overflowing pinned list (e.g. 1,000 pinned tabs):
+    // Phase 1 (0..fadeDuration): visible pinned rows glide up and fade to 0 on GPU.
+    // Phase 2 (fadeDuration..duration): commit collapsed state while pinned rows are at 0
+    // opacity, then smoothly settle Recents into view with zero pop or reflow.
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastPinsToken !== token || !ws.hasAttribute("collapsedpinnedtabs")) {
+      return donePromise;
+    }
+
+    if (!hasActive) {
+      start.style.marginTop = `${collapsedMarginTop}px`;
+    }
+    ws.removeAttribute("zia-pins-animating");
+    for (const a of anims) {
+      try {
+        a.cancel();
+      } catch {}
+    }
+    anims.length = 0;
+    clearTouched();
+    activeEls.length = 0;
+
+    const settleAnims = [];
+    for (const follower of [sep, normalSection]) {
+      if (!follower) {
+        continue;
+      }
+      activeEls.push(follower);
+      const frames = useBounce
+        ? [
+            { transform: "translateY(20px)", opacity: "0", offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { transform: `translateY(${-FOLDER_CLOSE_BOUNCE_PX}px)`, opacity: "1", offset: 0.65, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+            { transform: "translateY(0px)", opacity: "1", offset: 1 },
+          ]
+        : [
+            { transform: "translateY(16px)", opacity: "0" },
+            { transform: "translateY(0px)", opacity: "1" },
+          ];
+      const a = rawAnimate.call(follower, frames, { duration: settleDuration, easing: useBounce ? "linear" : PINS_PLAIN_EASING });
+      anims.push(a);
+      settleAnims.push(a);
+    }
+    await Promise.all(settleAnims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastPinsToken === token) {
+      cleanup(true);
+    }
+    return donePromise;
+  }
+
+  async function fastAnimatePinsExpand(zen, pins, rawAnimate) {
+    zen.cancelPopupTimer?.();
+    const container = pins?.groupContainer;
+    const start = pins?.groupStartElement;
+    const ws = container?.closest?.("zen-workspace");
+    if (!container || !start || !ws) {
+      return;
+    }
+    const sep = container.separatorElement || container.querySelector(":scope > .pinned-tabs-container-separator");
+    const normalSection = ws.tabsContainer || ws.querySelector(":scope .zen-workspace-normal-tabs-section");
+
+    const settledStates = snapshotAndCancelFastPins(container);
+    const token = (container.__ziaFastPinsToken || 0) + 1;
+    container.__ziaFastPinsToken = token;
+
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+
+    // Snapshot pre-expand positions of Recents separator and any currently visible kept active items
+    const hadActive = pins.hasAttribute("has-active");
+    const prevSepTop = sep ? getBounds(sep).top : null;
+    const prevKeptBranch = new Set();
+    const prevKeptTops = new Map();
+    if (hadActive || ws.hasAttribute("zia-pins-has-active")) {
+      for (const el of container.querySelectorAll("[zia-pins-keep]")) {
+        prevKeptBranch.add(el);
+        if (el.localName === "zen-folder" || (el.localName === "tab-group" && !el.hasAttribute("split-view-group"))) {
+          const lbl = el.querySelector(":scope > .tab-group-label-container");
+          if (lbl) {
+            const lr = getBounds(lbl);
+            if (lr.height > 0) {
+              prevKeptTops.set(lbl, { top: lr.top, height: lr.height });
+            }
+          }
+        } else {
+          const r = getBounds(el);
+          if (r.height > 0) {
+            prevKeptTops.set(el, { top: r.top, height: r.height });
+          }
+        }
+      }
+    }
+
+    // Replicate ZenFolders.animateExpand's exact active-tab & folder-indent cleanup (O(activeTabs))
+    container.removeAttribute("hidden");
+    if (hadActive) {
+      const activeTabs = pins.activeTabs || [];
+      pins.removeAttribute("has-active");
+      for (const tab of activeTabs) {
+        const tabGroup = tab?.group?.hasAttribute?.("split-view-group") ? tab.group.group : tab?.group;
+        const activeGroup = tabGroup?.activeGroups?.at(-1);
+        if (activeGroup) {
+          zen.setFolderIndentation([tab], activeGroup, true);
+        } else {
+          tab.removeAttribute("folder-active");
+          (tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab).style.removeProperty("--zen-folder-indent");
+        }
+      }
+    }
+    pins.activeTabs = [];
+    syncPinnedKeepMarks(ws, container, []);
+    cleanStrayPinStyles(container);
+    start.style.marginTop = "0px";
+    container.style.overflowY = "";
+    gBrowser.tabContainer._invalidateCachedVisibleTabs();
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
+      ws.removeAttribute("zia-pins-animating");
+      return;
+    }
+
+    ws.setAttribute("zia-pins-animating", "true");
+
+    // Single layout flush to establish exact final expanded coordinates
+    const containerRect = container.getBoundingClientRect();
+    const wsRect = getBounds(ws);
+    const vpTop = wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const anchorTop = containerRect.top;
+
+    // Early-exit viewport scan (O(visible) — never touches hundreds of offscreen tabs/folders!)
+    const { fadingItems, keptItems, keptHeaders } = collectVisiblePinItems(
+      container,
+      vpTop,
+      vpBottom,
+      prevKeptBranch.size ? prevKeptBranch : null,
+      getBounds
+    );
+
+    const newSepRect = sep ? getBounds(sep) : null;
+    const sepFollowerDy =
+      newSepRect && prevSepTop !== null && newSepRect.top <= vpBottom + 120 ? prevSepTop - newSepRect.top : 0;
+
+    if (!fadingItems.length && !keptItems.length && !keptHeaders.length && Math.abs(sepFollowerDy) <= 0.5) {
+      ws.removeAttribute("zia-pins-animating");
+      return;
+    }
+
+    const useBounce = bounceOn();
+    const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const anims = [];
+    const touchedEls = [];
+    const activeEls = [];
+
+    const cleanup = () => {
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      for (const el of touchedEls) {
+        el.style.removeProperty("pointer-events");
+        el.style.removeProperty("position");
+        el.style.removeProperty("z-index");
+      }
+      if (container.__ziaFastPinsToken === token) {
+        ws.removeAttribute("zia-pins-animating");
+        container.__ziaFastPinsAnim = null;
+      }
+    };
+
+    container.__ziaFastPinsAnim = {
+      cancel: cleanup,
+      token,
+      itemEls: activeEls,
+    };
+
+    let prevKeptFirstNewTop = Infinity;
+    let prevKeptBottom = anchorTop;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      if (k.top < prevKeptFirstNewTop) {
+        prevKeptFirstNewTop = k.top;
+      }
+      const prevInfo = prevKeptTops.get(k.el);
+      if (prevInfo) {
+        prevKeptBottom = Math.max(prevKeptBottom, prevInfo.top + prevInfo.height);
+      }
+    }
+
+    const bouncePx = FOLDER_OVERSHOOT_PX;
+
+    // Unfold visible pinned items smoothly down from anchorTop (or below previously-kept active item)
+    for (const item of fadingItems) {
+      const originY = prevKeptFirstNewTop < Infinity && item.top > prevKeptFirstNewTop ? prevKeptBottom : anchorTop;
+      let collapsedDy = originY - item.top;
+      if (item.isTallFolder && Math.abs(collapsedDy) < 16) {
+        collapsedDy = -18;
+      }
+      const settled = settledStates.get(item.el);
+      const fromY = settled ? settled.y : collapsedDy;
+      const fromOp = settled ? settled.opacity : 0;
+      item.el.style.pointerEvents = "none";
+      touchedEls.push(item.el);
+      startPinGpuAnim(rawAnimate, anims, activeEls, item.el, fromY, 0, fromOp, 1, 0, useBounce, duration);
+    }
+
+    // Glide previously-visible kept active tab(s) & headers smoothly down to their expanded positions
+    for (const k of [...keptHeaders, ...keptItems]) {
+      const prevInfo = prevKeptTops.get(k.el);
+      const settled = settledStates.get(k.el);
+      const fromY = settled ? settled.y : prevInfo ? prevInfo.top - k.top : anchorTop - k.top;
+      const fromOp = settled ? settled.opacity : prevInfo ? 1 : 0;
+      k.el.style.position = "relative";
+      k.el.style.zIndex = "2";
+      touchedEls.push(k.el);
+      startPinGpuAnim(rawAnimate, anims, activeEls, k.el, fromY, 0, fromOp, 1, bouncePx, useBounce, duration);
+    }
+
+    // Small/normal pinned list: glide Recents separator + normalSection smoothly down in lockstep
+    if (Math.abs(sepFollowerDy) > 0.5) {
+      for (const follower of [sep, normalSection]) {
+        if (!follower) {
+          continue;
+        }
+        const settled = settledStates.get(follower);
+        const fromY = settled ? settled.y : sepFollowerDy;
+        startPinGpuAnim(rawAnimate, anims, activeEls, follower, fromY, 0, 1, 1, bouncePx, useBounce, duration);
+      }
+    }
+
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastPinsToken === token) {
+      cleanup();
+    }
+  }
+
+  async function fastAnimatePinsSelect(zen, pins, rawAnimate) {
+    zen.cancelPopupTimer?.();
+    const container = pins?.groupContainer;
+    const start = pins?.groupStartElement;
+    const ws = container?.closest?.("zen-workspace");
+    if (!container || !start || !ws || !pins.collapsed) {
+      return false;
+    }
+    const selectedTabs = getActivePinnedTabs(pins, container);
+    if (!selectedTabs.length) {
+      return false;
+    }
+    const prevActive = pins.activeTabs || [];
+    const newlyActive = selectedTabs.filter((t) => !prevActive.includes(t));
+
+    // Ensure any collapsed ancestor zen-folder along the selected tab's branch shows it
+    for (const tab of selectedTabs) {
+      let cur = tab.group?.hasAttribute?.("split-view-group") ? tab.group.group : tab.group;
+      while (cur && cur.isZenFolder && !isCollapsiblePinsGroup(cur)) {
+        if (cur.collapsed) {
+          cur.setAttribute("has-active", "true");
+          cur.activeTabs = [...new Set([...(cur.activeTabs || []), tab])];
+          cur.groupContainer?.removeAttribute("hidden");
+          if (cur.groupStartElement) {
+            cur.groupStartElement.style.marginTop = "0px";
+          }
+          zen.setFolderIndentation([tab], cur, true, false);
+        }
+        cur = cur.group;
+      }
+    }
+
+    pins.setAttribute("has-active", "true");
+    pins.activeTabs = [...new Set([...prevActive, ...selectedTabs])];
+    for (const tab of selectedTabs) {
+      zen.setFolderIndentation([tab], pins, true, false);
+    }
+    container.removeAttribute("hidden");
+    start.style.marginTop = "0px";
+    syncPinnedKeepMarks(ws, container, pins.activeTabs);
+    ws.removeAttribute("zia-pins-animating");
+    gBrowser.tabContainer._invalidateCachedVisibleTabs();
+
+    if (!zen._dontAnimateFolder && !window.matchMedia("(prefers-reduced-motion: reduce)").matches && newlyActive.length) {
+      const anims = [];
+      for (const tab of newlyActive) {
+        const el = tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab;
+        anims.push(
+          rawAnimate.call(
+            el,
+            [
+              { transform: "translateY(-10px)", opacity: "0" },
+              { transform: "translateY(0px)", opacity: "1" },
+            ],
+            { duration: 200, easing: PINS_PLAIN_EASING }
+          )
+        );
+      }
+      await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    }
+    return false;
+  }
+
+  async function fastAnimatePinsUnload(zen, origUnload, group, tabToUnload, ungroup, rawAnimate) {
+    const isSplitView = tabToUnload?.group?.hasAttribute?.("split-view-group");
+    if ((!group?.isZenFolder || !isSplitView) && !tabToUnload?.hasAttribute?.("folder-active")) {
+      return;
+    }
+    const activeGroups = group?.activeGroups || [];
+    const ws = group?.closest?.("zen-workspace") || tabToUnload?.closest?.("zen-workspace");
+    const pins =
+      activeGroups.find((g) => isCollapsiblePinsGroup(g)) ||
+      (isCollapsiblePinsGroup(group) ? group : ws?.collapsiblePins) ||
+      null;
+    const container = pins?.groupContainer;
+    if (!pins || !container || !ws?.hasAttribute("zia-pins-has-active") || !pins.collapsed) {
+      return origUnload.call(zen, group, tabToUnload, ungroup);
+    }
+
+    const remaining = (pins.activeTabs || []).filter((t) => t !== tabToUnload);
+    if (remaining.length > 0) {
+      const res = await origUnload.call(zen, group, tabToUnload, ungroup);
+      pins.activeTabs = (pins.activeTabs || []).filter((t) => t !== tabToUnload);
+      syncPinnedKeepMarks(ws, container, pins.activeTabs);
+      return res;
+    }
+
+    // Last active pinned tab leaving a collapsed Pinned section: fade out that 1 visible row
+    // and glide Recents up in O(1), then restore negative marginTop without flashing 1,000 tabs.
+    const start = pins.groupStartElement;
+    const sep = container.separatorElement || container.querySelector(":scope > .pinned-tabs-container-separator");
+    const normalSection = ws.tabsContainer || ws.querySelector(":scope .zen-workspace-normal-tabs-section");
+    const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
+    const keptEls = [...container.querySelectorAll("[zia-pins-keep]")];
+    const visibleHeight = sep
+      ? Math.max(0, sep.getBoundingClientRect().top - container.getBoundingClientRect().top)
+      : 0;
+
+    if (
+      visibleHeight > 0.5 &&
+      !zen._dontAnimateFolder &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const anims = [];
+      const dur = PINS_PLAIN_MS;
+      for (const el of keptEls) {
+        if (el.parentElement === container) {
+          anims.push(
+            rawAnimate.call(
+              el,
+              [
+                { transform: "translateY(0px)", opacity: "1" },
+                { transform: `translateY(${-visibleHeight}px)`, opacity: "0" },
+              ],
+              { duration: dur, easing: PINS_PLAIN_EASING, fill: "forwards" }
+            )
+          );
+        }
+      }
+      for (const follower of [sep, normalSection]) {
+        if (follower) {
+          anims.push(
+            rawAnimate.call(
+              follower,
+              [
+                { transform: "translateY(0px)" },
+                { transform: `translateY(${-visibleHeight}px)` },
+              ],
+              { duration: dur, easing: PINS_PLAIN_EASING, fill: "forwards" }
+            )
+          );
+        }
+      }
+      await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+    }
+
+    // Clear active state on pins and any collapsed inner folders (activeGroups on a zen-folder
+    // does not include zen-workspace-collapsible-pins, so always include pins explicitly).
+    const groupsToClean = new Set([...activeGroups, pins]);
+    for (const folder of groupsToClean) {
+      folder.activeTabs = (folder.activeTabs || []).filter((t) => t !== tabToUnload);
+      if (folder.activeTabs.length === 0) {
+        folder.removeAttribute("has-active");
+        if (!isCollapsiblePinsGroup(folder) && folder.collapsed) {
+          zen.styleCleanup?.(folder.allItems || []);
+          folder.groupContainer?.setAttribute("hidden", "true");
+          if (folder.groupStartElement) {
+            folder.groupStartElement.style.marginTop = `-${collapsedOffset}px`;
+          }
+        }
+      }
+    }
+    tabToUnload.removeAttribute("folder-active");
+    (isSplitView ? tabToUnload.group : tabToUnload).style.removeProperty("--zen-folder-indent");
+    syncPinnedKeepMarks(ws, container, []);
+
+    if (pins.collapsed && !pins.hasAttribute("has-active") && start) {
+      start.style.marginTop = "0px";
+      const cRect = container.getBoundingClientRect();
+      const sH = sep ? sep.getBoundingClientRect().height : 0;
+      const fullH = Math.max(0, cRect.height - sH);
+      start.style.marginTop = `${-(fullH + collapsedOffset)}px`;
+    }
+    gBrowser.tabContainer._invalidateCachedTabs?.();
+    gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
+  }
+
+  function installFastCollapsiblePins(rawAnimate) {
+    const zen = window.gZenFolders;
+    if (!zen || zen.__ziaFastPinsInstalled) {
+      if (!zen) {
+        setTimeout(() => installFastCollapsiblePins(rawAnimate), 50);
+      }
+      return;
+    }
+    zen.__ziaFastPinsInstalled = true;
+
+    const origCollapse = zen.animateCollapse;
+    if (typeof origCollapse === "function") {
+      zen.animateCollapse = function (group) {
+        if (isCollapsiblePinsGroup(group)) {
+          return fastAnimatePinsCollapse(this, group, rawAnimate);
+        }
+        return origCollapse.call(this, group);
+      };
+    }
+
+    const origExpand = zen.animateExpand;
+    if (typeof origExpand === "function") {
+      zen.animateExpand = function (group) {
+        if (isCollapsiblePinsGroup(group)) {
+          return fastAnimatePinsExpand(this, group, rawAnimate);
+        }
+        return origExpand.call(this, group);
+      };
+    }
+
+    const origSelect = zen.animateSelect;
+    if (typeof origSelect === "function") {
+      zen.animateSelect = function (group) {
+        if (isCollapsiblePinsGroup(group) && group.collapsed) {
+          return fastAnimatePinsSelect(this, group, rawAnimate);
+        }
+        return origSelect.call(this, group);
+      };
+    }
+
+    const origUnload = zen.animateUnload;
+    if (typeof origUnload === "function") {
+      zen.animateUnload = function (group, tabToUnload, ungroup = false) {
+        return fastAnimatePinsUnload(this, origUnload, group, tabToUnload, ungroup, rawAnimate);
+      };
+    }
+  }
+
   function addFolderBounce() {
     const animate = Element.prototype.animate;
     if (animate.__zia) {
       return;
     }
+    installFastCollapsiblePins(animate);
     const patched = function (keyframes, options) {
       const isSpacePins =
         this?.classList?.contains?.("space-fake-collapsible-start") ||
@@ -8633,7 +9574,8 @@
       const start = pins.groupStartElement;
       const box = pins.groupContainer;
       const sep = box?.separatorElement || box?.querySelector?.(".pinned-tabs-container-separator");
-      if (!start || !box || box.hasAttribute("hidden")) {
+      const ws = box?.closest?.("zen-workspace");
+      if (!start || !box || box.hasAttribute("hidden") || ws?.hasAttribute("zia-pins-animating")) {
         return;
       }
       if (start.getAnimations().some((a) => a.playState === "running")) {
@@ -8714,7 +9656,9 @@
         return;
       }
       if (space.hasAttribute("collapsedpinnedtabs")) {
-        space.setAttribute("zia-keep-folder-names", "true");
+        if (space.collapsiblePins?.hasAttribute("has-active") || space.hasAttribute("zia-pins-has-active")) {
+          space.setAttribute("zia-keep-folder-names", "true");
+        }
         return;
       }
       if (space.hasAttribute("zia-keep-folder-names")) {
