@@ -1875,10 +1875,64 @@
     return out;
   }
 
-  function snapshotAndCancelFastFolder(container) {
+  function getFolderGlassMetrics(folder, vpBottom, getBounds) {
+    const folderRect = getBounds(folder);
+    const labelEl = folder.querySelector(":scope > .tab-group-label-container");
+    const labelH = labelEl ? getBounds(labelEl).height : 38;
+    const csBefore = getComputedStyle(folder, "::before");
+    const topInset = parseFloat(csBefore.top) || 0;
+    const bottomInset = parseFloat(csBefore.bottom) || topInset;
+    const collapsedBoxH = Math.max(20, labelH - topInset * 2);
+    const overflowing = folderRect.bottom > vpBottom + 40;
+    const visBottom = overflowing ? vpBottom + 40 : folderRect.bottom;
+    const visBoxH = Math.max(
+      collapsedBoxH + 1,
+      visBottom - folderRect.top - topInset - (overflowing ? 0 : bottomInset)
+    );
+    return { folderRect, labelH, topInset, bottomInset, collapsedBoxH, visBoxH, overflowing };
+  }
+
+  function startFolderGlassBoxAnim(rawAnimate, anims, folder, fromH, toH, overshootPx, useBounce, duration, easing) {
+    if (!glassFoldersOn() || !folder || Math.abs(toH - fromH) <= 0.5) {
+      return false;
+    }
+    const frames = useBounce
+      ? [
+          { bottom: "auto", height: `${fromH}px`, offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+          {
+            bottom: "auto",
+            height: `${Math.max(16, toH + overshootPx)}px`,
+            offset: FOLDER_ARRIVE,
+            easing: "cubic-bezier(0.42, 0, 0.58, 1)",
+          },
+          { bottom: "auto", height: `${toH}px`, offset: 1 },
+        ]
+      : [
+          { bottom: "auto", height: `${fromH}px` },
+          { bottom: "auto", height: `${toH}px` },
+        ];
+    const optsBase = { duration, easing: useBounce ? "linear" : easing, fill: "forwards" };
+    let started = false;
+    for (const pseudoElement of ["::before", "::after"]) {
+      try {
+        anims.push(rawAnimate.call(folder, frames, { ...optsBase, pseudoElement }));
+        started = true;
+      } catch {}
+    }
+    return started;
+  }
+
+  function snapshotAndCancelFastFolder(folder, container) {
     const settledStates = new Map();
+    let settledBoxHeight = null;
     if (container?.__ziaFastFolderAnim) {
       const prev = container.__ziaFastFolderAnim;
+      if (prev.hasGlassBox && folder?.isConnected) {
+        const h = parseFloat(getComputedStyle(folder, "::before").height);
+        if (Number.isFinite(h) && h > 0) {
+          settledBoxHeight = h;
+        }
+      }
       for (const el of prev.itemEls || []) {
         if (!el?.isConnected) {
           continue;
@@ -1892,7 +1946,7 @@
       prev.cancel();
       container.__ziaFastFolderAnim = null;
     }
-    return settledStates;
+    return { settledStates, settledBoxHeight };
   }
 
   function batchHideNonActiveFolderItems(folder, container, selectedTabs) {
@@ -1946,7 +2000,7 @@
     }
 
     zen.cancelPopupTimer?.();
-    const settledStates = snapshotAndCancelFastFolder(container);
+    const { settledStates, settledBoxHeight } = snapshotAndCancelFastFolder(folder, container);
     const token = (container.__ziaFastFolderToken || 0) + 1;
     container.__ziaFastFolderToken = token;
 
@@ -1958,7 +2012,9 @@
     const ws = folder.closest?.("zen-workspace");
     const hadActive = folder.hasAttribute("has-active");
     const wasHidden = container.hasAttribute("hidden");
-    const prevFolderBottom = getBounds(folder).bottom;
+    const prevFolderRect = getBounds(folder);
+    const prevFolderBottom = prevFolderRect.bottom;
+    const prevFolderHeight = prevFolderRect.height;
 
     const prevKeptBranch = new Set();
     const prevKeptTops = new Map();
@@ -2100,10 +2156,34 @@
       }
     };
 
+    const glassMetrics = glassFoldersOn() ? getFolderGlassMetrics(folder, vpBottom, getBounds) : null;
+    let hasGlassBox = false;
+    if (glassMetrics) {
+      const fromBoxH =
+        settledBoxHeight !== null
+          ? settledBoxHeight
+          : hadActive
+            ? Math.max(glassMetrics.collapsedBoxH, prevFolderHeight - glassMetrics.topInset - glassMetrics.bottomInset)
+            : glassMetrics.collapsedBoxH;
+      const boxOvershoot = glassMetrics.overflowing ? 0 : FOLDER_OVERSHOOT_PX;
+      hasGlassBox = startFolderGlassBoxAnim(
+        rawAnimate,
+        anims,
+        folder,
+        fromBoxH,
+        glassMetrics.visBoxH,
+        boxOvershoot,
+        useBounce,
+        duration,
+        PINS_PLAIN_EASING
+      );
+    }
+
     container.__ziaFastFolderAnim = {
       cancel: cleanup,
       token,
       itemEls: activeEls,
+      hasGlassBox,
     };
 
     let prevKeptFirstNewTop = Infinity;
@@ -2180,7 +2260,7 @@
     }
 
     zen.cancelPopupTimer?.();
-    const settledStates = snapshotAndCancelFastFolder(container);
+    const { settledStates, settledBoxHeight } = snapshotAndCancelFastFolder(folder, container);
     const token = (container.__ziaFastFolderToken || 0) + 1;
     container.__ziaFastFolderToken = token;
 
@@ -2293,10 +2373,35 @@
       }
     };
 
+    let keptTotalH = 0;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      keptTotalH += k.height;
+    }
+    const glassMetrics = glassFoldersOn() ? getFolderGlassMetrics(folder, vpBottom, getBounds) : null;
+    let hasGlassBox = false;
+    if (glassMetrics) {
+      const fromBoxH = settledBoxHeight !== null ? settledBoxHeight : glassMetrics.visBoxH;
+      const toBoxH = hasActive
+        ? Math.max(glassMetrics.collapsedBoxH, glassMetrics.labelH + keptTotalH - glassMetrics.topInset - glassMetrics.bottomInset)
+        : glassMetrics.collapsedBoxH;
+      hasGlassBox = startFolderGlassBoxAnim(
+        rawAnimate,
+        anims,
+        folder,
+        fromBoxH,
+        toBoxH,
+        0,
+        false,
+        fadeDuration,
+        "cubic-bezier(0.25, 1, 0.5, 1)"
+      );
+    }
+
     container.__ziaFastFolderAnim = {
       cancel: () => cleanup(false),
       token,
       itemEls: activeEls,
+      hasGlassBox,
     };
 
     for (const item of fadingItems) {

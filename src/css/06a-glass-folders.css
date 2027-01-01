@@ -268,7 +268,7 @@
      tint and outline come in on hover and stay while it's open (or showing
      its open tab, or taking a dragged tab) */
   @media -moz-pref("zia.folders.tint-when-open") {
-    :root[zen-sidebar-expanded="true"] :is(zen-folder[zia-folder-color], tab-group:not([split-view-group]))[collapsed]:not(:hover, [zia-drop-slot], :has(.tabbrowser-tab[selected])) {
+    :root[zen-sidebar-expanded="true"] :is(zen-folder[zia-folder-color], tab-group:not([split-view-group]))[collapsed]:not(:hover, [zia-drop-slot], [zia-folder-animating], :has(.tabbrowser-tab[selected])) {
       &::before {
         background-color: transparent !important;
       }

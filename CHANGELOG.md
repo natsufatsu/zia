@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.276] — 2027-01-01
+
+### Fixed
+- **Liquid glass folder background & border staying stretched during large folder collapse/expand (`src/js/06-tab-animations-and-folder-bounce.js`, `src/css/06a-glass-folders.css`):**
+  - Animated `zen-folder::before` (frosted glass fill) and `zen-folder::after` (1px squircle hairline outline) via synchronized WAAPI pseudo-element animations in `fastAnimateFolderCollapse` and `fastAnimateFolderExpand`, smoothly shrinking the glass box up to the folder header (or active-tab pill) on collapse and growing it downward with the unfolding tabs on expand — including seamless mid-flight height carryover on rapid double-click reversal.
+  - Preserved the glass tint & border during `[zia-folder-animating]` under `zia.folders.tint-when-open` so unhovering mid-collapse doesn't cut the tint on frame 1.
+
 ## [2.122.275] — 2027-01-01
 
 ### Performance
