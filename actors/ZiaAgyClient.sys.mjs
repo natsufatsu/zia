@@ -18,10 +18,14 @@
  */
 
 import { Subprocess } from "resource://gre/modules/Subprocess.sys.mjs";
+import { setTimeout, clearTimeout } from "resource://gre/modules/Timer.sys.mjs";
 
 const PREF_PROVIDER = "zia.chat.provider";
 const PREF_MODEL = "zia.chat.model";
 const PREF_SANDBOX_DIR = "zia.chat.sandbox-dir";
+const PREF_IDLE_MINUTES = "zia.chat.idle-shutdown-minutes";
+const DEFAULT_IDLE_MINUTES = 12;
+const WARM_SESSION_MAX_AGE_MS = 10 * 60 * 1000;
 const PREF_AGY_PATH = "zia.chat.agy-path";
 const PREF_CLAUDE_PATH = "zia.chat.claude-path";
 const PREF_CODEX_PATH = "zia.chat.codex-path";
@@ -345,6 +349,10 @@ class ZiaAgyClientImpl {
     this._pending = new Map(); // rpcId -> { resolve, reject, method }
     this._sessionListeners = new Map(); // sessionId -> Set<fn>
     this._stderrLines = [];
+    this._warmSession = null; // { sessionId, provider, sandboxDir, model, createdAt, raw }
+    this._warmPromise = null;
+    this._activePrompts = 0;
+    this._idleTimer = null;
 
     // Per-session metadata for non-ACP CLI providers (claude / codex)
     this._cliSessions = new Map(); // sessionId -> { provider, externalId, activeProc, cancelled }
@@ -571,7 +579,120 @@ class ZiaAgyClientImpl {
       agyFound: !!activeEntry?.found,
       agyPath: activeEntry?.path || "",
       connected: !!this._proc && this._initialized && this._procProvider === activeProvider,
+      warmed: !!this._warmSession && this._warmSession.provider === activeProvider,
     };
+  }
+
+  _getIdleShutdownMs() {
+    const mins = Services.prefs.getIntPref(PREF_IDLE_MINUTES, DEFAULT_IDLE_MINUTES);
+    if (!Number.isFinite(mins) || mins <= 0) {
+      return 0;
+    }
+    return Math.max(60 * 1000, mins * 60 * 1000);
+  }
+
+  _clearIdleTimer() {
+    if (this._idleTimer !== null) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+  }
+
+  _touchActivity() {
+    this._clearIdleTimer();
+    const idleMs = this._getIdleShutdownMs();
+    if (!idleMs || !this._proc || this._activePrompts > 0) {
+      return;
+    }
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      if (this._activePrompts <= 0 && this._proc) {
+        this.shutdownAcp();
+      }
+    }, idleMs);
+  }
+
+  _isWarmSessionValid(provider, sandboxDir, model) {
+    const w = this._warmSession;
+    if (!w || !this._proc || !this._initialized) {
+      return false;
+    }
+    if (w.provider !== provider || w.sandboxDir !== sandboxDir || w.model !== model) {
+      return false;
+    }
+    if (Date.now() - w.createdAt > WARM_SESSION_MAX_AGE_MS) {
+      this._warmSession = null;
+      return false;
+    }
+    return true;
+  }
+
+  async _createFreshAcpSession(provider, sandboxDir, model) {
+    await this.ensureAcpStarted(provider);
+    const res = await this._sendRequest("session/new", {
+      cwd: sandboxDir,
+      mcpServers: [],
+    });
+    const sessionId = res?.sessionId || res?.session_id;
+    if (!sessionId) {
+      throw new Error(`${PROVIDER_META[provider]?.name || "Agent"} did not return a sessionId.`);
+    }
+    if (model) {
+      try {
+        await this._sendRequest("session/set_model", { sessionId, modelId: model });
+      } catch {
+        try {
+          await this._sendRequest("session/set_config_option", {
+            sessionId,
+            configId: "model",
+            value: model,
+          });
+        } catch {}
+      }
+    }
+    this._touchActivity();
+    return { sessionId, provider, raw: res };
+  }
+
+  // Lazy pre-warm on user intent (opening Chat, typing in composer / New Tab Ask):
+  // never called at Zen startup so idle RAM stays 0 MB until the user engages Chat.
+  async prewarmSession() {
+    const provider = this.getConfiguredProvider();
+    if (provider !== "antigravity" && provider !== "opencode") {
+      return { ok: false, skipped: true };
+    }
+    const sandboxDir = await this.ensureSandboxDir();
+    const model = this.getModel();
+    if (this._isWarmSessionValid(provider, sandboxDir, model)) {
+      this._touchActivity();
+      return { ok: true, cached: true };
+    }
+    if (this._warmPromise) {
+      return this._warmPromise;
+    }
+    this._warmPromise = (async () => {
+      try {
+        const created = await this._createFreshAcpSession(provider, sandboxDir, model);
+        if (this._proc && this._initialized && this._procProvider === provider) {
+          this._warmSession = {
+            sessionId: created.sessionId,
+            provider,
+            sandboxDir,
+            model,
+            createdAt: Date.now(),
+            raw: created.raw,
+          };
+          this._touchActivity();
+        }
+        return { ok: true, cached: false };
+      } catch {
+        return { ok: false };
+      }
+    })().finally(() => {
+      this._warmPromise = null;
+      this._touchActivity();
+    });
+    return this._warmPromise;
   }
 
   /* ---------- ACP transport (Antigravity + OpenCode) ---------- */
@@ -640,6 +761,7 @@ class ZiaAgyClientImpl {
     });
     this._initialized = true;
     this._initResult = initResult;
+    this._touchActivity();
     return initResult;
   }
 
@@ -702,6 +824,8 @@ class ZiaAgyClientImpl {
     this._procProvider = "";
     this._initialized = false;
     this._initResult = null;
+    this._warmSession = null;
+    this._clearIdleTimer();
     const tail = this._stderrLines.slice(-3).join(" | ");
     const err = new Error(
       `${label} process exited (code ${res?.exitCode ?? "?"})${tail ? `: ${tail}` : ""}`
@@ -884,31 +1008,19 @@ class ZiaAgyClientImpl {
       return { sessionId, provider, raw: { sessionId } };
     }
 
-    await this.ensureAcpStarted(provider);
-    const res = await this._sendRequest("session/new", {
-      cwd: sandboxDir,
-      mcpServers: [],
-    });
-    const sessionId = res?.sessionId || res?.session_id;
-    if (!sessionId) {
-      throw new Error(`${PROVIDER_META[provider]?.name || "Agent"} did not return a sessionId.`);
-    }
-
     const model = this.getModel();
-    if (model) {
+    if (!this._isWarmSessionValid(provider, sandboxDir, model) && this._warmPromise) {
       try {
-        await this._sendRequest("session/set_model", { sessionId, modelId: model });
-      } catch {
-        try {
-          await this._sendRequest("session/set_config_option", {
-            sessionId,
-            configId: "model",
-            value: model,
-          });
-        } catch {}
-      }
+        await this._warmPromise;
+      } catch {}
     }
-    return { sessionId, provider, raw: res };
+    if (this._isWarmSessionValid(provider, sandboxDir, model)) {
+      const claimed = this._warmSession;
+      this._warmSession = null;
+      this._touchActivity();
+      return { sessionId: claimed.sessionId, provider: claimed.provider, raw: claimed.raw };
+    }
+    return this._createFreshAcpSession(provider, sandboxDir, model);
   }
 
   async _writeSandboxTempImages(sandboxDir, imageBlocks) {
@@ -1283,11 +1395,18 @@ class ZiaAgyClientImpl {
     }
 
     const provider = this.getActiveProvider();
-    await this.ensureAcpStarted(provider);
-    return this._sendRequest("session/prompt", {
-      sessionId,
-      prompt,
-    });
+    this._activePrompts += 1;
+    this._clearIdleTimer();
+    try {
+      await this.ensureAcpStarted(provider);
+      return await this._sendRequest("session/prompt", {
+        sessionId,
+        prompt,
+      });
+    } finally {
+      this._activePrompts = Math.max(0, this._activePrompts - 1);
+      this._touchActivity();
+    }
   }
 
   cancelSession(sessionId) {
@@ -1311,6 +1430,9 @@ class ZiaAgyClientImpl {
   }
 
   async shutdownAcp() {
+    this._clearIdleTimer();
+    this._warmSession = null;
+    this._warmPromise = null;
     const proc = this._proc;
     this._proc = null;
     this._procProvider = "";

@@ -4,6 +4,15 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.277] — 2027-01-01
+
+### Added
+- **Dia-style smart visual image strip in Zia Chat (`src/js/28z-chat-pane.js`, `chat/chat.js`, `chat/chat.css`, `src/css/28z-chat-pane.css`, `preferences.json`):**
+  - Guides the AI to emit a hidden `<!-- zia-images: query -->` marker right after the opening paragraph only for visual topics (characters, people, places, movies/games, products, animals, food, landmarks, etc.) — omitting it for code, math, debugging, and abstract questions.
+  - Fetches up to 8 images in privileged chrome JS (Bing Images primary, DuckDuckGo & Wikimedia fallbacks, LRU cached, watermark-host filtered) while the answer streams, rendering a 4-card rounded portrait strip with horizontal scroll arrows, zero streaming flicker/reload, history persistence, and click-to-lightbox preview (upgraded with `https://` support, `"Open source"` button, and fixed `min-height: 0` flex sizing so tall/square images never clip). Toggleable via `zia.chat.answer-images` (on by default).
+- **Lazy ACP pre-warm on intent + 12-minute idle auto-shutdown (`actors/ZiaAgyClient.sys.mjs`, `src/js/28z-chat-pane.js`, `chat/chat.js`, `src/js/05b-newtab-page.js`, `newtab/newtab.js`):**
+  - Keeps 0 MB idle RAM at Zen startup, warming up the ACP CLI process and an idle `session/new` only when opening Chat, typing in the Chat composer, or entering New Tab Ask intent so submitting hits 0ms cold-start wait — and automatically shuts down the idle ACP process after 12 minutes of inactivity (`zia.chat.idle-shutdown-minutes`).
+
 ## [2.122.276] — 2027-01-01
 
 ### Fixed

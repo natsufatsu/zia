@@ -6778,6 +6778,11 @@
         respondToNewTab(doc, id, { ok });
       } else if (type === "imageSearch") {
         respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
+      } else if (type === "warmChatAgent") {
+        if (typeof warmZiaChatAgent === "function") {
+          warmZiaChatAgent();
+        }
+        respondToNewTab(doc, id, { ok: true });
       } else if (type === "prepareChatHandoff") {
         const res =
           typeof prepareNewTabChatHandoff === "function"
@@ -41669,6 +41674,34 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     return "";
   }
 
+  function sanitizeAnswerImagesList(raw) {
+    if (!Array.isArray(raw)) {
+      return [];
+    }
+    const out = [];
+    for (const g of raw.slice(0, 3)) {
+      if (!g || typeof g !== "object") continue;
+      const query = typeof g.query === "string" ? g.query.trim().slice(0, 140) : "";
+      if (!query) continue;
+      const imgs = Array.isArray(g.images)
+        ? g.images
+            .slice(0, 8)
+            .filter((im) => im && typeof im === "object" && typeof im.thumb === "string" && /^https:\/\//i.test(im.thumb))
+            .map((im) => ({
+              thumb: im.thumb.slice(0, 1200),
+              url: typeof im.url === "string" && /^https:\/\//i.test(im.url) ? im.url.slice(0, 1200) : im.thumb.slice(0, 1200),
+              title: String(im.title || "").slice(0, 160),
+              sourceUrl: typeof im.sourceUrl === "string" && /^https?:\/\//i.test(im.sourceUrl) ? im.sourceUrl.slice(0, 1000) : "",
+              sourceHost: String(im.sourceHost || "").slice(0, 120),
+            }))
+        : [];
+      if (imgs.length) {
+        out.push({ query, images: imgs });
+      }
+    }
+    return out;
+  }
+
   function sanitizeHistoryThread(raw) {
     if (!raw || typeof raw !== "object") {
       return null;
@@ -41704,6 +41737,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
               mimeType: String(x.mimeType || "").slice(0, 60),
             }))
         : [];
+      const answerImages = sanitizeAnswerImagesList(t.answerImages);
       if (!promptText && !responseText && !images.length) continue;
       turns.push({
         promptText,
@@ -41714,6 +41748,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         isError: !!t.isError,
         tabs,
         images,
+        answerImages,
         ts: Number(t.ts) || Date.now(),
       });
     }
@@ -42042,6 +42077,234 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     return cachedAgyClient;
   }
 
+  function warmZiaChatAgent() {
+    try {
+      const agy = getZiaAgyClient();
+      if (!agy || typeof agy.prewarmSession !== "function") {
+        return;
+      }
+      agy.prewarmSession().catch(() => {});
+    } catch {}
+  }
+
+  const ZIA_ANSWER_IMAGE_CACHE = new Map(); // normalized query -> [{ thumb, url, title, sourceUrl, sourceHost }]
+  const ZIA_ANSWER_IMAGE_PENDING = new Map();
+  const ZIA_STOCK_IMAGE_HOSTS = /(?:^|\.)(?:shutterstock|gettyimages|alamy|123rf|dreamstime|istockphoto|depositphotos|vecteezy|stock\.adobe)\./i;
+
+  function ziaAnswerImagesEnabled() {
+    try {
+      return Services.prefs.getBoolPref("zia.chat.answer-images", true);
+    } catch {
+      return true;
+    }
+  }
+
+  function decodeHtmlEntitiesBasic(str) {
+    return String(str || "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">");
+  }
+
+  function hostOfSafeUrl(raw) {
+    try {
+      return new URL(raw).hostname.replace(/^www\./i, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function filterAndDedupeAnswerImages(rawList, limit = 8) {
+    const out = [];
+    const seen = new Set();
+    for (const item of rawList || []) {
+      const thumb = typeof item?.thumb === "string" ? item.thumb.trim() : "";
+      const url = typeof item?.url === "string" && /^https:\/\//i.test(item.url.trim()) ? item.url.trim() : thumb;
+      if (!/^https:\/\//i.test(thumb)) {
+        continue;
+      }
+      const sourceUrl =
+        typeof item?.sourceUrl === "string" && /^https?:\/\//i.test(item.sourceUrl.trim())
+          ? item.sourceUrl.trim()
+          : "";
+      const urlHost = hostOfSafeUrl(url);
+      const srcHost = hostOfSafeUrl(sourceUrl) || urlHost;
+      if (ZIA_STOCK_IMAGE_HOSTS.test(urlHost) || ZIA_STOCK_IMAGE_HOSTS.test(srcHost)) {
+        continue;
+      }
+      const dedupeKey = url.split("?")[0].toLowerCase();
+      if (seen.has(dedupeKey) || seen.has(thumb.toLowerCase())) {
+        continue;
+      }
+      seen.add(dedupeKey);
+      seen.add(thumb.toLowerCase());
+      out.push({
+        thumb: thumb.slice(0, 1200),
+        url: url.slice(0, 1200),
+        title: String(item?.title || "").replace(/\s+/g, " ").trim().slice(0, 140),
+        sourceUrl: sourceUrl.slice(0, 1000),
+        sourceHost: srcHost.slice(0, 100),
+      });
+      if (out.length >= limit) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  async function fetchBingAnswerImages(query) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5500);
+    try {
+      const res = await fetch(
+        `https://www.bing.com/images/async?q=${encodeURIComponent(query)}&first=1&count=16&adlt=moderate`,
+        {
+          signal: ctrl.signal,
+          credentials: "omit",
+          headers: {
+            "Accept-Language": "en-US,en;q=0.9",
+          },
+        }
+      );
+      if (!res.ok) {
+        return [];
+      }
+      const html = await res.text();
+      const rawItems = [];
+      const re = /\bm="(\{[^"<>]+?\})"/g;
+      let match;
+      while ((match = re.exec(html)) !== null) {
+        try {
+          const obj = JSON.parse(decodeHtmlEntitiesBasic(match[1]));
+          if (obj?.turl && /^https:\/\//i.test(obj.turl)) {
+            rawItems.push({
+              thumb: obj.turl,
+              url: obj.murl || obj.turl,
+              title: obj.t || obj.desc || query,
+              sourceUrl: obj.purl || "",
+            });
+          }
+        } catch {}
+      }
+      return filterAndDedupeAnswerImages(rawItems, 8);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchDdgAnswerImages(query) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5500);
+    try {
+      const pageRes = await fetch(`https://duckduckgo.com/?q=${encodeURIComponent(query)}&iax=images&ia=images`, {
+        signal: ctrl.signal,
+        credentials: "omit",
+      });
+      if (!pageRes.ok) {
+        return [];
+      }
+      const pageText = await pageRes.text();
+      const vqdMatch = pageText.match(/vqd=(["']?)([\d-]+)\1/);
+      if (!vqdMatch?.[2]) {
+        return [];
+      }
+      const apiRes = await fetch(
+        `https://duckduckgo.com/i.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${encodeURIComponent(vqdMatch[2])}&f=,,,&p=1`,
+        {
+          signal: ctrl.signal,
+          credentials: "omit",
+          headers: { Accept: "application/json" },
+        }
+      );
+      if (!apiRes.ok) {
+        return [];
+      }
+      const data = await apiRes.json();
+      const rawItems = (Array.isArray(data?.results) ? data.results : []).map((r) => ({
+        thumb: r?.thumbnail || r?.image || "",
+        url: r?.image || r?.thumbnail || "",
+        title: r?.title || query,
+        sourceUrl: r?.url || "",
+      }));
+      return filterAndDedupeAnswerImages(rawItems, 8);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchWikimediaAnswerImages(query) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(
+        `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=10&prop=pageimages|info&piprop=thumbnail&pithumbsize=640&inprop=url&format=json&origin=*`,
+        {
+          signal: ctrl.signal,
+          credentials: "omit",
+        }
+      );
+      if (!res.ok) {
+        return [];
+      }
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+      const rawItems = pages
+        .filter((p) => p?.thumbnail?.source && (p.thumbnail.width || 0) >= 140)
+        .map((p) => ({
+          thumb: p.thumbnail.source,
+          url: p.thumbnail.source,
+          title: p.title || query,
+          sourceUrl: p.fullurl || "",
+        }));
+      return filterAndDedupeAnswerImages(rawItems, 8);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchZiaAnswerImages(rawQuery) {
+    const query = typeof rawQuery === "string" ? rawQuery.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    if (!query || !ziaAnswerImagesEnabled()) {
+      return [];
+    }
+    const key = query.toLowerCase();
+    if (ZIA_ANSWER_IMAGE_CACHE.has(key)) {
+      return ZIA_ANSWER_IMAGE_CACHE.get(key);
+    }
+    if (ZIA_ANSWER_IMAGE_PENDING.has(key)) {
+      return ZIA_ANSWER_IMAGE_PENDING.get(key);
+    }
+    const task = (async () => {
+      let images = await fetchBingAnswerImages(query);
+      if (images.length < 3) {
+        const ddg = await fetchDdgAnswerImages(query);
+        images = filterAndDedupeAnswerImages([...images, ...ddg], 8);
+      }
+      if (images.length < 2) {
+        const wiki = await fetchWikimediaAnswerImages(query);
+        images = filterAndDedupeAnswerImages([...images, ...wiki], 8);
+      }
+      if (ZIA_ANSWER_IMAGE_CACHE.size >= 40) {
+        const oldest = ZIA_ANSWER_IMAGE_CACHE.keys().next().value;
+        if (oldest !== undefined) ZIA_ANSWER_IMAGE_CACHE.delete(oldest);
+      }
+      ZIA_ANSWER_IMAGE_CACHE.set(key, images);
+      return images;
+    })().finally(() => {
+      ZIA_ANSWER_IMAGE_PENDING.delete(key);
+    });
+    ZIA_ANSWER_IMAGE_PENDING.set(key, task);
+    return task;
+  }
+
   function dispatchChatEvent(doc, name, detail) {
     try {
       if (!doc?.defaultView || doc.defaultView.closed) {
@@ -42143,7 +42406,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
 
     let rec = ZIA_CHAT_SESSIONS.get(doc);
     if (!rec) {
-      rec = { sessionId: null, activeRequestId: null, unsubscribe: null };
+      rec = { sessionId: null, activeRequestId: null, unsubscribe: null, imageHintSent: false };
       ZIA_CHAT_SESSIONS.set(doc, rec);
     }
     rec.activeRequestId = requestId;
@@ -42203,6 +42466,12 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       const contextText = await buildWebpageContextBlock(tabKeys);
       const userLine = text || "Describe or help with the attached content.";
       const sections = [];
+      if (!rec.imageHintSent && ziaAnswerImagesEnabled()) {
+        rec.imageHintSent = true;
+        sections.push(
+          "[Formatting note: If the user's question is about a clearly visual subject (such as a character, person, place, landmark, animal, movie/game/anime, product, vehicle, architecture, art style, or food/recipe), place a single standalone line `<!-- zia-images: concise image search query -->` right after your opening summary paragraph. Omit it for code, math, debugging, writing/editing, or abstract topics.]"
+        );
+      }
       if (historyBlock) sections.push(historyBlock);
       if (contextText) sections.push(contextText);
       sections.push(sections.length ? `User request:\n${userLine}` : userLine);
@@ -42724,6 +42993,25 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         }
       } catch {}
     };
+    const onWarm = () => {
+      if (isChatPreloadDoc(doc)) {
+        return;
+      }
+      warmZiaChatAgent();
+    };
+    const onFetchImages = async (event) => {
+      let payload = {};
+      try {
+        payload = event.detail ? JSON.parse(event.detail) : {};
+      } catch {}
+      const requestId = String(payload?.requestId || "");
+      const query = typeof payload?.query === "string" ? payload.query.trim().slice(0, 120) : "";
+      if (!query) {
+        return;
+      }
+      const images = await fetchZiaAnswerImages(query);
+      dispatchChatEvent(doc, "ZiaChat:ImagesResult", { requestId, query, images });
+    };
     const onHistoryState = (event) => {
       try {
         const payload = event.detail ? JSON.parse(event.detail) : {};
@@ -42757,6 +43045,8 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     doc.addEventListener("ZiaChat:StartSnip", onStartSnip);
     doc.addEventListener("ZiaChat:CancelSnip", onCancelSnip);
     doc.addEventListener("ZiaChat:PreviewImage", onPreviewImage);
+    doc.addEventListener("ZiaChat:Warm", onWarm);
+    doc.addEventListener("ZiaChat:FetchImages", onFetchImages);
     doc.addEventListener("ZiaChat:HistoryState", onHistoryState);
     doc.defaultView?.addEventListener(
       "unload",
@@ -42779,6 +43069,8 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         doc.removeEventListener("ZiaChat:StartSnip", onStartSnip);
         doc.removeEventListener("ZiaChat:CancelSnip", onCancelSnip);
         doc.removeEventListener("ZiaChat:PreviewImage", onPreviewImage);
+        doc.removeEventListener("ZiaChat:Warm", onWarm);
+        doc.removeEventListener("ZiaChat:FetchImages", onFetchImages);
         doc.removeEventListener("ZiaChat:HistoryState", onHistoryState);
         cancelChatCircleSnip(doc);
         teardownChatSession(doc, true);
@@ -42827,12 +43119,16 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   function openZiaImagePreview(payload) {
     closeZiaImagePreview();
     const rawItems = Array.isArray(payload?.items) ? payload.items : payload?.dataUrl ? [payload] : [];
+    const isValidPreviewUrl = (s) =>
+      typeof s === "string" && (/^data:image\/[a-z0-9.+-]+;base64,/i.test(s) || /^https:\/\//i.test(s));
     const items = rawItems
-      .filter((it) => typeof it?.dataUrl === "string" && /^data:image\/[a-z0-9.+-]+;base64,/i.test(it.dataUrl))
+      .filter((it) => isValidPreviewUrl(it?.dataUrl))
       .map((it) => ({
         name: String(it.name || "image.png").slice(0, 180),
         mimeType: String(it.mimeType || "image/png"),
         dataUrl: it.dataUrl,
+        thumbUrl: isValidPreviewUrl(it.thumbUrl) ? it.thumbUrl : "",
+        sourceUrl: typeof it.sourceUrl === "string" && /^https?:\/\//i.test(it.sourceUrl) ? it.sourceUrl : "",
         meta: String(it.meta || "today").slice(0, 80),
       }));
     if (!items.length) {
@@ -42888,6 +43184,12 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     const right = document.createElementNS(XHTML_NS, "div");
     right.className = "zia-mp-right";
 
+    const sourceBtn = document.createElementNS(XHTML_NS, "button");
+    sourceBtn.type = "button";
+    sourceBtn.className = "zia-mp-action-btn";
+    sourceBtn.textContent = "Open source";
+    sourceBtn.hidden = true;
+
     const copyBtn = document.createElementNS(XHTML_NS, "button");
     copyBtn.type = "button";
     copyBtn.className = "zia-mp-action-btn";
@@ -42898,7 +43200,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     saveBtn.className = "zia-mp-action-btn";
     saveBtn.textContent = "Save";
 
-    right.append(copyBtn, saveBtn);
+    right.append(sourceBtn, copyBtn, saveBtn);
     header.append(left, right);
 
     const stage = document.createElementNS(XHTML_NS, "div");
@@ -42918,6 +43220,14 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       if (!item) return;
       titleEl.textContent = item.name;
       metaEl.textContent = item.meta;
+      sourceBtn.hidden = !item.sourceUrl;
+      let fellBack = false;
+      imgEl.onerror = () => {
+        if (!fellBack && item.thumbUrl && imgEl.src !== item.thumbUrl) {
+          fellBack = true;
+          imgEl.src = item.thumbUrl;
+        }
+      };
       imgEl.src = item.dataUrl;
       imgEl.alt = item.name;
       prevBtn.disabled = idx <= 0;
@@ -42929,6 +43239,20 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         }
       };
     };
+
+    sourceBtn.addEventListener("click", () => {
+      const item = items[idx];
+      if (!item?.sourceUrl) return;
+      try {
+        if (typeof openTrustedLinkIn === "function") {
+          openTrustedLinkIn(item.sourceUrl, "tab");
+        } else {
+          const tab = gBrowser.addTrustedTab(item.sourceUrl);
+          if (tab) gBrowser.selectedTab = tab;
+        }
+        closeZiaImagePreview();
+      } catch {}
+    });
 
     prevBtn.addEventListener("click", () => {
       if (idx > 0) {
@@ -42947,7 +43271,8 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       const item = items[idx];
       if (!item) return;
       try {
-        const res = await fetch(item.dataUrl);
+        const srcUrl = imgEl.currentSrc || item.dataUrl;
+        const res = await fetch(srcUrl, { credentials: "omit" });
         let blob = await res.blob();
         if (blob.type !== "image/png" && imgEl.naturalWidth && imgEl.naturalHeight) {
           const c = document.createElementNS(XHTML_NS, "canvas");
@@ -42979,11 +43304,17 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         fp.appendFilters(Ci.nsIFilePicker.filterImages);
         const rv = await new Promise((resolve) => fp.open(resolve));
         if ((rv === Ci.nsIFilePicker.returnOK || rv === Ci.nsIFilePicker.returnReplace) && fp.file?.path) {
-          const comma = item.dataUrl.indexOf(",");
-          const bin = atob(comma >= 0 ? item.dataUrl.slice(comma + 1) : "");
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) {
-            bytes[i] = bin.charCodeAt(i);
+          let bytes;
+          if (/^https:\/\//i.test(item.dataUrl)) {
+            const res = await fetch(imgEl.currentSrc || item.dataUrl, { credentials: "omit" });
+            bytes = new Uint8Array(await res.arrayBuffer());
+          } else {
+            const comma = item.dataUrl.indexOf(",");
+            const bin = atob(comma >= 0 ? item.dataUrl.slice(comma + 1) : "");
+            bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) {
+              bytes[i] = bin.charCodeAt(i);
+            }
           }
           await IOUtils.write(fp.file.path, bytes);
         }
@@ -44240,6 +44571,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   }
 
   function openZiaChatSplit(initialPrompt = "", initialImage = null) {
+    warmZiaChatAgent();
     const currentTab = gBrowser.selectedTab;
     const userContextId = Number(currentTab?.getAttribute("usercontextid")) || 0;
     let chatTab = null;
@@ -44501,6 +44833,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   }
 
   function openStandaloneZiaChatTab(query, image, userContextId = 0) {
+    warmZiaChatAgent();
     let chatTab = null;
     let usedPreload = false;
     if (
@@ -44596,6 +44929,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     if (typeof shouldNewTabAskUseChat !== "function" || !shouldNewTabAskUseChat()) {
       return { ok: false };
     }
+    warmZiaChatAgent();
     const query = typeof payload?.query === "string" ? payload.query.trim() : "";
     const image = sanitizeHandoffImage(payload?.image);
     if (!query && !image) {

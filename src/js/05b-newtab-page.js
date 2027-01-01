@@ -3055,6 +3055,11 @@
         respondToNewTab(doc, id, { ok });
       } else if (type === "imageSearch") {
         respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
+      } else if (type === "warmChatAgent") {
+        if (typeof warmZiaChatAgent === "function") {
+          warmZiaChatAgent();
+        }
+        respondToNewTab(doc, id, { ok: true });
       } else if (type === "prepareChatHandoff") {
         const res =
           typeof prepareNewTabChatHandoff === "function"

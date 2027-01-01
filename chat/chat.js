@@ -1091,6 +1091,7 @@
           name: im.name || "image",
           mimeType: im.mimeType || "",
         })),
+        answerImages: Array.isArray(m.answerImages) ? m.answerImages : [],
         ts: m.ts || now,
       })),
     };
@@ -1253,6 +1254,7 @@
     images = [],
     tabs = [],
     responseText = "",
+    answerImages = [],
     thoughtText = "",
     workedMs = 0,
     note = "",
@@ -1484,12 +1486,13 @@
       setThoughtState({ working: false, workedMs, thoughtText });
     }
 
+    const galleryCtx = createGalleryContext(record, answerImages);
     const body = document.createElement("div");
     body.className = pending ? "msg-assistant-body is-pending" : "msg-assistant-body";
     if (pending) {
       body.replaceChildren(makeThinkingBubble());
     } else if (responseText) {
-      body.replaceChildren(renderMarkdownBlocks(responseText));
+      body.replaceChildren(renderMarkdownBlocks(responseText, galleryCtx));
     } else {
       body.textContent = "(No response)";
     }
@@ -1507,7 +1510,7 @@
     actions.className = "msg-actions";
     actions.hidden = pending || !responseText;
 
-    let copySourceText = () => responseText || body.textContent || "";
+    let copySourceText = () => stripZiaImageMarkers(responseText || body.textContent || "");
 
     const upBtn = document.createElement("button");
     upBtn.type = "button";
@@ -1557,6 +1560,7 @@
       noteEl,
       authRow,
       actions,
+      galleryCtx,
       setThoughtState,
       setCopySource(fn) {
         copySourceText = fn;
@@ -1576,6 +1580,7 @@
         icon: t.icon || "",
       })),
       images: images.map((im) => ({ name: im.name || "image", mimeType: im.mimeType || "" })),
+      answerImages: [],
       responseText: "",
       thoughtText: "",
       workedMs: 0,
@@ -1613,6 +1618,7 @@
       noteEl: dom.noteEl,
       authRowEl: dom.authRow,
       actionsEl: dom.actions,
+      galleryCtx: dom.galleryCtx,
       setThoughtState: dom.setThoughtState,
       responseText: "",
       thoughtText: "",
@@ -1623,7 +1629,7 @@
       hasChunk: false,
       record,
     };
-    dom.setCopySource(() => turnState.responseText || dom.body.textContent || "");
+    dom.setCopySource(() => stripZiaImageMarkers(turnState.responseText || dom.body.textContent || ""));
 
     feedEl.append(dom.turn);
     scrollFeedToBottom(true);
@@ -1885,9 +1891,254 @@
     return wrap;
   }
 
-  function renderMarkdownBlocks(markdown) {
+  /* ---------- Dia-style Smart Answer Image Strips ---------- */
+  const ZIA_IMAGE_MARKER_LINE_RE = /^\s*<!--\s*zia-images:\s*([^<>]+?)\s*-->\s*$/i;
+  const ZIA_IMAGE_MARKER_GLOBAL_RE = /<!--\s*zia-images:\s*[^<>]+?\s*-->/gi;
+  const pendingImageGalleries = new Map(); // fetchId -> { entry, galleryCtx }
+  let imageFetchSeq = 0;
+
+  function stripZiaImageMarkers(text) {
+    return String(text || "")
+      .replace(ZIA_IMAGE_MARKER_GLOBAL_RE, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function createGalleryContext(record, savedAnswerImages = []) {
+    const galleries = new Map(); // lowerQuery -> { key, query, el, status, images }
+    const ctx = { record, galleries };
+    if (Array.isArray(savedAnswerImages)) {
+      for (const saved of savedAnswerImages) {
+        if (!saved?.query || !Array.isArray(saved.images) || !saved.images.length) continue;
+        const entry = buildGalleryEntry(ctx, saved.query, saved.images);
+        galleries.set(entry.key, entry);
+      }
+    }
+    return ctx;
+  }
+
+  function syncRecordAnswerImages(galleryCtx) {
+    if (!galleryCtx?.record) return;
+    const saved = [];
+    for (const entry of galleryCtx.galleries.values()) {
+      if (entry.images.length) {
+        saved.push({ query: entry.query, images: entry.images });
+      }
+    }
+    galleryCtx.record.answerImages = saved;
+  }
+
+  function updateGalleryNavVisibility(strip, track, prevBtn, nextBtn) {
+    if (!strip || !track) return;
+    const maxScroll = track.scrollWidth - track.clientWidth;
+    if (maxScroll <= 4) {
+      prevBtn.hidden = true;
+      nextBtn.hidden = true;
+      return;
+    }
+    prevBtn.hidden = track.scrollLeft <= 4;
+    nextBtn.hidden = track.scrollLeft >= maxScroll - 4;
+  }
+
+  function renderGalleryCards(entry) {
+    const { el, images, status } = entry;
+    el.replaceChildren();
+    el.hidden = false;
+    el.classList.toggle("is-loading", status === "loading");
+
+    const track = document.createElement("div");
+    track.className = "md-image-strip-track";
+
+    if (status === "loading") {
+      for (let i = 0; i < 4; i++) {
+        const skel = document.createElement("div");
+        skel.className = "md-image-card is-skeleton";
+        skel.setAttribute("aria-hidden", "true");
+        track.append(skel);
+      }
+      el.append(track);
+      return;
+    }
+
+    if (!images.length) {
+      el.hidden = true;
+      return;
+    }
+
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "md-image-strip-nav is-prev";
+    prevBtn.setAttribute("aria-label", "Previous images");
+    prevBtn.append(svgIcon(["m15 18-6-6 6-6"], 15));
+    prevBtn.hidden = true;
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "md-image-strip-nav is-next";
+    nextBtn.setAttribute("aria-label", "More images");
+    nextBtn.append(svgIcon(["m9 18 6-6-6-6"], 15));
+    nextBtn.hidden = true;
+
+    const syncNav = () => updateGalleryNavVisibility(el, track, prevBtn, nextBtn);
+    prevBtn.addEventListener("click", () => {
+      track.scrollBy({ left: -Math.max(220, track.clientWidth * 0.78), behavior: "smooth" });
+    });
+    nextBtn.addEventListener("click", () => {
+      track.scrollBy({ left: Math.max(220, track.clientWidth * 0.78), behavior: "smooth" });
+    });
+    track.addEventListener("scroll", syncNav, { passive: true });
+
+    const liveItems = [];
+    images.forEach((im) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "md-image-card";
+      card.title = im.title ? `${im.title}${im.sourceHost ? ` — ${im.sourceHost}` : ""}` : im.sourceHost || entry.query;
+
+      const img = document.createElement("img");
+      img.alt = im.title || entry.query;
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.referrerPolicy = "no-referrer";
+
+      let triedFallback = false;
+      img.addEventListener("load", () => {
+        if (img.naturalWidth < 40 || img.naturalHeight < 40) {
+          card.remove();
+          const idx = liveItems.indexOf(im);
+          if (idx >= 0) liveItems.splice(idx, 1);
+          if (!track.childElementCount) el.hidden = true;
+          syncNav();
+          return;
+        }
+        card.classList.add("is-loaded");
+        syncNav();
+      });
+      img.addEventListener("error", () => {
+        if (!triedFallback && im.url && im.url !== im.thumb) {
+          triedFallback = true;
+          img.src = im.url;
+          return;
+        }
+        card.remove();
+        const idx = liveItems.indexOf(im);
+        if (idx >= 0) liveItems.splice(idx, 1);
+        if (!track.childElementCount) {
+          el.hidden = true;
+        }
+        syncNav();
+      });
+      img.src = im.thumb || im.url;
+      card.append(img);
+
+      if (im.sourceHost) {
+        const badge = document.createElement("span");
+        badge.className = "md-image-card-host";
+        badge.textContent = im.sourceHost;
+        card.append(badge);
+      }
+
+      liveItems.push(im);
+      card.addEventListener("click", () => {
+        const previewIdx = Math.max(0, liveItems.indexOf(im));
+        const previewItems = liveItems.map((it) => ({
+          name: it.title || entry.query,
+          mimeType: "image/jpeg",
+          dataUrl: it.url || it.thumb,
+          thumbUrl: it.thumb || it.url,
+          sourceUrl: it.sourceUrl || "",
+          meta: it.sourceHost || "web",
+        }));
+        if (!previewItems.length) return;
+        document.dispatchEvent(
+          new CustomEvent("ZiaChat:PreviewImage", {
+            detail: JSON.stringify({ items: previewItems, index: previewIdx }),
+          })
+        );
+      });
+
+      track.append(card);
+    });
+
+    el.append(track, prevBtn, nextBtn);
+    requestAnimationFrame(syncNav);
+  }
+
+  function buildGalleryEntry(galleryCtx, query, preloadedImages = null) {
+    const cleanQuery = String(query || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const key = cleanQuery.toLowerCase();
+    const el = document.createElement("div");
+    el.className = "md-image-strip";
+    el.dataset.query = cleanQuery;
+    const entry = {
+      key,
+      query: cleanQuery,
+      el,
+      status: Array.isArray(preloadedImages) ? "ready" : "loading",
+      images: Array.isArray(preloadedImages) ? preloadedImages.slice(0, 8) : [],
+    };
+    renderGalleryCards(entry);
+    if (!Array.isArray(preloadedImages)) {
+      const fetchId = `img-${Date.now().toString(36)}-${++imageFetchSeq}`;
+      pendingImageGalleries.set(fetchId, { entry, galleryCtx });
+      document.dispatchEvent(
+        new CustomEvent("ZiaChat:FetchImages", {
+          detail: JSON.stringify({ requestId: fetchId, query: cleanQuery }),
+        })
+      );
+    }
+    return entry;
+  }
+
+  function getOrCreateGalleryNode(galleryCtx, query) {
+    if (!galleryCtx || !query) return null;
+    const cleanQuery = String(query).replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!cleanQuery) return null;
+    const key = cleanQuery.toLowerCase();
+    let entry = galleryCtx.galleries.get(key);
+    if (!entry) {
+      if (galleryCtx.galleries.size >= 3) {
+        return null;
+      }
+      entry = buildGalleryEntry(galleryCtx, cleanQuery, null);
+      galleryCtx.galleries.set(key, entry);
+    }
+    return entry.el;
+  }
+
+  function handleImagesResult(data) {
+    const fetchId = String(data?.requestId || "");
+    const pending = pendingImageGalleries.get(fetchId);
+    if (!pending) return;
+    pendingImageGalleries.delete(fetchId);
+    const { entry, galleryCtx } = pending;
+    const imgs = Array.isArray(data?.images) ? data.images : [];
+    entry.images = imgs;
+    entry.status = "ready";
+    renderGalleryCards(entry);
+    syncRecordAnswerImages(galleryCtx);
+    if (messages.length && !activeTurn) {
+      persistCurrentThread();
+    }
+    scrollFeedToBottom(false);
+  }
+
+  function renderMarkdownBlocks(markdown, galleryCtx = null) {
     const frag = document.createDocumentFragment();
-    const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+    // Hide an in-progress streaming HTML comment marker (e.g. `<!-- zia-images: dr...`)
+    // before its closing `-->` arrives so raw comment syntax never flashes on screen.
+    let rawMd = String(markdown || "").replace(/\r\n?/g, "\n");
+    const trailingOpen = rawMd.lastIndexOf("<!--");
+    if (trailingOpen >= 0 && rawMd.indexOf("-->", trailingOpen) === -1) {
+      const tail = rawMd.slice(trailingOpen);
+      if (/^<!--(?:\s*(?:z(?:i(?:a(?:-?(?:i(?:m(?:a(?:g(?:e(?:s(?::[^>]*)?)?)?)?)?)?)?)?)?)?)?)?$/i.test(tail)) {
+        rawMd = rawMd.slice(0, trailingOpen);
+      }
+    }
+    // Split inline `<!-- zia-images: ... -->` onto its own line so it renders as a clean block strip
+    rawMd = rawMd.replace(/([^\n])[ \t]*(<!--\s*zia-images:\s*[^<>]+?\s*-->)/gi, "$1\n$2");
+    rawMd = rawMd.replace(/(<!--\s*zia-images:\s*[^<>]+?\s*-->)[ \t]*([^\n])/gi, "$1\n$2");
+    const lines = rawMd.split("\n");
     const n = lines.length;
     let i = 0;
 
@@ -1895,6 +2146,7 @@
       if (idx >= n) return true;
       const l = lines[idx];
       if (!l.trim()) return true;
+      if (ZIA_IMAGE_MARKER_LINE_RE.test(l)) return true;
       if (/^\s*(`{3,}|~{3,})/.test(l)) return true;
       if (/^\s{0,3}#{1,6}\s+/.test(l)) return true;
       if (/^\s{0,3}(?:[-*_]\s*){3,}$/.test(l)) return true;
@@ -1908,6 +2160,17 @@
       const line = lines[i];
 
       if (!line.trim()) {
+        i++;
+        continue;
+      }
+
+      // Smart visual answer image strip marker (`<!-- zia-images: query -->`)
+      const imgMarkerMatch = line.match(ZIA_IMAGE_MARKER_LINE_RE);
+      if (imgMarkerMatch) {
+        const galleryNode = getOrCreateGalleryNode(galleryCtx, imgMarkerMatch[1]);
+        if (galleryNode) {
+          frag.append(galleryNode);
+        }
         i++;
         continue;
       }
@@ -2118,7 +2381,7 @@
       cancelAnimationFrame(turnState.renderRaf);
       turnState.renderRaf = 0;
     }
-    turnState.bodyEl.replaceChildren(renderMarkdownBlocks(turnState.responseText));
+    turnState.bodyEl.replaceChildren(renderMarkdownBlocks(turnState.responseText, turnState.galleryCtx));
   }
 
   function scheduleTurnMarkdown(turnState) {
@@ -2190,6 +2453,7 @@
         turnState.record.thoughtText = turnState.thoughtText || "";
         turnState.record.workedMs = turnState.workedMs || 0;
         turnState.record.ts = turnState.record.ts || Date.now();
+        syncRecordAnswerImages(turnState.galleryCtx);
       }
       turnState.actionsEl.hidden = !turnState.responseText;
       if (activeTurn === turnState) {
@@ -2347,6 +2611,7 @@
       promptText: t.promptText || "",
       tabs: Array.isArray(t.tabs) ? t.tabs : [],
       images: Array.isArray(t.images) ? t.images : [],
+      answerImages: Array.isArray(t.answerImages) ? t.answerImages : [],
       responseText: t.responseText || "",
       thoughtText: t.thoughtText || "",
       workedMs: Number(t.workedMs) || 0,
@@ -2362,6 +2627,7 @@
         images: m.images,
         tabs: m.tabs,
         responseText: m.responseText,
+        answerImages: m.answerImages,
         thoughtText: m.thoughtText,
         workedMs: m.workedMs,
         note: m.note,
@@ -2595,10 +2861,22 @@
     appendTurn(text, imgs, tabsForTurn, visionEnabled);
   }
 
+  let warmSignalSent = false;
+  function requestLazyWarm() {
+    if (warmSignalSent || agyStatus.setupRequired || document.visibilityState !== "visible") {
+      return;
+    }
+    warmSignalSent = true;
+    document.dispatchEvent(new CustomEvent("ZiaChat:Warm"));
+  }
+
   /* ---------- Event wiring ---------- */
   inputEl.addEventListener("input", () => {
     resizeInput();
     updateSendState();
+    if (inputEl.value.trim()) {
+      requestLazyWarm();
+    }
   });
 
   inputEl.addEventListener("keydown", (event) => {
@@ -2828,6 +3106,12 @@
     } catch {}
   });
 
+  document.addEventListener("ZiaChat:ImagesResult", (event) => {
+    try {
+      handleImagesResult(JSON.parse(event.detail));
+    } catch {}
+  });
+
   document.addEventListener("ZiaChat:AuthResult", (event) => {
     try {
       const res = JSON.parse(event.detail);
@@ -2897,6 +3181,7 @@
       stopComposerSweep();
     }
     inputEl.focus();
+    requestLazyWarm();
     if (!sweepPlayed && document.visibilityState === "visible") {
       requestAnimationFrame(() => playComposerSweep());
     }

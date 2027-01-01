@@ -1609,6 +1609,20 @@
     ]
   },
   {
+    "type": "checkbox",
+    "label": "Show visual image strip for visual topics in Zia Chat",
+    "property": "zia.chat.answer-images",
+    "defaultValue": true,
+    "conditions": [
+      {
+        "not": {
+          "property": "zia.chat.provider",
+          "value": ""
+        }
+      }
+    ]
+  },
+  {
     "type": "string",
     "label": "Model override (leave blank for the agent's default)",
     "property": "zia.chat.model",

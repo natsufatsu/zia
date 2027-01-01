@@ -1638,6 +1638,15 @@
     request("stopSearchSuggestions");
   }
 
+  let chatWarmSent = false;
+  function maybeWarmChatAgent() {
+    if (chatWarmSent || !askUsesChat) {
+      return;
+    }
+    chatWarmSent = true;
+    request("warmChatAgent").catch(() => {});
+  }
+
   function updateSelectedRow() {
     const rows = resultsEl.querySelectorAll(".result-row");
     rows.forEach((row, i) => {
@@ -1645,6 +1654,10 @@
     });
     if (selectedIndex >= 0 && rows[selectedIndex]) {
       rows[selectedIndex].scrollIntoView({ block: "nearest" });
+    }
+    const sel = items[selectedIndex];
+    if (sel && (sel.kind === "ask" || sel.kind === "image-ask")) {
+      maybeWarmChatAgent();
     }
     updateSendState();
   }
@@ -2949,6 +2962,16 @@
     if (!cur.trim()) {
       activeSiteSearchHint = null;
       renderSiteSearchHint();
+    } else if (
+      askUsesChat &&
+      !activeSearchMode &&
+      (attachedImage ||
+        (cur.trim().includes(" ") &&
+          /^(what|why|how|who|when|where|explain|summarize|compare|write|help|can you|tell me|hi |hey |define|list )\b/i.test(
+            cur.trim()
+          )))
+    ) {
+      maybeWarmChatAgent();
     }
     updateSendState();
     scheduleQuery();
