@@ -73,6 +73,7 @@
   let nextReqId = 1;
   const pending = new Map();
   let items = [];
+  let itemsSeq = -1;
   let staleRowsTimer = 0;
   let pendingFreshItems = null;
   let selectedIndex = -1;
@@ -1623,6 +1624,7 @@
     clearStaleRowsTimer();
     querySeq++;
     items = [];
+    itemsSeq = -1;
     selectedIndex = -1;
     userMovedSelection = false;
     activeSiteSearchHint = null;
@@ -1653,9 +1655,11 @@
     enableAutofill = true,
     allowEmptyQuery = false,
     preserveSelectionKey = null,
-    nativeAutofill = null
+    nativeAutofill = null,
+    resultSeq = querySeq
   ) {
     items = list;
+    itemsSeq = resultSeq;
     selectedIndex = -1;
     resultsEl.replaceChildren();
     const raw = input.value.trim();
@@ -1909,6 +1913,7 @@
       if (data.done) {
         clearStaleRowsTimer();
         items = [];
+        itemsSeq = -1;
         selectedIndex = -1;
         resultsEl.replaceChildren();
         resultsWrap.hidden = true;
@@ -1948,7 +1953,7 @@
             return;
           }
           const keepKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
-          renderResults(snap.list, snap.typed, false, snap.isEmpty || !!activeSearchMode, keepKey, snap.autofill);
+          renderResults(snap.list, snap.typed, false, snap.isEmpty || !!activeSearchMode, keepKey, snap.autofill, snap.seq);
         }, 200);
       } else {
         clearStaleRowsTimer();
@@ -1963,7 +1968,8 @@
       !isEmpty && !activeSearchMode,
       isEmpty || !!activeSearchMode,
       prevKey,
-      data.autofill || null
+      data.autofill || null,
+      data.seq
     );
   }
 
@@ -1993,7 +1999,7 @@
           hideResults();
           return;
         }
-        renderResults(list.slice(0, MAX_RESULT_ROWS), "", false, true, null, undefined);
+        renderResults(list.slice(0, MAX_RESULT_ROWS), "", false, true, null, undefined, seq);
       });
     });
   }
@@ -2113,7 +2119,7 @@
       if (shouldFetchRemote && !resultsWrap.hidden && items.length > merged.length) {
         displayMerged = mergeWithStaleRows(merged, items).list;
       }
-      renderResults(displayMerged, typed, searchPrefs.autoFill !== false, false, null, undefined);
+      renderResults(displayMerged, typed, searchPrefs.autoFill !== false, false, null, undefined, seq);
     });
 
     if (remotePromise) {
@@ -2127,7 +2133,7 @@
         }
         const prevKey = userMovedSelection && selectedIndex >= 0 ? itemSelectionKey(items[selectedIndex]) : null;
         const merged = mergeSuggestionLists(typed, localList, remoteList, searchPrefs, queryAutofilled);
-        renderResults(merged, typed, false, false, prevKey, undefined);
+        renderResults(merged, typed, false, false, prevKey, undefined, seq);
       });
     }
   }
@@ -2566,17 +2572,35 @@
       });
       return;
     }
-    if (selectedIndex >= 0 && items[selectedIndex]) {
+    const raw = input.value.trim();
+    const activeItem = selectedIndex >= 0 ? items[selectedIndex] : null;
+    const typedNow = queryAutofilled
+      ? input.value.slice(0, input.selectionStart)
+      : input.value;
+    const matchesCurrentInput =
+      itemsSeq === querySeq &&
+      typedNow.trim().toLowerCase() === activeQueryTyped.trim().toLowerCase();
+    // Never activate a stale heuristic/suggestion row from an earlier keystroke when
+    // the user typed faster than suggestions arrived (e.g. "l" autofilled a site, then
+    // user finished typing "lol" and hit Enter before "lol"'s suggestions arrived).
+    const canActivateItem =
+      !!activeItem &&
+      !activeItem._stale &&
+      (matchesCurrentInput || userMovedSelection);
+    if (canActivateItem) {
       const rowEl = resultsEl.querySelectorAll(".result-row")[selectedIndex] || null;
-      activateItem(items[selectedIndex], newTab, rowEl);
+      activateItem(activeItem, newTab, rowEl);
       return;
     }
-    const raw = input.value.trim();
     if (!raw) {
       return;
     }
     if (!newTab) {
       beginNavigatingOut();
+    }
+    if (activeSearchMode?.mode === "zenSite" && activeSearchMode.siteId) {
+      request("siteSearch", { siteId: activeSearchMode.siteId, query: raw, newTab });
+      return;
     }
     if (activeSearchMode?.mode === "engine" && activeSearchMode.engineName) {
       request("search", { query: raw, engineName: activeSearchMode.engineName, newTab });

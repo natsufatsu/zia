@@ -3035,6 +3035,24 @@
       } else if (type === "search") {
         await searchFromNewTab(doc, payload.query, !!payload.newTab, payload.engineName || null);
         respondToNewTab(doc, id, { ok: true });
+      } else if (type === "siteSearch") {
+        let ok = false;
+        try {
+          const mods = await getNativeUrlbarModules();
+          const site = payload?.siteId ? mods?.ZenSiteSearch?.getById?.(payload.siteId) : null;
+          if (site) {
+            const url = mods.ZenSiteSearch.urlFor(site, String(payload.query || "").trim());
+            if (url) {
+              navigateFromNewTab(doc, url, !!payload.newTab);
+              ok = true;
+            }
+          }
+        } catch {}
+        if (!ok && payload?.query) {
+          await searchFromNewTab(doc, payload.query, !!payload.newTab, null);
+          ok = true;
+        }
+        respondToNewTab(doc, id, { ok });
       } else if (type === "imageSearch") {
         respondToNewTab(doc, id, { ok: imageSearchFromNewTab(doc, payload, !!payload.newTab) });
       } else if (type === "prepareChatHandoff") {

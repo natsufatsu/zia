@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.272] — 2027-01-01
+
+### Fixed
+- **New Tab searchbox opening stale autofill/suggestion on fast `Enter` (`newtab/newtab.js`, `src/js/05b-newtab-page.js`):**
+  - Tracked `itemsSeq` alongside `querySeq` and gated `submitCurrent()` on `itemsSeq === querySeq`, input-prefix match, and `!activeItem._stale` (unless the user explicitly arrowed/hovered after typing), so typing past an autofilled suggestion (e.g. `"l"` autofills a site → finish typing `"lol"` → immediate `Enter`, or `Backspace` → immediate `Enter`) always searches/navigates the exact text in the input instead of opening the stale row while still keeping zero dropdown flicker.
+  - Added direct `siteSearch` fallback in `submitCurrent()` / `05b-newtab-page.js` for fast `Enter` in Zen site-search mode.
+
 ## [2.122.271] — 2026-12-31
 
 ### Performance
