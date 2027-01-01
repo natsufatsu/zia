@@ -7855,15 +7855,24 @@
     container.ziaHold?.();
     // to the measured height open or shut, not the margin's: Zen's ends go stale, and an
     // empty folder's margin moves just a few pixels, which stepped the height
-    const saved = start.style.marginTop;
-    start.style.marginTop = "0px";
-    const openHeight = container.getBoundingClientRect().height;
-    let toHeight = openHeight;
-    if (closing) {
-      start.style.marginTop = `${-2 * openHeight - 1}px`;
-      toHeight = container.getBoundingClientRect().height;
+    const knownOpen = container.__ziaKnownOpenHeight;
+    container.__ziaKnownOpenHeight = null;
+    let openHeight;
+    let toHeight;
+    if (!closing && knownOpen && performance.now() - knownOpen.at < 50) {
+      openHeight = knownOpen.height;
+      toHeight = openHeight;
+    } else {
+      const saved = start.style.marginTop;
+      start.style.marginTop = "0px";
+      openHeight = container.getBoundingClientRect().height;
+      toHeight = openHeight;
+      if (closing) {
+        start.style.marginTop = `${-2 * openHeight - 1}px`;
+        toHeight = container.getBoundingClientRect().height;
+      }
+      start.style.marginTop = saved;
     }
-    start.style.marginTop = saved;
     // Shut, the margin takes everything in the folder out of sight (Zen's
     // own end can fall short when it's turned round part way)
     const shut = Math.min(to, -openHeight);
@@ -7888,12 +7897,32 @@
       ? [{ marginTop: "0px" }, { marginTop: "0px", offset: 0.999 }, { marginTop: `${shut}px` }]
       : [{ marginTop: "0px" }, { marginTop: "0px" }];
 
-    const items = [...container.children].filter((child) => child !== start);
-    const fades = closing
-      ? items.map((item) =>
-          animate.call(item, [{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-in", fill: "forwards" })
-        )
-      : [];
+    const fades = [];
+    if (closing) {
+      const ws = container.closest?.("zen-workspace");
+      const getBounds = (el) =>
+        window.windowUtils?.getBoundsWithoutFlushing
+          ? window.windowUtils.getBoundsWithoutFlushing(el)
+          : el.getBoundingClientRect();
+      const wsRect = ws ? getBounds(ws) : null;
+      const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
+      const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+      for (const child of container.children) {
+        if (child === start) {
+          continue;
+        }
+        const r = getBounds(child);
+        if (r.height <= 0 || r.bottom < vpTop - 80) {
+          continue;
+        }
+        if (r.top > vpBottom + 80) {
+          break;
+        }
+        fades.push(
+          animate.call(child, [{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-in", fill: "forwards" })
+        );
+      }
+    }
     container.setAttribute("zia-folder-holding", "true");
     const growing = animate.call(container, heights, { duration: spring.options.duration, easing: spring.options.easing || "linear" });
     let done = false;
@@ -9101,6 +9130,608 @@
     gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
   }
 
+  // Fast O(visible) expand & collapse for regular <zen-folder>s containing many tabs or
+  // nested subfolders. Eliminates ZenFolders.mjs's recursive childGroupsAndTabs 3x-per-item
+  // forced reflow loop on every folder expand, and uses GPU-only OMTA transform+opacity
+  // when a folder overflows the viewport instead of 50+ offscreen height reflows.
+  const isRegularZenFolder = (group) =>
+    group?.localName === "zen-folder" && !group.matches?.("[zia-open-in-closed], [zia-closing-in-closed]");
+
+  function getActiveFolderTabs(folder, container) {
+    if (!folder || !container) {
+      return [];
+    }
+    const found = new Set();
+    const consider = (tab) => {
+      if (!tab || tab.localName !== "tab" || tab.hasAttribute("zen-empty-tab") || !container.contains(tab)) {
+        return;
+      }
+      found.add(tab);
+    };
+    consider(gBrowser.selectedTab);
+    if (Array.isArray(gBrowser.selectedTabs)) {
+      for (const t of gBrowser.selectedTabs) {
+        if (t?.multiselected || t?.selected) {
+          consider(t);
+        }
+      }
+    }
+    for (const t of container.querySelectorAll('.tabbrowser-tab[folder-active="true"], .tabbrowser-tab[glance-id]')) {
+      if (t.glanceTab?.selected || (t.hasAttribute("folder-active") && t.group === folder)) {
+        consider(t);
+      }
+    }
+    const list = [...found];
+    if (list.length > 1) {
+      list.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    }
+    return list;
+  }
+
+  function cleanStrayFolderStyles(container, folder) {
+    if (!container) {
+      return;
+    }
+    for (const el of container.querySelectorAll("[style]")) {
+      if (el.classList.contains("zen-tab-group-start") || el.classList.contains("pinned-tabs-container-separator")) {
+        continue;
+      }
+      const st = el.style;
+      if (!st.opacity && !st.height && !st.minHeight) {
+        continue;
+      }
+      const collapsedActiveAncestor = el.closest("zen-folder[collapsed][has-active]");
+      if (collapsedActiveAncestor && collapsedActiveAncestor !== folder) {
+        continue;
+      }
+      st.removeProperty("opacity");
+      st.removeProperty("height");
+      st.removeProperty("min-height");
+    }
+  }
+
+  function collectFollowingVisibleSiblings(folder, vpTop, vpBottom, getBounds) {
+    const out = [];
+    const parent = folder?.parentElement;
+    if (!parent) {
+      return out;
+    }
+    for (let sib = folder.nextElementSibling; sib && out.length < 30; sib = sib.nextElementSibling) {
+      if (sib.hidden) {
+        continue;
+      }
+      const r = getBounds(sib);
+      if (r.height <= 0) {
+        continue;
+      }
+      if (r.bottom < vpTop - 80) {
+        continue;
+      }
+      if (r.top > vpBottom + 80) {
+        break;
+      }
+      out.push({ el: sib, top: r.top, height: r.height });
+    }
+    // Also include normal-tabs-section if folder sits in pinnedTabsContainer and normalSection is onscreen
+    const ws = folder.closest?.("zen-workspace");
+    const normalSec = ws?.tabsContainer || ws?.querySelector?.(":scope .zen-workspace-normal-tabs-section");
+    if (normalSec && !parent.contains(normalSec) && folder.closest?.(".zen-workspace-pinned-tabs-section")) {
+      const nr = getBounds(normalSec);
+      if (nr.height > 0 && nr.top <= vpBottom + 80 && nr.bottom >= vpTop - 80) {
+        out.push({ el: normalSec, top: nr.top, height: nr.height });
+      }
+    }
+    return out;
+  }
+
+  function snapshotAndCancelFastFolder(container) {
+    const settledStates = new Map();
+    if (container?.__ziaFastFolderAnim) {
+      const prev = container.__ziaFastFolderAnim;
+      for (const el of prev.itemEls || []) {
+        if (!el?.isConnected) {
+          continue;
+        }
+        const op = parseFloat(getComputedStyle(el).opacity);
+        settledStates.set(el, {
+          y: pinTranslateY(el),
+          opacity: Number.isFinite(op) ? op : 1,
+        });
+      }
+      prev.cancel();
+      container.__ziaFastFolderAnim = null;
+    }
+    return settledStates;
+  }
+
+  function batchHideNonActiveFolderItems(folder, container, selectedTabs) {
+    const selectedSet = new Set(selectedTabs);
+    const keepBranch = new Set();
+    const splitViewIds = new Set();
+    for (const tab of selectedTabs) {
+      const topItem = tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab;
+      if (topItem !== tab && topItem.id) {
+        splitViewIds.add(topItem.id);
+      }
+      keepBranch.add(topItem);
+      for (let cur = topItem.parentElement; cur && cur !== container; cur = cur.parentElement) {
+        if (cur.localName === "zen-folder" || cur.localName === "tab-group") {
+          keepBranch.add(cur);
+        }
+      }
+    }
+    const hideBox = (box) => {
+      for (const el of box.children) {
+        if (el.classList?.contains("zen-tab-group-start") || el.hasAttribute?.("zen-empty-tab")) {
+          continue;
+        }
+        if (selectedSet.has(el) || (el.hasAttribute?.("split-view-group") && splitViewIds.has(el.id))) {
+          continue;
+        }
+        if (el.localName === "zen-folder" || (el.localName === "tab-group" && !el.hasAttribute("split-view-group"))) {
+          const lbl = el.querySelector(":scope > .tab-group-label-container");
+          if (lbl) {
+            lbl.style.opacity = "0";
+            lbl.style.height = "0px";
+          }
+          const inner = el.groupContainer || el.querySelector(":scope > .tab-group-container");
+          if (inner && (!el.hasAttribute("collapsed") || keepBranch.has(el))) {
+            hideBox(inner);
+          }
+        } else if (el.classList?.contains("tabbrowser-tab") || el.localName === "tab-group") {
+          el.style.opacity = "0";
+          el.style.height = "0px";
+        }
+      }
+    };
+    hideBox(container);
+  }
+
+  async function fastAnimateFolderExpand(zen, origExpand, folder, rawAnimate) {
+    const container = folder?.groupContainer;
+    const start = folder?.groupStartElement;
+    if (!container || !start) {
+      return origExpand.call(zen, folder);
+    }
+
+    zen.cancelPopupTimer?.();
+    const settledStates = snapshotAndCancelFastFolder(container);
+    const token = (container.__ziaFastFolderToken || 0) + 1;
+    container.__ziaFastFolderToken = token;
+
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+
+    const ws = folder.closest?.("zen-workspace");
+    const hadActive = folder.hasAttribute("has-active");
+    const wasHidden = container.hasAttribute("hidden");
+    const prevFolderBottom = getBounds(folder).bottom;
+
+    const prevKeptBranch = new Set();
+    const prevKeptTops = new Map();
+    if (hadActive) {
+      for (const tab of folder.activeTabs || []) {
+        const topItem = tab?.group?.hasAttribute?.("split-view-group") ? tab.group : tab;
+        if (!topItem?.isConnected || !container.contains(topItem)) {
+          continue;
+        }
+        prevKeptBranch.add(topItem);
+        const r = getBounds(topItem);
+        if (r.height > 0) {
+          prevKeptTops.set(topItem, { top: r.top, height: r.height });
+        }
+        for (let cur = topItem.parentElement; cur && cur !== container; cur = cur.parentElement) {
+          if (cur.localName === "zen-folder" || cur.localName === "tab-group") {
+            prevKeptBranch.add(cur);
+            const lbl = cur.querySelector(":scope > .tab-group-label-container");
+            if (lbl) {
+              const lr = getBounds(lbl);
+              if (lr.height > 0) {
+                prevKeptTops.set(lbl, { top: lr.top, height: lr.height });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Replicate ZenFolders.animateExpand's exact state cleanup in O(activeTabs) + 1 pure-write pass
+    container.removeAttribute("hidden");
+    if (hadActive) {
+      const activeTabs = folder.activeTabs || [];
+      folder.removeAttribute("has-active");
+      for (const tab of activeTabs) {
+        const tabGroup = tab?.group?.hasAttribute?.("split-view-group") ? tab.group.group : tab?.group;
+        const activeGroup = tabGroup?.activeGroups?.at(-1);
+        if (activeGroup) {
+          zen.setFolderIndentation([tab], activeGroup, true);
+        } else {
+          tab.removeAttribute("folder-active");
+          (tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab).style.removeProperty("--zen-folder-indent");
+        }
+      }
+    }
+    folder.activeTabs = [];
+    cleanStrayFolderStyles(container, folder);
+    zen.updateFolderIcon?.(folder);
+    gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
+      start.style.marginTop = "0px";
+      container.style.overflowY = "";
+      folder.removeAttribute("zia-folder-animating");
+      return;
+    }
+
+    const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
+    const savedMargin = start.style.marginTop;
+    start.style.marginTop = "0px";
+    container.style.overflowY = "";
+
+    // Single layout flush to measure true open height and viewport bounds
+    const containerRect = container.getBoundingClientRect();
+    const openHeight = containerRect.height;
+    const wsRect = ws ? getBounds(ws) : null;
+    const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const vpHeight = wsRect && wsRect.height > 0 ? wsRect.height : window.innerHeight;
+
+    // Small/medium folder without active tab: hand off to Zia's crisp glass height-bounce
+    // (holdFolderContents via patched start.animate) while having completely skipped Zen's
+    // recursive childGroupsAndTabs reflow loop!
+    if (!hadActive && openHeight <= vpHeight + 80) {
+      const parsedSaved = parseFloat(savedMargin);
+      const startMargin =
+        wasHidden || !Number.isFinite(parsedSaved) || -parsedSaved <= collapsedOffset
+          ? -(openHeight + collapsedOffset)
+          : parsedSaved;
+      start.style.marginTop = `${startMargin}px`;
+      container.style.overflowY = "hidden";
+      container.__ziaKnownOpenHeight = { height: openHeight, at: performance.now() };
+      const anim = start.animate(
+        [{ marginTop: `${startMargin}px` }, { marginTop: "0px" }],
+        { duration: PINS_PLAIN_MS, easing: PINS_PLAIN_EASING }
+      );
+      try {
+        await anim.finished;
+      } catch {}
+      if (!folder.collapsed) {
+        start.style.marginTop = "0px";
+        container.style.overflowY = "";
+      }
+      return;
+    }
+
+    // Large overflowing folder (openHeight > vpHeight + 80) OR hadActive folder:
+    // Pure GPU OMTA (transform + opacity) on ONLY the ~20-25 visible viewport rows.
+    folder.setAttribute("zia-folder-animating", "true");
+    const anchorTop = containerRect.top;
+    const { fadingItems, keptItems, keptHeaders } = collectVisiblePinItems(
+      container,
+      vpTop,
+      vpBottom,
+      prevKeptBranch.size ? prevKeptBranch : null,
+      getBounds
+    );
+
+    const newFolderBottom = getBounds(folder).bottom;
+    const followerDy = newFolderBottom <= vpBottom + 120 ? prevFolderBottom - newFolderBottom : 0;
+    const followers = Math.abs(followerDy) > 0.5 ? collectFollowingVisibleSiblings(folder, vpTop, vpBottom, getBounds) : [];
+
+    if (!fadingItems.length && !keptItems.length && !keptHeaders.length && !followers.length) {
+      folder.removeAttribute("zia-folder-animating");
+      return;
+    }
+
+    const useBounce = bounceOn();
+    const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const anims = [];
+    const touchedEls = [];
+    const activeEls = [];
+
+    const cleanup = () => {
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      for (const el of touchedEls) {
+        el.style.removeProperty("pointer-events");
+        el.style.removeProperty("position");
+        el.style.removeProperty("z-index");
+      }
+      if (container.__ziaFastFolderToken === token) {
+        folder.removeAttribute("zia-folder-animating");
+        container.__ziaFastFolderAnim = null;
+      }
+    };
+
+    container.__ziaFastFolderAnim = {
+      cancel: cleanup,
+      token,
+      itemEls: activeEls,
+    };
+
+    let prevKeptFirstNewTop = Infinity;
+    let prevKeptBottom = anchorTop;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      if (k.top < prevKeptFirstNewTop) {
+        prevKeptFirstNewTop = k.top;
+      }
+      const prevInfo = prevKeptTops.get(k.el);
+      if (prevInfo) {
+        prevKeptBottom = Math.max(prevKeptBottom, prevInfo.top + prevInfo.height);
+      }
+    }
+
+    for (const item of fadingItems) {
+      const originY = prevKeptFirstNewTop < Infinity && item.top > prevKeptFirstNewTop ? prevKeptBottom : anchorTop;
+      let collapsedDy = originY - item.top;
+      if (Math.abs(collapsedDy) < 12) {
+        collapsedDy = -16;
+      }
+      const settled = settledStates.get(item.el);
+      const fromY = settled ? settled.y : collapsedDy;
+      const fromOp = settled ? settled.opacity : 0;
+      item.el.style.pointerEvents = "none";
+      touchedEls.push(item.el);
+      startPinGpuAnim(rawAnimate, anims, activeEls, item.el, fromY, 0, fromOp, 1, 0, useBounce, duration);
+    }
+
+    for (const k of [...keptHeaders, ...keptItems]) {
+      const prevInfo = prevKeptTops.get(k.el);
+      const settled = settledStates.get(k.el);
+      const fromY = settled ? settled.y : prevInfo ? prevInfo.top - k.top : anchorTop - k.top;
+      const fromOp = settled ? settled.opacity : prevInfo ? 1 : 0;
+      k.el.style.position = "relative";
+      k.el.style.zIndex = "2";
+      touchedEls.push(k.el);
+      startPinGpuAnim(rawAnimate, anims, activeEls, k.el, fromY, 0, fromOp, 1, FOLDER_OVERSHOOT_PX, useBounce, duration);
+    }
+
+    for (const { el } of followers) {
+      const settled = settledStates.get(el);
+      const fromY = settled ? settled.y : followerDy;
+      startPinGpuAnim(rawAnimate, anims, activeEls, el, fromY, 0, 1, 1, FOLDER_OVERSHOOT_PX, useBounce, duration);
+    }
+
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastFolderToken === token) {
+      cleanup();
+    }
+  }
+
+  async function fastAnimateFolderCollapse(zen, origCollapse, folder, rawAnimate) {
+    const container = folder?.groupContainer;
+    const start = folder?.groupStartElement;
+    if (!container || !start) {
+      return origCollapse.call(zen, folder);
+    }
+
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+
+    const ws = folder.closest?.("zen-workspace");
+    const wsRect = ws ? getBounds(ws) : null;
+    const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const vpHeight = wsRect && wsRect.height > 0 ? wsRect.height : window.innerHeight;
+    const currentHeight = getBounds(container).height;
+
+    // Small/medium folder: keep Zen's + holdFolderContents's exact crisp glass height-bounce
+    if (!container.__ziaFastFolderAnim && currentHeight <= vpHeight + 80 && container.children.length <= 45) {
+      return origCollapse.call(zen, folder);
+    }
+
+    zen.cancelPopupTimer?.();
+    const settledStates = snapshotAndCancelFastFolder(container);
+    const token = (container.__ziaFastFolderToken || 0) + 1;
+    container.__ziaFastFolderToken = token;
+
+    const selectedTabs = getActiveFolderTabs(folder, container);
+    const hasActive = selectedTabs.length > 0;
+    const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
+
+    folder.setAttribute("zia-folder-animating", "true");
+    if (hasActive) {
+      container.removeAttribute("hidden");
+      folder.setAttribute("has-active", "true");
+      folder.activeTabs = selectedTabs;
+      for (const tab of selectedTabs) {
+        zen.setFolderIndentation([tab], folder, true);
+      }
+    }
+    zen.updateFolderIcon?.(folder);
+    gBrowser.tabContainer._invalidateCachedVisibleTabs?.();
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
+      folder.removeAttribute("zia-folder-animating");
+      if (hasActive) {
+        start.style.marginTop = "0px";
+        batchHideNonActiveFolderItems(folder, container, selectedTabs);
+      } else {
+        start.style.marginTop = "0px";
+        const fullH = container.getBoundingClientRect().height;
+        start.style.marginTop = `${-(fullH + collapsedOffset)}px`;
+        container.setAttribute("hidden", "true");
+      }
+      return;
+    }
+
+    const hadNonZeroMargin = parseFloat(start.style.marginTop || "0") !== 0;
+    if (hadNonZeroMargin) {
+      start.style.marginTop = "0px";
+    }
+    const containerRect = hadNonZeroMargin ? container.getBoundingClientRect() : getBounds(container);
+    const openHeight = containerRect.height;
+    const anchorTop = containerRect.top;
+
+    let keepBranchSet = null;
+    if (hasActive) {
+      keepBranchSet = new Set();
+      for (const tab of selectedTabs) {
+        const topItem = tab.group?.hasAttribute?.("split-view-group") ? tab.group : tab;
+        keepBranchSet.add(topItem);
+        for (let cur = topItem.parentElement; cur && cur !== container; cur = cur.parentElement) {
+          if (cur.localName === "zen-folder" || cur.localName === "tab-group") {
+            keepBranchSet.add(cur);
+          }
+        }
+      }
+    }
+
+    const { fadingItems, keptItems, keptHeaders } = collectVisiblePinItems(
+      container,
+      vpTop,
+      vpBottom,
+      keepBranchSet,
+      getBounds
+    );
+
+    const useBounce = bounceOn();
+    const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const fadeDuration = Math.round(duration * (useBounce ? FOLDER_ARRIVE : 0.68));
+    const settleDuration = Math.max(100, duration - fadeDuration);
+
+    const anims = [];
+    const touchedEls = [];
+    const activeEls = [];
+
+    const clearTouched = () => {
+      for (const el of touchedEls) {
+        el.style.removeProperty("pointer-events");
+        el.style.removeProperty("position");
+        el.style.removeProperty("z-index");
+      }
+      touchedEls.length = 0;
+    };
+
+    const commitCollapsed = () => {
+      if (!folder.collapsed) {
+        return;
+      }
+      if (hasActive) {
+        start.style.marginTop = "0px";
+        batchHideNonActiveFolderItems(folder, container, selectedTabs);
+      } else {
+        start.style.marginTop = `${-(openHeight + collapsedOffset)}px`;
+        container.setAttribute("hidden", "true");
+      }
+    };
+
+    const cleanup = (isComplete = false) => {
+      if (isComplete) {
+        commitCollapsed();
+      }
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      anims.length = 0;
+      clearTouched();
+      if (container.__ziaFastFolderToken === token) {
+        folder.removeAttribute("zia-folder-animating");
+        container.__ziaFastFolderAnim = null;
+      }
+    };
+
+    container.__ziaFastFolderAnim = {
+      cancel: () => cleanup(false),
+      token,
+      itemEls: activeEls,
+    };
+
+    for (const item of fadingItems) {
+      let collapsedDy = anchorTop - item.top;
+      if (Math.abs(collapsedDy) < 12) {
+        collapsedDy = -16;
+      }
+      const settled = settledStates.get(item.el);
+      const fromY = settled ? settled.y : 0;
+      const fromOp = settled ? settled.opacity : 1;
+      item.el.style.pointerEvents = "none";
+      touchedEls.push(item.el);
+      activeEls.push(item.el);
+      anims.push(
+        rawAnimate.call(
+          item.el,
+          [
+            { transform: `translateY(${fromY}px)`, opacity: String(fromOp) },
+            { transform: `translateY(${collapsedDy}px)`, opacity: "0" },
+          ],
+          { duration: fadeDuration, easing: "cubic-bezier(0.25, 1, 0.5, 1)", fill: "forwards" }
+        )
+      );
+    }
+
+    let estKeptY = anchorTop;
+    for (const k of [...keptHeaders, ...keptItems]) {
+      const toY = estKeptY - k.top;
+      estKeptY += k.height;
+      const settled = settledStates.get(k.el);
+      const fromY = settled ? settled.y : 0;
+      k.el.style.position = "relative";
+      k.el.style.zIndex = "2";
+      touchedEls.push(k.el);
+      activeEls.push(k.el);
+      anims.push(
+        rawAnimate.call(
+          k.el,
+          [
+            { transform: `translateY(${fromY}px)`, opacity: "1" },
+            { transform: `translateY(${toY}px)`, opacity: "1" },
+          ],
+          { duration: fadeDuration, easing: "cubic-bezier(0.25, 1, 0.5, 1)", fill: "forwards" }
+        )
+      );
+    }
+
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastFolderToken !== token || !folder.collapsed) {
+      return;
+    }
+
+    commitCollapsed();
+    for (const a of anims) {
+      try {
+        a.cancel();
+      } catch {}
+    }
+    anims.length = 0;
+    clearTouched();
+    activeEls.length = 0;
+
+    const followers = collectFollowingVisibleSiblings(folder, vpTop, vpBottom, getBounds);
+    const settleAnims = [];
+    for (const { el } of followers) {
+      activeEls.push(el);
+      const frames = useBounce
+        ? [
+            { transform: "translateY(20px)", opacity: "0", offset: 0, easing: "cubic-bezier(0.25, 1, 0.5, 1)" },
+            { transform: `translateY(${-FOLDER_CLOSE_BOUNCE_PX}px)`, opacity: "1", offset: 0.65, easing: "cubic-bezier(0.42, 0, 0.58, 1)" },
+            { transform: "translateY(0px)", opacity: "1", offset: 1 },
+          ]
+        : [
+            { transform: "translateY(16px)", opacity: "0" },
+            { transform: "translateY(0px)", opacity: "1" },
+          ];
+      const a = rawAnimate.call(el, frames, { duration: settleDuration, easing: useBounce ? "linear" : PINS_PLAIN_EASING });
+      anims.push(a);
+      settleAnims.push(a);
+    }
+    await Promise.all(settleAnims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastFolderToken === token) {
+      cleanup(true);
+    }
+  }
+
   function installFastCollapsiblePins(rawAnimate) {
     const zen = window.gZenFolders;
     if (!zen || zen.__ziaFastPinsInstalled) {
@@ -9117,6 +9748,9 @@
         if (isCollapsiblePinsGroup(group)) {
           return fastAnimatePinsCollapse(this, group, rawAnimate);
         }
+        if (isRegularZenFolder(group)) {
+          return fastAnimateFolderCollapse(this, origCollapse, group, rawAnimate);
+        }
         return origCollapse.call(this, group);
       };
     }
@@ -9126,6 +9760,9 @@
       zen.animateExpand = function (group) {
         if (isCollapsiblePinsGroup(group)) {
           return fastAnimatePinsExpand(this, group, rawAnimate);
+        }
+        if (isRegularZenFolder(group)) {
+          return fastAnimateFolderExpand(this, origExpand, group, rawAnimate);
         }
         return origExpand.call(this, group);
       };

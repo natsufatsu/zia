@@ -4,6 +4,14 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.275] — 2027-01-01
+
+### Performance
+- **Eliminated expand/collapse freeze on large `<zen-folder>`s (`src/js/06-tab-animations-and-folder-bounce.js`, `src/css/08-sidebar-details.css`, `src/css/06a-glass-folders.css`, `src/css/05-tab-dragging.css`):**
+  - Extended our fast O(visible) `animateExpand` and `animateCollapse` path to regular `<zen-folder>`s, bypassing Zen's recursive `childGroupsAndTabs` 3×-per-item forced reflow loop and batched-writing/clearing `has-active` hidden styles in a single pass while keeping nested collapsed & `[collapsed][has-active]` subfolders intact.
+  - Switched large overflowing folders (`openHeight > viewport`) to GPU-only OMTA (`transform: translateY(...)` + `opacity`) on visible viewport rows instead of 50+ offscreen `height` reflows, gated competing `[has-active]` CSS transitions with `:not([zia-folder-animating])`, capped `holdFolderContents` closing fades to visible viewport items, and preserved the crisp glass height-bounce (`0.00px` jolt) on small/medium folders.
+  - Benchmarked on 300-tab flat, 500-tab depth-3 nested, and medium+300-tab collapsed-subfolder workspaces: large expands `1.7–4.6×` faster (`122.8ms → 26.4ms` with active tab), large collapses `5.9–32.5×` faster (`111.3ms → 3.4ms`, `maxFrameMs` down `4.2×` on 300-tab flat collapse), medium+300-tab subfolder `2.6–3.6×` faster at locked `60.2 fps`, `0/0` frozen transitions, `0.00px` jolt, and `0` console errors.
+
 ## [2.122.274] — 2027-01-01
 
 ### Performance

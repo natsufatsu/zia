@@ -223,10 +223,14 @@
   }
 }
 
-/* Suppress Zen's per-tab close-button rotate CSSTransitions when unhiding
-   dozens/hundreds of Recents tabs during expand (avoids ~2×N spurious transitions). */
-:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-animating] .zen-workspace-normal-tabs-section .tab-close-button {
-  transition: none !important;
+/* Suppress Zen's per-tab close-button rotate CSSTransitions (including ::before/::after)
+   when unhiding dozens/hundreds of Recents tabs during expand. */
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-recents-animating] .zen-workspace-normal-tabs-section {
+  & .tab-close-button,
+  & .tab-close-button::before,
+  & .tab-close-button::after {
+    transition: none !important;
+  }
 }
 
 /* Fast O(1) hiding for Pinned collapsed with an active pinned tab (including deeply
@@ -266,9 +270,15 @@
   }
 }
 
-/* Suppress per-tab button transitions while Pinned runs its GPU accordion animation. */
-:root[zen-sidebar-expanded="true"] zen-workspace[zia-pins-animating] .zen-workspace-pinned-tabs-section :is(.tab-close-button, .tab-reset-button) {
-  transition: none !important;
+/* Suppress per-tab button transitions while Pinned or a large zen-folder runs its GPU animation.
+   Avoid universal * selectors here so Stylo never invalidates thousands of descendants. */
+:root[zen-sidebar-expanded="true"] zen-workspace[zia-pins-animating] .zen-workspace-pinned-tabs-section,
+:root[zen-sidebar-expanded="true"] zen-folder[zia-folder-animating] > .tab-group-container {
+  & :is(.tab-close-button, .tab-reset-button),
+  & :is(.tab-close-button, .tab-reset-button)::before,
+  & :is(.tab-close-button, .tab-reset-button)::after {
+    transition: none !important;
+  }
 }
 
 .tabbrowser-tab:not([zen-essential], [visuallyselected]):hover > .tab-stack > .tab-background {
