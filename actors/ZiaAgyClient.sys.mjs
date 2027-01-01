@@ -926,15 +926,21 @@ class ZiaAgyClientImpl {
         continue;
       }
       const cleaned = line.replace(/^[*•\-→✓]\s*/, "").trim();
-      // Match `<id>  <Display Name>` or `<Display Name> (<id>)` or bare `<id>`
-      const paren = cleaned.match(/^(.+?)\s*\(([\w.:/@+-]{2,120})\)\s*$/);
-      if (paren) {
-        out.push({ value: paren[2], label: `${paren[1].trim()} (${paren[2]})` });
+      // Match `<model-slug>  <Display Name>` (2+ spaces or tabs) first so suffixes like
+      // `(High)` / `(Low)` / `(Carbon)` in Display Name are never mistaken for model IDs.
+      const cols = cleaned.split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
+      if (cols.length >= 2 && /^[\w.:/@+-]{2,120}$/.test(cols[0]) && /[-/.]/.test(cols[0])) {
+        out.push({ value: cols[0], label: cols[1] });
         continue;
       }
-      const cols = cleaned.split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
-      if (cols.length >= 2 && /^[\w.:/@+-]{2,120}$/.test(cols[0])) {
-        out.push({ value: cols[0], label: `${cols[1]} (${cols[0]})` });
+      const singleCol = cleaned.match(/^([\w.:/@+-]*[-/.][\w.:/@+-]*)\s+(.+)$/);
+      if (singleCol) {
+        out.push({ value: singleCol[1], label: singleCol[2].trim() });
+        continue;
+      }
+      const paren = cleaned.match(/^(.+?)\s*\(([\w.:/@+-]*[-/.][\w.:/@+-]*)\)\s*$/);
+      if (paren) {
+        out.push({ value: paren[2], label: paren[1].trim() });
         continue;
       }
       if (/^[\w.:/@+-]{2,120}$/.test(cleaned)) {

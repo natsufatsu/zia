@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.279] — 2027-01-01
+
+### Fixed
+- **Antigravity `agy models` parser dropping Carbon, Helium, and Hydrogen models (`actors/ZiaAgyClient.sys.mjs`):** Fixed `_detectAntigravityModels()` so `<model-slug> <Display Name>` columns are parsed before parenthesized IDs (and parenthesized IDs must contain `-`, `/`, or `.`), preventing effort suffixes like `(High)`, `(Medium)`, `(Low)`, and `(XHigh)` from being mistaken for model IDs and deduplicating away Helium, Hydrogen, and Carbon entries. Labels also now display cleanly as e.g. `Gemini Helium (High)` while saving the exact model slug.
+
 ## [2.122.278] — 2027-01-01
 
 ### Changed
