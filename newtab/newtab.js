@@ -2397,7 +2397,7 @@
     return true;
   }
 
-  const NON_NAVIGATING_KINDS = new Set(["tab", "calculator", "action", "space", "site-search"]);
+  const NON_NAVIGATING_KINDS = new Set(["tab", "calculator", "action", "space"]);
 
   function beginNavigatingOut() {
     if (navigatingOut || morphInFlight) {

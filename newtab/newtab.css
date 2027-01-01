@@ -209,8 +209,30 @@ body {
     transform 135ms var(--nt-ease);
 }
 
-/* Frame-0 exit when submitting a search/URL so the new tab clears out
-   immediately instead of sitting frozen until the remote page finishes loading. */
+/* Frame-0 exit when submitting a search/URL: fade the new-tab UI out while
+   immediately filling the transparent canvas with a solid dark/light blank
+   surface (matching Dia/Firefox pre-paint) so navigation feels instantaneous. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: #121214;
+  opacity: 0;
+  transition: opacity 115ms var(--nt-ease);
+}
+
+@media (prefers-color-scheme: light) {
+  body::after {
+    background: #ffffff;
+  }
+}
+
+body.is-navigating::after {
+  opacity: 1;
+}
+
 body.is-navigating .center {
   opacity: 0;
   transform: translateY(calc(-2.5vh - 6px)) scale(0.985);
@@ -218,7 +240,8 @@ body.is-navigating .center {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .center {
+  .center,
+  body::after {
     transition: opacity 70ms linear;
   }
 

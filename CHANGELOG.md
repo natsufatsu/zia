@@ -4,6 +4,11 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.273] — 2027-01-01
+
+### Changed
+- **Instant blank loading canvas on New Tab submit (`newtab/newtab.css`, `newtab/newtab.js`):** Added a solid dark (`#121214`, or `#ffffff` in light color scheme) `body::after` pre-paint layer behind `.stage` that fades in over `115ms` in lockstep with `.center`'s exit animation on `body.is-navigating`, replacing the transparent new-tab backdrop immediately like Dia and Firefox instead of lingering transparent until the destination page paints. Also enabled the exit transition for Zen site-search submissions.
+
 ## [2.122.272] — 2027-01-01
 
 ### Fixed
