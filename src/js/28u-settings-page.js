@@ -54,8 +54,9 @@
       entry.type === "dropdown" &&
       typeof value === "string" &&
       (entry.options?.some((option) => option.value === value) ||
-        // (an AI service's model: its list is fetched live, beyond the few in preferences.json)
-        (window.ziaTidyModels?.handles(property) && /^[\w.:/@+-]{1,200}$/.test(value)))
+        // (an AI service's model or Zia Chat model: its list is fetched live, beyond preferences.json)
+        (window.ziaTidyModels?.handles(property) && /^[\w.:/@+-]{1,200}$/.test(value)) ||
+        (property === "zia.chat.model" && value !== "__loading__" && (value === "" || /^[\w.:/@+\s()-]{1,200}$/.test(value))))
     ) {
       Services.prefs.setStringPref(property, value);
     } else if (entry.type === "string" && typeof value === "string" && value.length <= 4096) {
@@ -169,7 +170,8 @@
     "extensions.downloads.enable_debug": ["Renaming log", ""],
     "zia.chat.provider": ["Chat coding agent", "Choose Claude Code, Codex, Antigravity, or OpenCode. Set to \"Not set\" to run the first-time picker again."],
     "zia.chat.newtab-ask": ["New Tab Ask uses Zia Chat", "Morphs the New Tab into Zia Chat when you pick Ask (including with an attached image). Off: opens Google AI Mode."],
-    "zia.chat.model": ["Chat model", "Leave blank to use your chosen agent's default model."],
+    "zia.chat.answer-images": ["Visual image strips in Chat", "Shows a Dia-style image row right under the intro for visual topics (characters, places, products, etc.)."],
+    "zia.chat.model": ["Chat model", "Automatically detects available models from your chosen agent. Leave on Agent default to use its default."],
     "zia.chat.sandbox-dir": ["Chat sandbox folder", "Restricts the chat agent to one folder. Blank uses your profile's zia-chat-sandbox folder."],
     "zia.chat.claude-path": ["Claude Code binary path", "Optional override if claude isn't on PATH."],
     "zia.chat.codex-path": ["Codex binary path", "Optional override if codex isn't on PATH."],
@@ -404,11 +406,64 @@
     };
     // The AI services' model dropdowns with the models each service actually offers, as
     // Sine's page has them (tidy-downloads-models.js, read live, cached a few minutes):
-    // the list in preferences.json is only a fallback
+    // the list in preferences.json is only a fallback. Also dynamically populates
+    // zia.chat.model from the active Zia Chat CLI provider via ZiaAgyClient.listModels().
+    let lastChatModelsProvider = null;
+    let chatModelsSeq = 0;
     const fillModels = () => {
       const lists = window.ziaTidyModels;
       for (const one of rows) {
-        if (one.entry.type !== "dropdown" || one.row.hidden || !lists?.handles(one.entry.property)) {
+        if (one.entry.type !== "dropdown") {
+          continue;
+        }
+        if (one.entry.property === "zia.chat.model") {
+          if (one.row.hidden) {
+            lastChatModelsProvider = null;
+            continue;
+          }
+          const provider = String(values["zia.chat.provider"] || "").trim().toLowerCase();
+          if (!provider || provider === lastChatModelsProvider) {
+            continue;
+          }
+          lastChatModelsProvider = provider;
+          const seq = ++chatModelsSeq;
+          const agy = typeof getZiaAgyClient === "function" ? getZiaAgyClient() : null;
+          if (!agy || typeof agy.listModels !== "function") {
+            continue;
+          }
+          const savedVal = values["zia.chat.model"] ?? "";
+          const loadingOpts = [{ value: "", label: "Agent default" }];
+          if (savedVal) {
+            loadingOpts.push({ value: savedVal, label: savedVal });
+          }
+          loadingOpts.push({ value: "__loading__", label: "Detecting models…" });
+          if (document.activeElement !== one.control) {
+            setOptions(one.control, loadingOpts);
+            const loadingOpt = one.control.querySelector('option[value="__loading__"]');
+            if (loadingOpt) loadingOpt.disabled = true;
+            one.control.value = savedVal;
+          }
+          agy
+            .listModels(provider)
+            .then((detected) => {
+              if (seq !== chatModelsSeq || !one.control.isConnected) {
+                return;
+              }
+              const curVal = Services.prefs.getStringPref("zia.chat.model", "");
+              const opts = [{ value: "", label: "Agent default" }, ...(detected || [])];
+              if (curVal && !opts.some((o) => o.value === curVal)) {
+                opts.push({ value: curVal, label: `${curVal} (saved)` });
+              }
+              const stillLoading = !!one.control.querySelector('option[value="__loading__"]');
+              if (stillLoading || document.activeElement !== one.control) {
+                setOptions(one.control, opts);
+                one.control.value = curVal;
+              }
+            })
+            .catch((err) => noteError("settings page: chat models", err));
+          continue;
+        }
+        if (one.row.hidden || !lists?.handles(one.entry.property)) {
           continue;
         }
         lists

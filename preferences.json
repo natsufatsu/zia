@@ -1623,11 +1623,16 @@
     ]
   },
   {
-    "type": "string",
-    "label": "Model override (leave blank for the agent's default)",
+    "type": "dropdown",
+    "label": "Chat model (Agent default uses the chosen agent's default model)",
     "property": "zia.chat.model",
-    "placeholder": "Default model (e.g. claude-sonnet-4-6, gpt-5.4)",
     "defaultValue": "",
+    "options": [
+      {
+        "value": "",
+        "label": "Agent default"
+      }
+    ],
     "conditions": [
       {
         "not": {

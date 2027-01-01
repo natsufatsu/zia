@@ -4,6 +4,13 @@ Every release of Zia, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.122.278] — 2027-01-01
+
+### Changed
+- **Auto-detecting `Chat model` dropdown in Zia Settings (`actors/ZiaAgyClient.sys.mjs`, `src/js/28u-settings-page.js`, `preferences.json`):**
+  - Replaced the plain `Chat model` textbox with a live dropdown that automatically detects available models from whichever agent is selected (`~/.codex/models_cache.json` for Codex, `~/.claude/cache/model-catalog` + aliases for Claude Code, `opencode models` + ACP for OpenCode, and `agy models` + ACP `session/new` catalog for Antigravity), refreshes automatically when switching agents, and uses an in-memory 5-minute cache so new models always refresh on browser relaunch.
+  - Added friendly Zia Settings copy for `zia.chat.answer-images` ("Visual image strips in Chat").
+
 ## [2.122.277] — 2027-01-01
 
 ### Added

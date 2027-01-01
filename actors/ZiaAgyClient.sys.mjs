@@ -353,6 +353,8 @@ class ZiaAgyClientImpl {
     this._warmPromise = null;
     this._activePrompts = 0;
     this._idleTimer = null;
+    this._modelsCache = new Map(); // providerId -> { models, fetchedAt }
+    this._modelsPending = new Map(); // providerId -> Promise
 
     // Per-session metadata for non-ACP CLI providers (claude / codex)
     this._cliSessions = new Map(); // sessionId -> { provider, externalId, activeProc, cancelled }
@@ -637,6 +639,7 @@ class ZiaAgyClientImpl {
     if (!sessionId) {
       throw new Error(`${PROVIDER_META[provider]?.name || "Agent"} did not return a sessionId.`);
     }
+    this._cacheAcpModelsFromSession(provider, res);
     if (model) {
       try {
         await this._sendRequest("session/set_model", { sessionId, modelId: model });
@@ -693,6 +696,290 @@ class ZiaAgyClientImpl {
       this._touchActivity();
     });
     return this._warmPromise;
+  }
+
+  /* ---------- Automatic available-model detection across all 4 providers ---------- */
+  _normalizeModelList(rawModels) {
+    const out = [];
+    const seen = new Set();
+    for (const m of rawModels || []) {
+      const value = typeof m === "string" ? m.trim() : String(m?.value || m?.id || m?.modelId || m?.slug || "").trim();
+      if (!value || seen.has(value)) {
+        continue;
+      }
+      seen.add(value);
+      const rawLabel =
+        typeof m === "object" && m
+          ? String(m.label || m.display_name || m.name || "").trim()
+          : "";
+      const label = rawLabel && rawLabel !== value ? rawLabel : value;
+      out.push({ value, label });
+    }
+    return out;
+  }
+
+  _extractAcpModels(res) {
+    if (!res || typeof res !== "object") {
+      return [];
+    }
+    const found = [];
+    const avail = res.models?.availableModels;
+    if (Array.isArray(avail)) {
+      for (const m of avail) {
+        if (!m || typeof m !== "object") continue;
+        const id = String(m.modelId || m.id || m.value || "").trim();
+        if (!id) continue;
+        const name = String(m.name || m.displayName || "").trim();
+        found.push({ value: id, label: name && name !== id ? name : id });
+      }
+    }
+    if (!found.length && Array.isArray(res.configOptions)) {
+      const modelOpt = res.configOptions.find(
+        (opt) => opt && (opt.id === "model" || opt.category === "model") && Array.isArray(opt.options)
+      );
+      if (modelOpt) {
+        for (const opt of modelOpt.options) {
+          if (!opt || typeof opt !== "object") continue;
+          const id = String(opt.value || opt.id || "").trim();
+          if (!id) continue;
+          const name = String(opt.name || opt.label || "").trim();
+          found.push({ value: id, label: name && name !== id ? name : id });
+        }
+      }
+    }
+    return this._normalizeModelList(found);
+  }
+
+  _cacheAcpModelsFromSession(provider, res) {
+    const models = this._extractAcpModels(res);
+    if (models.length) {
+      this._modelsCache.set(provider, { models, fetchedAt: Date.now() });
+    }
+  }
+
+  async _runCommandCapture(binary, args, timeoutMs = 8000) {
+    const sandboxDir = await this.ensureSandboxDir();
+    const proc = await Subprocess.call({
+      command: binary,
+      arguments: args,
+      workdir: sandboxDir,
+      stderr: "pipe",
+    });
+    let killedByTimeout = false;
+    const timer = setTimeout(() => {
+      killedByTimeout = true;
+      try {
+        proc.kill(500);
+      } catch {}
+    }, timeoutMs);
+    let stdout = "";
+    let stderr = "";
+    const readAll = async (pipe, onChunk) => {
+      try {
+        for (;;) {
+          const chunk = await pipe.readString();
+          if (!chunk) break;
+          onChunk(chunk);
+        }
+      } catch {}
+    };
+    await Promise.all([
+      readAll(proc.stdout, (c) => { stdout += c; }),
+      readAll(proc.stderr, (c) => { stderr += c; }),
+    ]);
+    const res = await proc.wait().catch(() => ({ exitCode: -1 }));
+    clearTimeout(timer);
+    return { exitCode: killedByTimeout ? -1 : res?.exitCode ?? -1, stdout, stderr };
+  }
+
+  _homeDir() {
+    return Services.env.get("USERPROFILE") || Services.env.get("HOME") || "";
+  }
+
+  async _detectCodexModels() {
+    const home = this._homeDir();
+    if (home) {
+      const cachePath = PathUtils.join(home, ".codex", "models_cache.json");
+      try {
+        if (await IOUtils.exists(cachePath)) {
+          const data = await IOUtils.readJSON(cachePath);
+          const raw = Array.isArray(data?.models) ? data.models : Array.isArray(data) ? data : [];
+          const visible = raw.filter((m) => m && (!m.visibility || m.visibility === "list"));
+          const parsed = this._normalizeModelList(
+            visible.map((m) => ({
+              value: m.slug || m.id || "",
+              label: m.display_name || m.name || m.slug || m.id || "",
+            }))
+          );
+          if (parsed.length) {
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    return [];
+  }
+
+  async _detectClaudeModels() {
+    const home = this._homeDir();
+    const collected = [];
+    if (home) {
+      const catalogDir = PathUtils.join(home, ".claude", "cache", "model-catalog");
+      try {
+        if (await IOUtils.exists(catalogDir)) {
+          const children = await IOUtils.getChildren(catalogDir);
+          const jsonFiles = [];
+          for (const filePath of children) {
+            const name = PathUtils.filename(filePath);
+            if (!name.endsWith("-cc.json") || name.endsWith(".headless-failed.json")) {
+              continue;
+            }
+            try {
+              const stat = await IOUtils.stat(filePath);
+              jsonFiles.push({ filePath, mtime: stat?.lastModified || 0 });
+            } catch {
+              jsonFiles.push({ filePath, mtime: 0 });
+            }
+          }
+          jsonFiles.sort((a, b) => b.mtime - a.mtime);
+          for (const { filePath } of jsonFiles) {
+            try {
+              const data = await IOUtils.readJSON(filePath);
+              const models = data?.catalog?.config?.models;
+              if (!Array.isArray(models) || !models.length) continue;
+              for (const m of models) {
+                if (!m?.id || m.disabled) continue;
+                const name = typeof m.name === "string" && m.name.trim() ? m.name.trim() : m.id;
+                collected.push({
+                  value: m.id,
+                  label: name !== m.id ? `${name} (${m.id})` : m.id,
+                });
+              }
+              if (collected.length) break;
+            } catch {}
+          }
+        }
+      } catch {}
+    }
+    // Always include Claude Code's built-in latest aliases as convenient fallbacks
+    collected.push(
+      { value: "sonnet", label: "Sonnet (latest alias)" },
+      { value: "opus", label: "Opus (latest alias)" },
+      { value: "haiku", label: "Haiku (latest alias)" }
+    );
+    return this._normalizeModelList(collected);
+  }
+
+  async _detectOpenCodeModels() {
+    const binary = await this.findBinaryForProvider("opencode");
+    if (!binary) {
+      return [];
+    }
+    const { exitCode, stdout } = await this._runCommandCapture(binary, ["models"], 8000);
+    if (exitCode !== 0 || !stdout) {
+      return [];
+    }
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("INFO") && !l.startsWith("WARN") && l.includes("/"));
+    const builtIn = [];
+    const others = [];
+    for (const id of lines) {
+      if (!/^[\w.:/@+-]{2,200}$/.test(id)) continue;
+      const entry = { value: id, label: id };
+      if (id.startsWith("opencode/")) {
+        builtIn.push(entry);
+      } else {
+        others.push(entry);
+      }
+    }
+    return this._normalizeModelList([...builtIn, ...others]);
+  }
+
+  async _detectAntigravityModels() {
+    const binary = await this.findBinaryForProvider("antigravity");
+    if (!binary) {
+      return [];
+    }
+    const { exitCode, stdout } = await this._runCommandCapture(binary, ["models"], 8000);
+    if (exitCode !== 0 || !stdout) {
+      return [];
+    }
+    const trimmed = stdout.trim();
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.models) ? parsed.models : [];
+        const list = this._normalizeModelList(arr);
+        if (list.length) return list;
+      } catch {}
+    }
+    const out = [];
+    for (const rawLine of trimmed.split(/\r?\n/)) {
+      const line = rawLine.replace(/\x1b\[[0-9;]*m/g, "").trim();
+      if (
+        !line ||
+        /^[-=─]+$/.test(line) ||
+        /^(fetching|available models|error:|please sign in|usage:|model\b)/i.test(line)
+      ) {
+        continue;
+      }
+      const cleaned = line.replace(/^[*•\-→✓]\s*/, "").trim();
+      // Match `<id>  <Display Name>` or `<Display Name> (<id>)` or bare `<id>`
+      const paren = cleaned.match(/^(.+?)\s*\(([\w.:/@+-]{2,120})\)\s*$/);
+      if (paren) {
+        out.push({ value: paren[2], label: `${paren[1].trim()} (${paren[2]})` });
+        continue;
+      }
+      const cols = cleaned.split(/\s{2,}|\t+/).map((s) => s.trim()).filter(Boolean);
+      if (cols.length >= 2 && /^[\w.:/@+-]{2,120}$/.test(cols[0])) {
+        out.push({ value: cols[0], label: `${cols[1]} (${cols[0]})` });
+        continue;
+      }
+      if (/^[\w.:/@+-]{2,120}$/.test(cleaned)) {
+        out.push({ value: cleaned, label: cleaned });
+      }
+    }
+    return this._normalizeModelList(out);
+  }
+
+  async listModels(providerId = "", { force = false } = {}) {
+    const provider = VALID_PROVIDERS.has(String(providerId || "").trim().toLowerCase())
+      ? String(providerId).trim().toLowerCase()
+      : this.getConfiguredProvider();
+    if (!provider) {
+      return [];
+    }
+    const cached = this._modelsCache.get(provider);
+    if (!force && cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000 && cached.models.length) {
+      return cached.models;
+    }
+    if (this._modelsPending.has(provider)) {
+      return this._modelsPending.get(provider);
+    }
+    const task = (async () => {
+      let models = [];
+      if (provider === "codex") {
+        models = await this._detectCodexModels();
+      } else if (provider === "claude") {
+        models = await this._detectClaudeModels();
+      } else if (provider === "opencode") {
+        models = await this._detectOpenCodeModels();
+      } else if (provider === "antigravity") {
+        models = await this._detectAntigravityModels();
+      }
+      if (models.length) {
+        this._modelsCache.set(provider, { models, fetchedAt: Date.now() });
+      }
+      return models;
+    })()
+      .catch(() => [])
+      .finally(() => {
+        this._modelsPending.delete(provider);
+      });
+    this._modelsPending.set(provider, task);
+    return task;
   }
 
   /* ---------- ACP transport (Antigravity + OpenCode) ---------- */
