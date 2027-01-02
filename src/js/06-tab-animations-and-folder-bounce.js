@@ -1924,9 +1924,35 @@
 
   function snapshotAndCancelFastFolder(folder, container) {
     const settledStates = new Map();
+    const settledChildOps = new Map();
     let settledBoxHeight = null;
+    let settledHeight = null;
+    let wasHeightPath = false;
+    let wasGpuPath = false;
+
+    if (container?.__ziaHeightAnim) {
+      const prev = container.__ziaHeightAnim;
+      wasHeightPath = true;
+      const h = container.getBoundingClientRect().height;
+      if (Number.isFinite(h) && h >= 0) {
+        settledHeight = h;
+      }
+      for (const el of prev.fadeEls || []) {
+        if (!el?.isConnected) {
+          continue;
+        }
+        const op = parseFloat(getComputedStyle(el).opacity);
+        if (Number.isFinite(op)) {
+          settledChildOps.set(el, op);
+        }
+      }
+      prev.cancel();
+      container.__ziaHeightAnim = null;
+    }
+
     if (container?.__ziaFastFolderAnim) {
       const prev = container.__ziaFastFolderAnim;
+      wasGpuPath = true;
       if (prev.hasGlassBox && folder?.isConnected) {
         const h = parseFloat(getComputedStyle(folder, "::before").height);
         if (Number.isFinite(h) && h > 0) {
@@ -1946,7 +1972,184 @@
       prev.cancel();
       container.__ziaFastFolderAnim = null;
     }
-    return { settledStates, settledBoxHeight };
+
+    if (typeof container?.ziaHold === "function") {
+      if (settledHeight === null) {
+        const h = container.getBoundingClientRect().height;
+        if (Number.isFinite(h) && h >= 0) {
+          settledHeight = h;
+        }
+      }
+      container.ziaHold();
+    }
+
+    return {
+      settledStates,
+      settledChildOps,
+      settledBoxHeight,
+      settledHeight,
+      wasHeightPath,
+      wasGpuPath,
+    };
+  }
+
+  async function runSmallFolderHeightSpring(
+    folder,
+    container,
+    start,
+    rawAnimate,
+    { closing, openHeight, fromHeight, settledChildOps, token, collapsedOffset, ws }
+  ) {
+    const toHeight = closing ? 0 : openHeight;
+    const droppedInstant = (folder.ziaDroppedUntil || 0) > Date.now() && !closing;
+    const lentOut = (folder.ziaLentUntil || 0) > Date.now();
+
+    const commitFinal = () => {
+      if (closing && folder.collapsed) {
+        start.style.marginTop = `${-(openHeight + collapsedOffset)}px`;
+        container.setAttribute("hidden", "true");
+      } else if (!closing && !folder.collapsed) {
+        start.style.marginTop = "0px";
+        container.removeAttribute("hidden");
+      }
+    };
+
+    if (droppedInstant || !(Math.abs(toHeight - fromHeight) > 0.5)) {
+      commitFinal();
+      container.removeAttribute("zia-folder-holding");
+      folder.removeAttribute("zia-folder-animating");
+      container.style.overflowY = "";
+      return;
+    }
+
+    const useBounce = bounceOn() && !lentOut;
+    const ratio = openHeight > 1 ? Math.min(1, Math.abs(toHeight - fromHeight) / openHeight) : 1;
+    const baseMs = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const duration = Math.max(160, Math.round(baseMs * (0.45 + 0.55 * ratio)));
+
+    const heightFrames = useBounce
+      ? pixelSteps(
+          "height",
+          [
+            [0, fromHeight, EASE_OUT],
+            [0.62, Math.max(0, pastEnd(fromHeight, toHeight)), EASE_IN_OUT],
+            [1, toHeight],
+          ],
+          duration,
+          toHeight
+        )
+      : [{ height: `${fromHeight}px` }, { height: `${toHeight}px` }];
+
+    start.style.marginTop = "0px";
+    container.style.overflowY = "hidden";
+    container.setAttribute("zia-folder-holding", "true");
+    folder.setAttribute("zia-folder-animating", "true");
+
+    const anims = [];
+    const fadeEls = [];
+
+    const heightAnim = rawAnimate.call(container, heightFrames, {
+      duration,
+      easing: useBounce ? "linear" : PINS_PLAIN_EASING,
+      fill: "forwards",
+    });
+    anims.push(heightAnim);
+
+    const getBounds = (el) =>
+      window.windowUtils?.getBoundsWithoutFlushing
+        ? window.windowUtils.getBoundsWithoutFlushing(el)
+        : el.getBoundingClientRect();
+    const wsRect = ws ? getBounds(ws) : null;
+    const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+
+    const fadeMs = closing ? Math.min(220, Math.round(duration * 0.55)) : Math.min(180, Math.round(duration * 0.45));
+    for (const child of container.children) {
+      if (child === start || child.hasAttribute?.("zen-empty-tab")) {
+        continue;
+      }
+      const r = getBounds(child);
+      if (r.height <= 0 || r.bottom < vpTop - 80) {
+        continue;
+      }
+      if (r.top > vpBottom + 80) {
+        break;
+      }
+      const prevOp = settledChildOps.has(child) ? settledChildOps.get(child) : 1;
+      if (closing) {
+        fadeEls.push(child);
+        anims.push(
+          rawAnimate.call(child, [{ opacity: prevOp }, { opacity: 0 }], {
+            duration: fadeMs,
+            easing: "ease-in",
+            fill: "forwards",
+          })
+        );
+      } else if (prevOp < 0.99) {
+        fadeEls.push(child);
+        anims.push(
+          rawAnimate.call(child, [{ opacity: prevOp }, { opacity: 1 }], {
+            duration: fadeMs,
+            easing: "ease-out",
+            fill: "forwards",
+          })
+        );
+      }
+    }
+
+    if (closing && useBounce && fromHeight > 4) {
+      const line = container.querySelector(":scope > .pinned-tabs-container-separator");
+      if (!line || !(line.getBoundingClientRect().height > 0)) {
+        anims.push(
+          rawAnimate.call(
+            container,
+            pixelSteps(
+              "marginBottom",
+              [
+                [0, 0, null],
+                [0.45, 0, EASE_OUT],
+                [0.66, -FOLDER_CLOSE_BOUNCE_PX, EASE_IN_OUT],
+                [1, 0],
+              ],
+              duration,
+              0
+            ),
+            { duration }
+          )
+        );
+      }
+    }
+
+    const cleanup = (isComplete = false) => {
+      if (isComplete) {
+        commitFinal();
+      }
+      for (const a of anims) {
+        try {
+          a.cancel();
+        } catch {}
+      }
+      anims.length = 0;
+      if (container.__ziaFastFolderToken === token) {
+        container.removeAttribute("zia-folder-holding");
+        folder.removeAttribute("zia-folder-animating");
+        container.style.overflowY = "";
+        container.__ziaHeightAnim = null;
+      }
+    };
+
+    container.__ziaHeightAnim = {
+      cancel: () => cleanup(false),
+      token,
+      closing,
+      openHeight,
+      fadeEls,
+    };
+
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    if (container.__ziaFastFolderToken === token) {
+      cleanup(true);
+    }
   }
 
   function batchHideNonActiveFolderItems(folder, container, selectedTabs) {
@@ -2000,7 +2203,8 @@
     }
 
     zen.cancelPopupTimer?.();
-    const { settledStates, settledBoxHeight } = snapshotAndCancelFastFolder(folder, container);
+    const prev = snapshotAndCancelFastFolder(folder, container);
+    const { settledStates, settledChildOps, settledBoxHeight, settledHeight, wasGpuPath } = prev;
     const token = (container.__ziaFastFolderToken || 0) + 1;
     container.__ziaFastFolderToken = token;
 
@@ -2015,6 +2219,7 @@
     const prevFolderRect = getBounds(folder);
     const prevFolderBottom = prevFolderRect.bottom;
     const prevFolderHeight = prevFolderRect.height;
+    const prevContainerHeight = wasHidden ? 0 : getBounds(container).height;
 
     const prevKeptBranch = new Set();
     const prevKeptTops = new Map();
@@ -2069,16 +2274,17 @@
     if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
       start.style.marginTop = "0px";
       container.style.overflowY = "";
+      container.removeAttribute("zia-folder-holding");
       folder.removeAttribute("zia-folder-animating");
       return;
     }
 
     const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
-    const savedMargin = start.style.marginTop;
     start.style.marginTop = "0px";
     container.style.overflowY = "";
+    container.removeAttribute("zia-folder-holding");
 
-    // Single layout flush to measure true open height and viewport bounds
+    // Single layout flush to measure true open height and flush any cancelled transforms
     const containerRect = container.getBoundingClientRect();
     const openHeight = containerRect.height;
     const wsRect = ws ? getBounds(ws) : null;
@@ -2086,33 +2292,22 @@
     const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
     const vpHeight = wsRect && wsRect.height > 0 ? wsRect.height : window.innerHeight;
 
-    // Small/medium folder without active tab: hand off to Zia's crisp glass height-bounce
-    // (holdFolderContents via patched start.animate) while having completely skipped Zen's
-    // recursive childGroupsAndTabs reflow loop!
-    if (!hadActive && openHeight <= vpHeight + 80) {
-      const parsedSaved = parseFloat(savedMargin);
-      const startMargin =
-        wasHidden || !Number.isFinite(parsedSaved) || -parsedSaved <= collapsedOffset
-          ? -(openHeight + collapsedOffset)
-          : parsedSaved;
-      start.style.marginTop = `${startMargin}px`;
-      container.style.overflowY = "hidden";
-      container.__ziaKnownOpenHeight = { height: openHeight, at: performance.now() };
-      const anim = start.animate(
-        [{ marginTop: `${startMargin}px` }, { marginTop: "0px" }],
-        { duration: PINS_PLAIN_MS, easing: PINS_PLAIN_EASING }
-      );
-      try {
-        await anim.finished;
-      } catch {}
-      if (!folder.collapsed) {
-        start.style.marginTop = "0px";
-        container.style.overflowY = "";
-      }
-      return;
+    // Small/medium folder without active tab: unified interruptible height-spring controller
+    if (!hadActive && !wasGpuPath && openHeight <= vpHeight + 80 && container.children.length <= 45) {
+      const fromHeight =
+        settledHeight !== null ? settledHeight : wasHidden ? 0 : Math.min(openHeight, Math.max(0, prevContainerHeight));
+      return runSmallFolderHeightSpring(folder, container, start, rawAnimate, {
+        closing: false,
+        openHeight,
+        fromHeight,
+        settledChildOps,
+        token,
+        collapsedOffset,
+        ws,
+      });
     }
 
-    // Large overflowing folder (openHeight > vpHeight + 80) OR hadActive folder:
+    // Large overflowing folder (openHeight > vpHeight + 80 or >45 children) OR hadActive folder:
     // Pure GPU OMTA (transform + opacity) on ONLY the ~20-25 visible viewport rows.
     folder.setAttribute("zia-folder-animating", "true");
     const anchorTop = containerRect.top;
@@ -2134,7 +2329,23 @@
     }
 
     const useBounce = bounceOn();
-    const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    const baseDuration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
+    let duration = baseDuration;
+    if (settledStates.size > 0 && fadingItems.length > 0) {
+      let opSum = 0;
+      let opCnt = 0;
+      for (const item of fadingItems) {
+        const s = settledStates.get(item.el);
+        if (s) {
+          opSum += s.opacity;
+          opCnt += 1;
+        }
+      }
+      if (opCnt > 0) {
+        const remRatio = Math.max(0.15, Math.min(1, 1 - opSum / opCnt));
+        duration = Math.max(180, Math.round(baseDuration * (0.45 + 0.55 * remRatio)));
+      }
+    }
     const anims = [];
     const touchedEls = [];
     const activeEls = [];
@@ -2242,35 +2453,24 @@
       return origCollapse.call(zen, folder);
     }
 
+    zen.cancelPopupTimer?.();
+    const prev = snapshotAndCancelFastFolder(folder, container);
+    const { settledStates, settledChildOps, settledBoxHeight, settledHeight, wasGpuPath } = prev;
+    const token = (container.__ziaFastFolderToken || 0) + 1;
+    container.__ziaFastFolderToken = token;
+
     const getBounds = (el) =>
       window.windowUtils?.getBoundsWithoutFlushing
         ? window.windowUtils.getBoundsWithoutFlushing(el)
         : el.getBoundingClientRect();
 
     const ws = folder.closest?.("zen-workspace");
-    const wsRect = ws ? getBounds(ws) : null;
-    const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
-    const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
-    const vpHeight = wsRect && wsRect.height > 0 ? wsRect.height : window.innerHeight;
-    const currentHeight = getBounds(container).height;
-
-    // Small/medium folder: keep Zen's + holdFolderContents's exact crisp glass height-bounce
-    if (!container.__ziaFastFolderAnim && currentHeight <= vpHeight + 80 && container.children.length <= 45) {
-      return origCollapse.call(zen, folder);
-    }
-
-    zen.cancelPopupTimer?.();
-    const { settledStates, settledBoxHeight } = snapshotAndCancelFastFolder(folder, container);
-    const token = (container.__ziaFastFolderToken || 0) + 1;
-    container.__ziaFastFolderToken = token;
-
     const selectedTabs = getActiveFolderTabs(folder, container);
     const hasActive = selectedTabs.length > 0;
     const collapsedOffset = zen.collapsedMarginOffset ?? PINS_COLLAPSED_OFFSET;
 
-    folder.setAttribute("zia-folder-animating", "true");
+    container.removeAttribute("hidden");
     if (hasActive) {
-      container.removeAttribute("hidden");
       folder.setAttribute("has-active", "true");
       folder.activeTabs = selectedTabs;
       for (const tab of selectedTabs) {
@@ -2282,7 +2482,9 @@
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (zen._dontAnimateFolder || reducedMotion || typeof container.animate !== "function") {
+      container.removeAttribute("zia-folder-holding");
       folder.removeAttribute("zia-folder-animating");
+      container.style.overflowY = "";
       if (hasActive) {
         start.style.marginTop = "0px";
         batchHideNonActiveFolderItems(folder, container, selectedTabs);
@@ -2295,13 +2497,35 @@
       return;
     }
 
-    const hadNonZeroMargin = parseFloat(start.style.marginTop || "0") !== 0;
-    if (hadNonZeroMargin) {
-      start.style.marginTop = "0px";
-    }
-    const containerRect = hadNonZeroMargin ? container.getBoundingClientRect() : getBounds(container);
+    start.style.marginTop = "0px";
+    container.style.overflowY = "";
+    container.removeAttribute("zia-folder-holding");
+
+    // Always do 1 layout flush so cancelled transforms/heights from mid-flight reversal are cleared
+    // before reading containerRect and calling getBoundsWithoutFlushing on visible children.
+    const containerRect = container.getBoundingClientRect();
     const openHeight = containerRect.height;
     const anchorTop = containerRect.top;
+    const wsRect = ws ? getBounds(ws) : null;
+    const vpTop = wsRect && wsRect.height > 0 ? wsRect.top : 0;
+    const vpBottom = wsRect && wsRect.height > 0 ? wsRect.bottom : window.innerHeight;
+    const vpHeight = wsRect && wsRect.height > 0 ? wsRect.height : window.innerHeight;
+
+    // Small/medium folder without active tab: unified interruptible height-spring controller
+    if (!hasActive && !wasGpuPath && openHeight <= vpHeight + 80 && container.children.length <= 45) {
+      const fromHeight = settledHeight !== null ? settledHeight : openHeight;
+      return runSmallFolderHeightSpring(folder, container, start, rawAnimate, {
+        closing: true,
+        openHeight,
+        fromHeight,
+        settledChildOps,
+        token,
+        collapsedOffset,
+        ws,
+      });
+    }
+
+    folder.setAttribute("zia-folder-animating", "true");
 
     let keepBranchSet = null;
     if (hasActive) {
@@ -2327,7 +2551,22 @@
 
     const useBounce = bounceOn();
     const duration = useBounce ? FOLDER_SPRING_MS : PINS_PLAIN_MS;
-    const fadeDuration = Math.round(duration * (useBounce ? FOLDER_ARRIVE : 0.68));
+    let fadeDuration = Math.round(duration * (useBounce ? FOLDER_ARRIVE : 0.68));
+    if (settledStates.size > 0 && fadingItems.length > 0) {
+      let opSum = 0;
+      let opCnt = 0;
+      for (const item of fadingItems) {
+        const s = settledStates.get(item.el);
+        if (s) {
+          opSum += s.opacity;
+          opCnt += 1;
+        }
+      }
+      if (opCnt > 0) {
+        const remRatio = Math.max(0.15, Math.min(1, opSum / opCnt));
+        fadeDuration = Math.max(130, Math.round(fadeDuration * (0.4 + 0.6 * remRatio)));
+      }
+    }
     const settleDuration = Math.max(100, duration - fadeDuration);
 
     const anims = [];
@@ -2463,6 +2702,9 @@
     anims.length = 0;
     clearTouched();
     activeEls.length = 0;
+    if (container.__ziaFastFolderAnim?.token === token) {
+      container.__ziaFastFolderAnim.hasGlassBox = false;
+    }
 
     const followers = collectFollowingVisibleSiblings(folder, vpTop, vpBottom, getBounds);
     const settleAnims = [];
