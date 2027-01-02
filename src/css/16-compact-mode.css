@@ -207,17 +207,15 @@
 @media -moz-pref("zen.view.compact.hide-toolbar") {
   @media not -moz-pref("zia.compact.toolbar-over-page") {
     /* (not in a split, where each pane has its own toolbar and this one is hidden) */
-    :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"], [zia-split="true"]):not(#zia-none) {
-      & #zen-appcontent-wrapper {
-        margin-top: 0 !important;
-        border-radius: 0 !important;
-        box-shadow: none !important;
-        /* (Zia's toolbar height, not Zen's: Zen's left it a few pixels taller or shorter
-           than the toolbar in it) */
-        --zen-toolbar-height-with-bookmarks: var(--zia-toolbar-height);
-      }
+    :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"]):not(#zia-none) #zen-appcontent-wrapper:not([zia-split="true"]) {
+      margin-top: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      /* (Zia's toolbar height, not Zen's: Zen's left it a few pixels taller or shorter
+         than the toolbar in it) */
+      --zen-toolbar-height-with-bookmarks: var(--zia-toolbar-height);
 
-      &[zen-has-bookmarks] #zen-appcontent-wrapper {
+      :root[zen-has-bookmarks] & {
         --zen-toolbar-height-with-bookmarks: calc(var(--zia-toolbar-height) + 30px);
       }
 
@@ -376,7 +374,7 @@
    above (the address bar it holds was off in the middle), and pulled the page up
    under it as for the toolbar shown. (Still shown with the pointer up there.) */
 @media -moz-pref("zen.view.compact.hide-toolbar") {
-  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"], [zia-split="true"]):not(#zia-none):has(#urlbar[zen-floating-urlbar="true"]):not(:has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu]))) {
+  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"]):not(#zia-none):has(#urlbar[zen-floating-urlbar="true"]):not(:has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu]))) #zen-appcontent-wrapper:not([zia-split="true"]) {
     & #zen-appcontent-navbar-wrapper {
       height: var(--zia-card-top-gap) !important;
       overflow: clip !important;

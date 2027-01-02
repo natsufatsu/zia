@@ -7,7 +7,7 @@
   font-weight: var(--zia-tab-weight) !important;
 }
 
-:root[zia-split="true"] .zen-view-splitter-header-container {
+#zen-appcontent-wrapper[zia-split="true"] .zen-view-splitter-header-container {
   display: none !important;
 }
 

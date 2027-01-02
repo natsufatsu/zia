@@ -140,7 +140,7 @@
 }
 
 :root[zen-single-toolbar="true"]:not([zen-sidebar-expanded="true"]) #zia-add-pane-btn,
-:root[zia-split="true"] #zia-add-pane-btn {
+#zia-add-pane-btn[zia-split="true"] {
   display: none !important;
 }
 

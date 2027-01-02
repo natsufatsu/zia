@@ -333,12 +333,12 @@
     transition: background-color var(--zia-color-fade) ease, border-color var(--zia-color-fade) ease !important;
   }
 
-  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-on-newtab="true"]:not([zia-split="true"]) #zen-appcontent-navbar-wrapper {
     background-color: color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) var(--zia-newtab-alpha, 78%), transparent) !important;
     border-bottom-color: transparent !important;
   }
 
-  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]):not([zia-split="true"]) #zen-appcontent-wrapper[zia-light-host="true"][zia-on-newtab="true"] #zen-appcontent-navbar-wrapper {
+  &:not([zia-theme-toolbar="true"]):not([zen-single-toolbar="true"]) #zen-appcontent-wrapper[zia-light-host="true"][zia-on-newtab="true"]:not([zia-split="true"]) #zen-appcontent-navbar-wrapper {
     background-color: color-mix(in srgb, var(--zia-site-bg, var(--zia-fallback-bg)) var(--zia-newtab-alpha, 84%), transparent) !important;
   }
 
@@ -578,7 +578,7 @@
     transition: background-color 0.06s linear !important;
   }
 
-  :root:not([zia-split="true"], [zen-single-toolbar="true"]) #urlbar:not([breakout-extend], [zen-floating-urlbar="true"]) {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([zia-split="true"], [breakout-extend], [zen-floating-urlbar="true"]) {
     height: var(--zia-urlbar-height) !important;
     min-height: var(--zia-urlbar-height) !important;
     max-height: var(--zia-urlbar-height) !important;
@@ -593,7 +593,7 @@
      searching your bookmarks, history or tabs brings up a taller search
      button that otherwise pushed the text and icons down, leaving less room
      below them than above */
-  :root:not([zia-split="true"], [zen-single-toolbar="true"]) #urlbar:not([breakout-extend]) > :is(#urlbar-input-container, .urlbar-input-container) {
+  :root:not([zen-single-toolbar="true"]) #urlbar:not([zia-split="true"], [breakout-extend]) > :is(#urlbar-input-container, .urlbar-input-container) {
     height: 100% !important;
     min-height: 0 !important;
     padding-block: 0 !important;
@@ -3595,7 +3595,7 @@ zen-split-fake-tab {
   margin-block-end: -2px !important;
 }
 
-:root[zen-sidebar-expanded="true"][zen-single-toolbar="true"]:not([zia-split="true"]) #zen-sidebar-top-buttons:not([zia-top-empty="true"]) {
+:root[zen-sidebar-expanded="true"][zen-single-toolbar="true"] #zen-sidebar-top-buttons:not([zia-split="true"], [zia-top-empty="true"]) {
   margin-block-end: 2px !important;
 }
 
@@ -7265,11 +7265,9 @@ findbar {
 }
 }
 
-:root[zia-split="true"]:not([inDOMFullscreen="true"]):not([popup-window]) {
-  & #zen-appcontent-wrapper {
-    background: transparent !important;
-    box-shadow: none !important;
-  }
+:root:not([inDOMFullscreen="true"]):not([popup-window]) #zen-appcontent-wrapper[zia-split="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
 
   & #tabbrowser-tabpanels[zen-split-view="true"] {
     background-color: transparent !important;
@@ -7278,6 +7276,14 @@ findbar {
 
   & .browserSidebarContainer:is([is-zen-split="true"], [zen-split="true"]) {
     margin: var(--zia-split-pad, calc(var(--zia-card-gap) / 2)) !important;
+  }
+
+  /* Keep non-split single tabs at their exact pre-split viewport dimensions while
+     #tabbrowser-tabpanels expands into split mode (toolbar height -> 0), so
+     switching Single Tab <-> Split Tab triggers ZERO webpage resize/reflow on
+     single tabs too. */
+  & #tabbrowser-tabpanels[zen-split-view="true"] > .browserSidebarContainer:not([zen-split="true"], [is-zen-split="true"], [data-zia-ess-peek-pane="true"], .zen-glance-overlay) {
+    margin: var(--zia-bg-single-margin, var(--zia-split-pad, calc(var(--zia-card-gap) / 2))) !important;
   }
 
   /* Hide Zen's native per-pane split toolbar (Zen Twilight), side action dots,
@@ -7354,114 +7360,11 @@ findbar {
     contain: none !important;
   }
 
-  & #nav-bar {
-    --zen-toolbar-height: 0px !important;
-  }
-
   /* The toolbar's empty strip still sat, unseen, over the top of each
      pane's own toolbar, taking its clicks (and dragging the window) */
-  & :is(#zen-appcontent-navbar-wrapper, #zen-appcontent-navbar-container, #nav-bar, #nav-bar-customization-target, #urlbar-container) {
+  & :is(#zen-appcontent-navbar-wrapper, #zen-appcontent-navbar-container) {
     pointer-events: none !important;
     -moz-window-dragging: no-drag !important;
-  }
-
-  & :is(#urlbar[breakout-extend], .titlebar-buttonbox-container) {
-    pointer-events: auto !important;
-  }
-
-  & #nav-bar > :not(#nav-bar-customization-target, .titlebar-buttonbox-container),
-  & #nav-bar-customization-target > :not(#urlbar-container) {
-    visibility: hidden !important;
-  }
-
-  /* Option 2: dock #PersonalToolbar strictly inside the active non-Chat split pane
-     (below its .zia-pane-bar) so bookmarks never clip over web content or bleed across
-     the split divider. Never use display:none (which shrinks width to 0 and breaks
-     Firefox's PlacesToolbar overflow state). */
-  & #PersonalToolbar:not([collapsed="true"]) {
-    position: fixed !important;
-    left: var(--zia-split-bookmarks-left, 0px) !important;
-    top: var(--zia-split-bookmarks-top, 0px) !important;
-    width: var(--zia-split-bookmarks-width, 100%) !important;
-    max-width: var(--zia-split-bookmarks-width, 100%) !important;
-    min-width: 0 !important;
-    max-height: none !important;
-    box-sizing: border-box !important;
-    z-index: 3 !important;
-    pointer-events: auto !important;
-    -moz-window-dragging: no-drag !important;
-    overflow: hidden !important;
-    padding-inline: 6px !important;
-    background-color: var(--zia-split-bookmarks-bg, var(--zia-fallback-bg)) !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
-    color-scheme: dark !important;
-    color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
-    --toolbox-textcolor: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
-    --toolbar-color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
-    --toolbarbutton-icon-fill: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
-    --zia-toolbar-ink: var(--zia-dark-ink, rgb(167, 167, 167));
-    --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.09) !important;
-    transition: none !important;
-
-    & toolbarbutton {
-      color: inherit !important;
-      fill: currentColor !important;
-    }
-  }
-
-  & #PersonalToolbar[zia-split-bookmarks-light]:not([collapsed="true"]) {
-    border-bottom-color: rgba(0, 0, 0, 0.08) !important;
-    color-scheme: light !important;
-    color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
-    --toolbox-textcolor: var(--zia-light-ink, rgb(92, 92, 102)) !important;
-    --toolbar-color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
-    --toolbarbutton-icon-fill: var(--zia-light-ink, rgb(92, 92, 102)) !important;
-    --zia-toolbar-ink: var(--zia-light-ink, rgb(92, 92, 102));
-    --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.06) !important;
-  }
-
-  & #PersonalToolbar[zia-split-bookmarks-transparent]:not([collapsed="true"]) {
-    background-color: transparent !important;
-    border-bottom-color: transparent !important;
-  }
-
-  & #PersonalToolbar[zia-split-bookmarks-inactive]:not([collapsed="true"]):not(:hover) > #PersonalToolbar-target,
-  & #PersonalToolbar[zia-split-bookmarks-inactive]:not([collapsed="true"]):not(:hover) > #personal-bookmarks {
-    opacity: 0.65 !important;
-    transition: opacity 140ms ease !important;
-  }
-
-  &:is([zia-split-bookmarks="hidden"], [zia-split-dragging="true"]) #PersonalToolbar:not([collapsed="true"]),
-  &:has(#tabbrowser-tabpanels:is([zen-split-resizing="true"], [data-zia-ess-peek-resizing="true"])) #PersonalToolbar:not([collapsed="true"]) {
-    visibility: hidden !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
-    transition: none !important;
-  }
-
-  &[zia-split-bookmarks="docked"]:not([zia-urlbar-position="bottom"]) {
-    & .browserSidebarContainer[zia-pane-has-bookmarks] .browserContainer:has(> .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"])) > .browserStack {
-      margin-top: calc(var(--zia-toolbar-height) + var(--zia-split-bookmarks-height, 28px)) !important;
-    }
-
-    & .browserSidebarContainer[zia-pane-has-bookmarks] .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"]) {
-      border-bottom-color: transparent !important;
-    }
-  }
-
-  &[zia-split-bookmarks="docked"][zia-urlbar-position="bottom"] {
-    & #PersonalToolbar:not([collapsed="true"]) {
-      border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
-    }
-
-    & .browserSidebarContainer[zia-pane-has-bookmarks] .browserContainer:has(> .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"])) > .browserStack {
-      margin-top: var(--zia-split-bookmarks-height, 28px) !important;
-    }
-
-    & .zia-pane-bookmarks-mirror {
-      top: 0 !important;
-      border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
-    }
   }
 
   & .browserContainer:has(> .zia-pane-bookmarks-mirror) {
@@ -7641,35 +7544,8 @@ findbar {
     opacity: 0 !important;
   }
 
-  /* The window's buttons, over the end of the top-right pane's toolbar (11-split-panes.js,
-     #524) */
-  &:has(.zia-pane-bar[window-buttons]) #nav-bar > .titlebar-buttonbox-container {
-    position: fixed !important;
-    top: var(--zia-split-buttons-top) !important;
-    right: var(--zia-split-buttons-right) !important;
-    height: var(--zia-toolbar-height) !important;
-    z-index: 4 !important;
-    color: rgb(251, 251, 254);
-    /* (compact mode's hidden toolbar squeezes them to nothing, and fades the toolbar, #526) */
-    max-height: none !important;
-    transition: none !important;
-  }
-
-  &:has(.zia-pane-bar[window-buttons]) #zen-appcontent-navbar-container {
+  &[zia-window-buttons="true"] #zen-appcontent-navbar-container {
     opacity: 1 !important;
-  }
-
-  &:has(.zia-pane-bar[window-buttons][light]) #nav-bar > .titlebar-buttonbox-container {
-    color: rgb(28, 28, 30);
-  }
-
-  & #urlbar:not([breakout-extend]) {
-    position: fixed !important;
-    left: var(--zia-pane-url-left, 0px) !important;
-    top: var(--zia-pane-url-top, 0px) !important;
-    width: var(--zia-pane-url-width, 50vw) !important;
-    opacity: 0 !important;
-    pointer-events: none !important;
   }
 
   & #tabbrowser-tabbox[zen-split-view="true"] #tabbrowser-tabpanels[zen-split-view="true"] {
@@ -7834,11 +7710,159 @@ findbar {
   }
 }
 
-:root[zia-split="true"]:not([inDOMFullscreen="true"]):not([popup-window]) .zia-drag-card > .zia-pane-bar {
+/* Scoped directly to #nav-bar, #urlbar, and #PersonalToolbar (never :root[zia-split])
+   so Single Tab <-> Split Tab switches never restyle thousands of tabs in #tabbrowser-tabs. */
+:root:not([inDOMFullscreen="true"]):not([popup-window]) {
+  & #nav-bar[zia-split="true"] {
+    --zen-toolbar-height: 0px !important;
+    pointer-events: none !important;
+    -moz-window-dragging: no-drag !important;
+
+    & #nav-bar-customization-target,
+    & #urlbar-container {
+      pointer-events: none !important;
+      -moz-window-dragging: no-drag !important;
+    }
+
+    & :is(#urlbar[breakout-extend], .titlebar-buttonbox-container) {
+      pointer-events: auto !important;
+    }
+
+    & > :not(#nav-bar-customization-target, .titlebar-buttonbox-container),
+    & #nav-bar-customization-target > :not(#urlbar-container) {
+      visibility: hidden !important;
+    }
+
+    &[zia-window-buttons="true"] > .titlebar-buttonbox-container {
+      position: fixed !important;
+      top: var(--zia-split-buttons-top) !important;
+      right: var(--zia-split-buttons-right) !important;
+      height: var(--zia-toolbar-height) !important;
+      z-index: 4 !important;
+      color: rgb(251, 251, 254);
+      max-height: none !important;
+      transition: none !important;
+    }
+
+    &[zia-window-buttons="true"][zia-window-buttons-light="true"] > .titlebar-buttonbox-container {
+      color: rgb(28, 28, 30);
+    }
+  }
+
+  & #urlbar[zia-split="true"]:not([breakout-extend]) {
+    position: fixed !important;
+    left: var(--zia-pane-url-left, 0px) !important;
+    top: var(--zia-pane-url-top, 0px) !important;
+    width: var(--zia-pane-url-width, 50vw) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* Dock #PersonalToolbar strictly inside the active non-Chat split pane (below its
+     .zia-pane-bar) so bookmarks never clip over web content or bleed across the split
+     divider. Never use display:none (which breaks PlacesToolbar overflow state). */
+  & #PersonalToolbar[zia-split="true"]:not([collapsed="true"]) {
+    position: fixed !important;
+    left: var(--zia-split-bookmarks-left, 0px) !important;
+    top: var(--zia-split-bookmarks-top, 0px) !important;
+    width: var(--zia-split-bookmarks-width, 100%) !important;
+    max-width: var(--zia-split-bookmarks-width, 100%) !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    box-sizing: border-box !important;
+    z-index: 3 !important;
+    pointer-events: auto !important;
+    -moz-window-dragging: no-drag !important;
+    overflow: hidden !important;
+    padding-inline: 6px !important;
+    background-color: var(--zia-split-bookmarks-bg, var(--zia-fallback-bg)) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+    color-scheme: dark !important;
+    color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbox-textcolor: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbar-color: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --toolbarbutton-icon-fill: var(--zia-dark-ink, rgb(167, 167, 167)) !important;
+    --zia-toolbar-ink: var(--zia-dark-ink, rgb(167, 167, 167));
+    --zen-toolbar-element-bg-hover: rgba(255, 255, 255, 0.09) !important;
+    transition: none !important;
+
+    & toolbarbutton {
+      color: inherit !important;
+      fill: currentColor !important;
+    }
+
+    &[zia-split-bookmarks-light] {
+      border-bottom-color: rgba(0, 0, 0, 0.08) !important;
+      color-scheme: light !important;
+      color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+      --toolbox-textcolor: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+      --toolbar-color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+      --toolbarbutton-icon-fill: var(--zia-light-ink, rgb(92, 92, 102)) !important;
+      --zia-toolbar-ink: var(--zia-light-ink, rgb(92, 92, 102));
+      --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.06) !important;
+    }
+
+    &[zia-split-bookmarks-transparent] {
+      background-color: transparent !important;
+      border-bottom-color: transparent !important;
+    }
+
+    &[zia-split-bookmarks-inactive]:not(:hover) > #PersonalToolbar-target,
+    &[zia-split-bookmarks-inactive]:not(:hover) > #personal-bookmarks {
+      opacity: 0.65 !important;
+      transition: opacity 140ms ease !important;
+    }
+
+    &[zia-split-bookmarks="hidden"] {
+      visibility: hidden !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transition: none !important;
+    }
+  }
+
+  & #PersonalToolbar[zia-split="true"][zia-split-dragging="true"]:not([collapsed="true"]),
+  &:has(#tabbrowser-tabpanels:is([zen-split-resizing="true"], [data-zia-ess-peek-resizing="true"])) #PersonalToolbar[zia-split="true"]:not([collapsed="true"]) {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: none !important;
+  }
+
+  /* Keep split-pane bookmarks margin-top reserved directly via [zia-pane-has-bookmarks]
+     even while the split tab rests in the background (so switching Single Tab <-> Split Tab
+     causes 0px height change and zero webpage reflow/flicker). */
+  &:not([zia-urlbar-position="bottom"]) #tabbrowser-tabpanels {
+    & .browserSidebarContainer[zia-pane-has-bookmarks] .browserContainer:has(> .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"])) > .browserStack {
+      margin-top: calc(var(--zia-toolbar-height) + var(--zia-split-bookmarks-height, 28px)) !important;
+    }
+
+    & .browserSidebarContainer[zia-pane-has-bookmarks] .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"]) {
+      border-bottom-color: transparent !important;
+    }
+  }
+
+  &[zia-urlbar-position="bottom"] {
+    & #PersonalToolbar[zia-split="true"][zia-split-bookmarks="docked"]:not([collapsed="true"]) {
+      border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
+    }
+
+    & #tabbrowser-tabpanels .browserSidebarContainer[zia-pane-has-bookmarks] .browserContainer:has(> .zia-pane-bar:not([zia-newtab-pane="true"], [zia-chat-pane="true"])) > .browserStack {
+      margin-top: var(--zia-split-bookmarks-height, 28px) !important;
+    }
+
+    & #tabbrowser-tabpanels .zia-pane-bookmarks-mirror {
+      top: 0 !important;
+      border-radius: var(--zia-card-radius) var(--zia-card-radius) 0 0 !important;
+    }
+  }
+}
+
+.zia-drag-card > .zia-pane-bar {
   position: static !important;
 }
 
-:root[zia-split="true"]:not([inDOMFullscreen="true"]):not([popup-window]) .zia-drag-card > .zia-pane-bookmarks-mirror {
+.zia-drag-card > .zia-pane-bookmarks-mirror {
   position: static !important;
   top: auto !important;
   left: auto !important;
@@ -8237,7 +8261,7 @@ findbar {
   background: rgba(0, 0, 0, 0.055);
 }
 
-:root[zia-split="true"]:not([inDOMFullscreen="true"]) #urlbar[breakout-extend]:not([zia-classic]) {
+:root:not([inDOMFullscreen="true"]) #urlbar[zia-split="true"][breakout-extend]:not([zia-classic]) {
   position: fixed !important;
   left: var(--zia-pane-url-left, 0px) !important;
   top: var(--zia-pane-url-top, 0px) !important;
@@ -8307,14 +8331,14 @@ findbar {
     }
   }
 
-  &[zia-split="true"] #urlbar[breakout-extend]:not([zia-classic]) {
+  & #urlbar[zia-split="true"][breakout-extend]:not([zia-classic]) {
     top: auto !important;
     bottom: var(--zia-pane-url-bottom, 8px) !important;
   }
 
   /* pinned by its bottom edge where the closed bar sits, including when Zen
      marks the opened bar as floating */
-  &:not([zia-split="true"]) #urlbar[breakout-extend]:not([zia-classic]) {
+  & #urlbar:not([zia-split="true"])[breakout-extend]:not([zia-classic]) {
     position: fixed !important;
     top: auto !important;
     bottom: var(--zia-url-bottom, 8px) !important;
@@ -8335,7 +8359,7 @@ findbar {
 /* Standalone Chat tab: Chat window doesn't need the bookmarks bar.
    Collapse vertically while preserving full horizontal width (never display:none)
    so Firefox's PlacesToolbar never drops bookmarks when switching back to web tabs. */
-:root:not([zia-split="true"]):not([inDOMFullscreen="true"]):not([popup-window]) #zen-appcontent-wrapper[zia-on-chat] #PersonalToolbar:not([collapsed="true"]) {
+:root:not([inDOMFullscreen="true"]):not([popup-window]) #zen-appcontent-wrapper[zia-on-chat]:not([zia-split="true"]) #PersonalToolbar:not([collapsed="true"]) {
   max-height: 0 !important;
   min-height: 0 !important;
   height: 0 !important;
@@ -8765,7 +8789,7 @@ findbar {
   font-weight: var(--zia-tab-weight) !important;
 }
 
-:root[zia-split="true"] .zen-view-splitter-header-container {
+#zen-appcontent-wrapper[zia-split="true"] .zen-view-splitter-header-container {
   display: none !important;
 }
 
@@ -9130,17 +9154,15 @@ findbar {
 @media -moz-pref("zen.view.compact.hide-toolbar") {
   @media not -moz-pref("zia.compact.toolbar-over-page") {
     /* (not in a split, where each pane has its own toolbar and this one is hidden) */
-    :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"], [zia-split="true"]):not(#zia-none) {
-      & #zen-appcontent-wrapper {
-        margin-top: 0 !important;
-        border-radius: 0 !important;
-        box-shadow: none !important;
-        /* (Zia's toolbar height, not Zen's: Zen's left it a few pixels taller or shorter
-           than the toolbar in it) */
-        --zen-toolbar-height-with-bookmarks: var(--zia-toolbar-height);
-      }
+    :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"]):not(#zia-none) #zen-appcontent-wrapper:not([zia-split="true"]) {
+      margin-top: 0 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      /* (Zia's toolbar height, not Zen's: Zen's left it a few pixels taller or shorter
+         than the toolbar in it) */
+      --zen-toolbar-height-with-bookmarks: var(--zia-toolbar-height);
 
-      &[zen-has-bookmarks] #zen-appcontent-wrapper {
+      :root[zen-has-bookmarks] & {
         --zen-toolbar-height-with-bookmarks: calc(var(--zia-toolbar-height) + 30px);
       }
 
@@ -9299,7 +9321,7 @@ findbar {
    above (the address bar it holds was off in the middle), and pulled the page up
    under it as for the toolbar shown. (Still shown with the pointer up there.) */
 @media -moz-pref("zen.view.compact.hide-toolbar") {
-  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"], [zia-split="true"]):not(#zia-none):has(#urlbar[zen-floating-urlbar="true"]):not(:has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu]))) {
+  :root[zen-compact-mode="true"]:not([zen-single-toolbar="true"], [inDOMFullscreen="true"], [zia-urlbar-position="bottom"]):not(#zia-none):has(#urlbar[zen-floating-urlbar="true"]):not(:has(#zen-appcontent-navbar-wrapper:is([zen-has-hover], [has-popup-menu]))) #zen-appcontent-wrapper:not([zia-split="true"]) {
     & #zen-appcontent-navbar-wrapper {
       height: var(--zia-card-top-gap) !important;
       overflow: clip !important;
@@ -13889,7 +13911,7 @@ zen-workspace-creation {
 }
 
 :root[zen-single-toolbar="true"]:not([zen-sidebar-expanded="true"]) #zia-add-pane-btn,
-:root[zia-split="true"] #zia-add-pane-btn {
+#zia-add-pane-btn[zia-split="true"] {
   display: none !important;
 }
 

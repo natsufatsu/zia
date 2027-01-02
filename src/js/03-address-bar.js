@@ -579,7 +579,7 @@
       urlbar?.removeAttribute("zia-has-title");
       return;
     }
-    if (!urlbar || urlbar.hasAttribute("breakout-extend") || root.getAttribute("zia-split") === "true") {
+    if (!urlbar || urlbar.hasAttribute("breakout-extend") || document.getElementById("zen-appcontent-wrapper")?.getAttribute("zia-split") === "true") {
       return;
     }
     // At the bottom, the opened pop-up is pinned by its bottom edge to where
@@ -646,7 +646,7 @@
     if (urlbar.matches?.("[popover]") && !urlbar.matches(":popover-open")) {
       return;
     }
-    if (root.getAttribute("zia-split") === "true") {
+    if (document.getElementById("zen-appcontent-wrapper")?.getAttribute("zia-split") === "true") {
       return;
     }
     const input = urlbar.querySelector(".urlbar-input");

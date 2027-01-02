@@ -2845,7 +2845,7 @@
         event.metaKey ||
         window.windowState === window.STATE_FULLSCREEN ||
         root.hasAttribute("zen-single-toolbar") ||
-        root.hasAttribute("zia-split") ||
+        document.getElementById("zen-appcontent-wrapper")?.getAttribute("zia-split") === "true" ||
         gURLBar?.focused ||
         urlbar.hasAttribute("breakout-extend") ||
         urlbar.hasAttribute("zen-floating-urlbar") ||

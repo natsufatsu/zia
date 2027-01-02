@@ -323,7 +323,7 @@
   margin-block-end: -2px !important;
 }
 
-:root[zen-sidebar-expanded="true"][zen-single-toolbar="true"]:not([zia-split="true"]) #zen-sidebar-top-buttons:not([zia-top-empty="true"]) {
+:root[zen-sidebar-expanded="true"][zen-single-toolbar="true"] #zen-sidebar-top-buttons:not([zia-split="true"], [zia-top-empty="true"]) {
   margin-block-end: 2px !important;
 }
 

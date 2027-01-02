@@ -550,7 +550,9 @@
       }
     }
 
-    root.setAttribute("zia-sidebar-extensions", "true");
+    if (root.getAttribute("zia-sidebar-extensions") !== "true") {
+      root.setAttribute("zia-sidebar-extensions", "true");
+    }
   }
 
   function scheduleSidebarExtensionsSync() {
