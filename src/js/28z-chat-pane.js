@@ -2787,9 +2787,7 @@
     splitter.applyGridLayout(tree);
 
     const DURATION_MS = 280;
-    const GRID_STEP_MS = 16;
     const t0 = performance.now();
-    let lastGridAt = t0;
     // Smooth quintic ease-out matching Dia's drawer feel (fast launch, silky landing)
     const easeOut = (t) => 1 - Math.pow(1 - t, 4);
 
@@ -2820,21 +2818,18 @@
         return;
       }
       const raw = Math.min(1, (now - t0) / DURATION_MS);
+      const e = easeOut(raw);
+      for (let i = 0; i < children.length; i++) {
+        children[i].sizeInParent = startSizes[i] + (targetSizes[i] - startSizes[i]) * e;
+      }
       if (chatContainer) {
         chatContainer.style.opacity = String(Math.min(1, raw / 0.42).toFixed(3));
       }
-      if (raw >= 1 || now - lastGridAt >= GRID_STEP_MS) {
-        lastGridAt = now;
-        const e = easeOut(raw);
-        for (let i = 0; i < children.length; i++) {
-          children[i].sizeInParent = startSizes[i] + (targetSizes[i] - startSizes[i]) * e;
-        }
-        try {
-          splitter.applyGridLayout(tree);
-        } catch {
-          finish();
-          return;
-        }
+      try {
+        splitter.applyGridLayout(tree);
+      } catch {
+        finish();
+        return;
       }
       if (raw < 1) {
         activeChatExpandRaf = requestAnimationFrame(tick);
