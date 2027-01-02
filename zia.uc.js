@@ -17601,6 +17601,21 @@
 
   let paneFrame = null;
 
+  function splitBoundsOf(el) {
+    if (!el) {
+      return null;
+    }
+    try {
+      if (typeof window.windowUtils?.getBoundsWithoutFlushing === "function") {
+        const r = window.windowUtils.getBoundsWithoutFlushing(el);
+        if (r && (r.width > 0 || r.height > 0)) {
+          return r;
+        }
+      }
+    } catch {}
+    return el.getBoundingClientRect();
+  }
+
   function refreshPanes() {
     paneFrame = null;
     if (gBrowser.tabpanels?.hasAttribute("zen-split-resizing")) {
@@ -17628,7 +17643,7 @@
         createPaneBar(container);
         colorPaneSoon(container, 0);
       }
-      const rect = container.getBoundingClientRect();
+      const rect = splitBoundsOf(container);
       if (!leftmost || rect.left < leftmost.rect.left - 1 || (Math.abs(rect.left - leftmost.rect.left) <= 1 && rect.top < leftmost.rect.top)) {
         leftmost = { container, rect };
       }
@@ -17637,25 +17652,66 @@
     const focused = focusedSplitContainer(containers);
     for (const container of containers) {
       const bar = container.querySelector(".zia-pane-bar");
-      bar?.toggleAttribute("first", container === leftmost?.container);
-      bar?.toggleAttribute("active", container === focused);
-      container.toggleAttribute("data-zia-ess-peek-active", container === focused);
+      if (bar) {
+        const isFirst = container === leftmost?.container;
+        const isFocused = container === focused;
+        if (bar.hasAttribute("first") !== isFirst) {
+          bar.toggleAttribute("first", isFirst);
+        }
+        if (bar.hasAttribute("active") !== isFocused) {
+          bar.toggleAttribute("active", isFocused);
+        }
+      }
+      const isFocused = container === focused;
+      if (container.hasAttribute("data-zia-ess-peek-active") !== isFocused) {
+        container.toggleAttribute("data-zia-ess-peek-active", isFocused);
+      }
     }
     placeWindowButtons(containers);
-    placeOpenedAddressBar(containers);
-    placePaneExtensions(containers);
+    placeOpenedAddressBar(containers, focused);
+    placePaneExtensions(containers, focused);
     placeSplitBookmarks(containers, focused);
+  }
+
+  function fastFocusSplitPanes() {
+    if (gBrowser.tabpanels?.hasAttribute("zen-split-resizing")) {
+      return;
+    }
+    const containers = splitContainers();
+    if (containers.length < 2) {
+      schedulePanes();
+      return;
+    }
+    for (const c of containers) {
+      if (!c.querySelector(".zia-pane-bar")) {
+        schedulePanes();
+        return;
+      }
+    }
+    const focused = focusedSplitContainer(containers);
+    for (const container of containers) {
+      const isFocused = container === focused;
+      const bar = container.querySelector(".zia-pane-bar");
+      if (bar && bar.hasAttribute("active") !== isFocused) {
+        bar.toggleAttribute("active", isFocused);
+      }
+      if (container.hasAttribute("data-zia-ess-peek-active") !== isFocused) {
+        container.toggleAttribute("data-zia-ess-peek-active", isFocused);
+      }
+    }
+    placeOpenedAddressBar(containers, focused);
+    placePaneExtensions(containers, focused);
+    placeSplitBookmarks(containers, focused, true);
   }
 
   const PANE_EXTENSION_ITEMS = "#nav-bar-customization-target > .unified-extensions-item";
   let movedExtensions = [];
   const extensionHomes = new Map();
 
-  function placePaneExtensions(containers) {
+  function placePaneExtensions(containers, focused = focusedSplitContainer(containers)) {
     if (root.getAttribute("zia-sidebar-extensions") === "true") {
       return;
     }
-    const focused = focusedSplitContainer(containers);
     const slot = focused?.querySelector(".zia-pane-extensions");
     if (!slot) {
       return;
@@ -17696,17 +17752,28 @@
     root.style.setProperty(name, value);
   }
 
-  function placeOpenedAddressBar(containers = splitContainers()) {
-    const focused = focusedSplitContainer(containers);
-    const bar = focused?.querySelector(".zia-pane-bar");
-    if (!bar) {
+  const lastUrlbarSplitVars = new Map();
+  function setUrlbarSplitVar(urlbar, name, value) {
+    if (!urlbar || lastUrlbarSplitVars.get(name) === value) {
       return;
     }
-    const rect = bar.getBoundingClientRect();
-    setRootSplitVar("--zia-pane-url-left", `${Math.round(rect.left + 6)}px`);
-    setRootSplitVar("--zia-pane-url-top", `${Math.round(rect.top + 4)}px`);
-    setRootSplitVar("--zia-pane-url-width", `${Math.round(rect.width - 12)}px`);
-    setRootSplitVar("--zia-pane-url-bottom", `${Math.round(window.innerHeight - rect.bottom + 4)}px`);
+    lastUrlbarSplitVars.set(name, value);
+    urlbar.style.setProperty(name, value);
+  }
+
+  function placeOpenedAddressBar(containers = splitContainers(), focused = focusedSplitContainer(containers)) {
+    const bar = focused?.querySelector(".zia-pane-bar");
+    const urlbar = gURLBar?.textbox || document.getElementById("urlbar");
+    if (!bar || !urlbar) {
+      return;
+    }
+    const rect = splitBoundsOf(bar);
+    // Scope --zia-pane-url-* directly to #urlbar (never :root) so clicking
+    // between split panes doesn't restyle all ~125k chrome nodes on large profiles.
+    setUrlbarSplitVar(urlbar, "--zia-pane-url-left", `${Math.round(rect.left + 6)}px`);
+    setUrlbarSplitVar(urlbar, "--zia-pane-url-top", `${Math.round(rect.top + 4)}px`);
+    setUrlbarSplitVar(urlbar, "--zia-pane-url-width", `${Math.round(rect.width - 12)}px`);
+    setUrlbarSplitVar(urlbar, "--zia-pane-url-bottom", `${Math.round(window.innerHeight - rect.bottom + 4)}px`);
   }
 
   // The window's buttons (minimise, maximise, close) at the end of the top-right pane's
@@ -17716,7 +17783,27 @@
   let bookmarksResizeObserver = null;
   const observedBookmarksContainers = new Set();
   let lastBookmarksSnapshotSig = "";
+  let cachedBookmarksSnapshot = null;
   let bookmarksItemsFrame = 0;
+  const lastPtSplitVars = new Map();
+  function setPtSplitVar(pt, name, value) {
+    if (!pt || lastPtSplitVars.get(name) === value) {
+      return;
+    }
+    lastPtSplitVars.set(name, value);
+    pt.style.setProperty(name, value);
+  }
+  function clearPtSplitVars(pt) {
+    if (pt) {
+      for (const name of lastPtSplitVars.keys()) {
+        pt.style.removeProperty(name);
+      }
+      pt.removeAttribute("zia-split-bookmarks-light");
+      pt.removeAttribute("zia-split-bookmarks-transparent");
+      pt.removeAttribute("zia-split-bookmarks-inactive");
+    }
+    lastPtSplitVars.clear();
+  }
 
   function isChatPaneContainer(container) {
     if (!container) {
@@ -17913,28 +18000,44 @@
     }
   }
 
-  function layoutMirrorOverflow(mirror) {
+  function layoutMirrorOverflow(mirror, force = false) {
     const track = mirror?.querySelector(".zia-bm-track");
     const chevron = mirror?.querySelector(".zia-bm-chevron");
     if (!track || !chevron) {
       return;
     }
-    const children = [...track.children];
-    for (const el of children) {
-      el.hidden = false;
-    }
-    chevron.hidden = true;
-    const avail = track.clientWidth;
-    if (avail <= 0 || track.scrollWidth <= avail + 1) {
+    const avail = Math.round(track.clientWidth);
+    const sig = mirror.dataset.bmSig || "";
+    if (!force && mirror._lastAvailW === avail && mirror._lastOverflowSig === sig) {
       return;
     }
-    chevron.hidden = false;
-    const maxW = Math.max(0, track.clientWidth);
-    for (let i = children.length - 1; i >= 0; i--) {
-      if (track.scrollWidth <= maxW + 1) {
-        break;
+    mirror._lastAvailW = avail;
+    mirror._lastOverflowSig = sig;
+    const children = [...track.children];
+    if (!children.length || avail <= 0) {
+      chevron.hidden = true;
+      return;
+    }
+    for (const el of children) {
+      if (el.hidden) {
+        el.hidden = false;
       }
-      children[i].hidden = true;
+    }
+    if (!chevron.hidden) {
+      chevron.hidden = true;
+    }
+    if (track.scrollWidth <= avail + 1) {
+      return;
+    }
+    const trackRect = track.getBoundingClientRect();
+    const maxRight = trackRect.left + Math.max(0, avail - 24);
+    const rights = children.map((el) => el.getBoundingClientRect().right);
+    chevron.hidden = false;
+    for (let i = 0; i < children.length; i++) {
+      const shouldHide = rights[i] > maxRight + 1;
+      if (children[i].hidden !== shouldHide) {
+        children[i].hidden = shouldHide;
+      }
     }
   }
 
@@ -18065,25 +18168,18 @@
   function clearSplitBookmarks() {
     lastBookmarksHost = null;
     lastBookmarksSnapshotSig = "";
+    cachedBookmarksSnapshot = null;
     if (bookmarksResizeObserver) {
       for (const el of observedBookmarksContainers) {
         bookmarksResizeObserver.unobserve(el);
       }
       observedBookmarksContainers.clear();
     }
-    root.removeAttribute("zia-split-bookmarks");
-    root.removeAttribute("zia-split-bookmarks-light");
-    root.removeAttribute("zia-split-bookmarks-transparent");
-    root.removeAttribute("zia-split-bookmarks-inactive");
-    for (const name of [
-      "--zia-split-bookmarks-left",
-      "--zia-split-bookmarks-top",
-      "--zia-split-bookmarks-width",
-      "--zia-split-bookmarks-height",
-      "--zia-split-bookmarks-bg",
-    ]) {
-      clearRootSplitVar(name);
+    if (root.hasAttribute("zia-split-bookmarks")) {
+      root.removeAttribute("zia-split-bookmarks");
     }
+    clearPtSplitVars(document.getElementById("PersonalToolbar"));
+    clearRootSplitVar("--zia-split-bookmarks-height");
     for (const el of gBrowser.tabpanels?.querySelectorAll?.("[zia-pane-has-bookmarks], [zia-pane-bookmarks-host]") || []) {
       el.removeAttribute("zia-pane-has-bookmarks");
       el.removeAttribute("zia-pane-bookmarks-host");
@@ -18094,25 +18190,30 @@
   }
 
   function syncSplitBookmarksTheme(host) {
+    const pt = document.getElementById("PersonalToolbar");
     const bar = host?.querySelector?.(".zia-pane-bar");
-    if (!bar) {
+    if (!pt || !bar) {
       return;
     }
     const isNewTab = bar.getAttribute("zia-newtab-pane") === "true";
     const isLight = isNewTab ? root.hasAttribute("zia-light") : bar.hasAttribute("light");
-    root.toggleAttribute("zia-split-bookmarks-transparent", isNewTab);
-    root.toggleAttribute("zia-split-bookmarks-light", isLight);
+    if (pt.hasAttribute("zia-split-bookmarks-transparent") !== isNewTab) {
+      pt.toggleAttribute("zia-split-bookmarks-transparent", isNewTab);
+    }
+    if (pt.hasAttribute("zia-split-bookmarks-light") !== isLight) {
+      pt.toggleAttribute("zia-split-bookmarks-light", isLight);
+    }
     if (isNewTab) {
-      setRootSplitVar("--zia-split-bookmarks-bg", "transparent");
+      setPtSplitVar(pt, "--zia-split-bookmarks-bg", "transparent");
     } else {
       const paneBg = bar.style.getPropertyValue("--zia-pane-bg").trim() || getComputedStyle(bar).backgroundColor;
       if (paneBg) {
-        setRootSplitVar("--zia-split-bookmarks-bg", paneBg);
+        setPtSplitVar(pt, "--zia-split-bookmarks-bg", paneBg);
       }
     }
   }
 
-  function placeSplitBookmarks(containers = splitContainers(), focused = focusedSplitContainer(containers)) {
+  function placeSplitBookmarks(containers = splitContainers(), focused = focusedSplitContainer(containers), focusOnly = false) {
     const pt = document.getElementById("PersonalToolbar");
     const enabled = !!pt && !pt.collapsed && pt.getAttribute("collapsed") !== "true" && !pt.hidden;
     if (!enabled || containers.length < 2) {
@@ -18135,25 +18236,31 @@
       host = nonChatContainers[0] || null;
     }
 
-    // Remove stale attributes/mirrors from containers no longer in this split
     const nonChatSet = new Set(nonChatContainers);
-    for (const el of gBrowser.tabpanels?.querySelectorAll?.("[zia-pane-has-bookmarks], [zia-pane-bookmarks-host]") || []) {
-      if (!nonChatSet.has(el)) {
-        el.removeAttribute("zia-pane-has-bookmarks");
-        el.removeAttribute("zia-pane-bookmarks-host");
-        el.querySelector(".zia-pane-bookmarks-mirror")?.remove();
+    if (!focusOnly) {
+      for (const el of gBrowser.tabpanels?.querySelectorAll?.("[zia-pane-has-bookmarks], [zia-pane-bookmarks-host]") || []) {
+        if (!nonChatSet.has(el)) {
+          el.removeAttribute("zia-pane-has-bookmarks");
+          el.removeAttribute("zia-pane-bookmarks-host");
+          el.querySelector(".zia-pane-bookmarks-mirror")?.remove();
+        }
       }
     }
     for (const c of containers) {
       const wantsBm = nonChatSet.has(c);
-      c.toggleAttribute("zia-pane-has-bookmarks", wantsBm);
-      c.toggleAttribute("zia-pane-bookmarks-host", c === host);
+      const isHost = c === host;
+      if (c.hasAttribute("zia-pane-has-bookmarks") !== wantsBm) {
+        c.toggleAttribute("zia-pane-has-bookmarks", wantsBm);
+      }
+      if (c.hasAttribute("zia-pane-bookmarks-host") !== isHost) {
+        c.toggleAttribute("zia-pane-bookmarks-host", isHost);
+      }
       if (!wantsBm) {
         c.querySelector(".zia-pane-bookmarks-mirror")?.remove();
       }
     }
 
-    if (bookmarksResizeObserver) {
+    if (!focusOnly && bookmarksResizeObserver) {
       for (const el of [...observedBookmarksContainers]) {
         if (!nonChatSet.has(el)) {
           bookmarksResizeObserver.unobserve(el);
@@ -18170,37 +18277,51 @@
 
     if (!host) {
       lastBookmarksHost = null;
-      root.setAttribute("zia-split-bookmarks", "hidden");
-      root.removeAttribute("zia-split-bookmarks-inactive");
+      if (root.getAttribute("zia-split-bookmarks") !== "hidden") {
+        root.setAttribute("zia-split-bookmarks", "hidden");
+      }
+      if (pt.hasAttribute("zia-split-bookmarks-inactive")) {
+        pt.removeAttribute("zia-split-bookmarks-inactive");
+      }
       return;
     }
 
     lastBookmarksHost = host;
     const bar = host.querySelector(".zia-pane-bar");
-    const hostRect = host.getBoundingClientRect();
-    const barRect = bar?.getBoundingClientRect();
+    const hostRect = splitBoundsOf(host);
+    const barRect = bar ? splitBoundsOf(bar) : null;
     const atBottom = root.getAttribute("zia-urlbar-position") === "bottom";
     const refRect = barRect && barRect.width > 0 ? barRect : hostRect;
     const left = refRect.left;
     const width = refRect.width;
     const top = atBottom ? hostRect.top : barRect ? barRect.bottom : hostRect.top;
     if (width < 40) {
-      root.setAttribute("zia-split-bookmarks", "hidden");
+      if (root.getAttribute("zia-split-bookmarks") !== "hidden") {
+        root.setAttribute("zia-split-bookmarks", "hidden");
+      }
       return;
     }
 
-    const ptRect = pt.getBoundingClientRect();
+    const ptRect = splitBoundsOf(pt);
     const measuredH = ptRect.height >= 18 && ptRect.height <= 48 ? ptRect.height : 28;
 
-    setRootSplitVar("--zia-split-bookmarks-left", `${left.toFixed(2)}px`);
-    setRootSplitVar("--zia-split-bookmarks-top", `${top.toFixed(2)}px`);
-    setRootSplitVar("--zia-split-bookmarks-width", `${width.toFixed(2)}px`);
+    setPtSplitVar(pt, "--zia-split-bookmarks-left", `${left.toFixed(2)}px`);
+    setPtSplitVar(pt, "--zia-split-bookmarks-top", `${top.toFixed(2)}px`);
+    setPtSplitVar(pt, "--zia-split-bookmarks-width", `${width.toFixed(2)}px`);
     setRootSplitVar("--zia-split-bookmarks-height", `${measuredH.toFixed(2)}px`);
     syncSplitBookmarksTheme(host);
-    root.setAttribute("zia-split-bookmarks", "docked");
-    root.toggleAttribute("zia-split-bookmarks-inactive", host !== focused);
+    if (root.getAttribute("zia-split-bookmarks") !== "docked") {
+      root.setAttribute("zia-split-bookmarks", "docked");
+    }
+    const isInactive = host !== focused;
+    if (pt.hasAttribute("zia-split-bookmarks-inactive") !== isInactive) {
+      pt.toggleAttribute("zia-split-bookmarks-inactive", isInactive);
+    }
 
-    const snapshot = snapshotBookmarksItems();
+    if (focusOnly && cachedBookmarksSnapshot) {
+      return;
+    }
+    const snapshot = cachedBookmarksSnapshot || (cachedBookmarksSnapshot = snapshotBookmarksItems());
     lastBookmarksSnapshotSig = snapshot.sig;
     for (const c of nonChatContainers) {
       ensurePaneBookmarksMirror(c, snapshot);
@@ -18211,13 +18332,13 @@
     let corner = null;
     for (const container of containers) {
       const bar = container.querySelector(".zia-pane-bar");
-      const rect = bar?.getBoundingClientRect();
+      const rect = bar ? splitBoundsOf(bar) : null;
       if (rect && (!corner || rect.top < corner.rect.top - 1 || (Math.abs(rect.top - corner.rect.top) <= 1 && rect.right > corner.rect.right))) {
         corner = { bar, rect };
       }
     }
     const box = document.querySelector("#nav-bar .titlebar-buttonbox-container");
-    const width = box?.getBoundingClientRect().width || 0;
+    const width = box ? splitBoundsOf(box).width : 0;
     if (!corner || !width) {
       return;
     }
@@ -18253,9 +18374,10 @@
     });
     gBrowser.tabContainer.addEventListener("TabSelect", () => {
       if (root.getAttribute("zia-split") === "true") {
-        placeSplitBookmarks();
+        fastFocusSplitPanes();
+      } else {
+        schedulePanes();
       }
-      schedulePanes();
     });
     window.addEventListener("beforecustomization", () => {
       restorePaneExtensions();
@@ -18281,6 +18403,7 @@
             return;
           }
           const snap = snapshotBookmarksItems();
+          cachedBookmarksSnapshot = snap;
           if (snap.sig !== lastBookmarksSnapshotSig) {
             lastBookmarksSnapshotSig = snap.sig;
             for (const c of splitContainers()) {
@@ -42935,7 +43058,16 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     return null;
   }
 
+  const HOST_FAST_RE = /^https?:\/\/(?:www\.)?([^\/:?#]+)/i;
+
   function formatTabHost(urlStr) {
+    if (!urlStr) {
+      return "";
+    }
+    const m = HOST_FAST_RE.exec(urlStr);
+    if (m) {
+      return m[1].toLowerCase();
+    }
     try {
       const u = new URL(urlStr);
       return (u.hostname || "").replace(/^www\./i, "");
@@ -42945,14 +43077,19 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
   }
 
   function getTabIconUrl(tab, urlStr) {
+    // Prefer lightweight page-icon: URIs over multi-KB inline data:image/png base64
+    // favicons stored on tabs (4,900+ tabs * base64 = 50MB+ JSON per TabSelect!).
+    if (/^https?:\/\//i.test(urlStr || "")) {
+      return `page-icon:${urlStr}`;
+    }
     const raw =
       tab?.getAttribute?.("image") ||
       tab?.querySelector?.(".tab-icon-image")?.getAttribute?.("src") ||
       "";
-    if (raw) {
+    if (raw && (!raw.startsWith("data:") || raw.length <= 256)) {
       return raw;
     }
-    return /^https?:\/\//i.test(urlStr || "") ? `page-icon:${urlStr}` : "";
+    return "";
   }
 
   function isContextEligibleUrl(urlStr) {
@@ -43611,6 +43748,154 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     return spec === ZIA_CHAT_URL || spec.startsWith(`${ZIA_CHAT_URL}?`) || spec.startsWith(`${ZIA_CHAT_URL}#`);
   }
 
+  const ZIA_CHAT_LAST_CTX_JSON = new WeakMap();
+  const ZIA_CHAT_DIRTY_DOCS = new WeakSet();
+  let cachedWsChatCtx = null; // { wsId, groups, tabs, domains, workspaceIcons }
+  let wsChatCtxDirty = true;
+
+  function invalidateWsChatContext() {
+    wsChatCtxDirty = true;
+  }
+
+  function isChatDocVisible(doc) {
+    if (!doc?.defaultView || doc.defaultView.closed || isChatPreloadDoc(doc)) {
+      return false;
+    }
+    const browser = doc.defaultView.browsingContext?.embedderElement || null;
+    if (!browser || !browser.isConnected) {
+      return false;
+    }
+    if (browser === gBrowser?.selectedBrowser) {
+      return true;
+    }
+    const container = browser.closest?.(".browserSidebarContainer");
+    if (!container) {
+      return false;
+    }
+    if (container.classList.contains("deck-selected")) {
+      return true;
+    }
+    if (container.getAttribute("zen-split") === "true" && gBrowser.tabpanels?.getAttribute("zen-split-view") === "true") {
+      const tab = gBrowser.getTabForBrowser(browser);
+      const splitter = window.gZenViewSplitter;
+      const viewData = splitter && splitter.currentView >= 0 ? splitter._data?.[splitter.currentView] : null;
+      return !!(tab && viewData?.tabs?.includes(tab));
+    }
+    return false;
+  }
+
+  function buildWorkspaceChatContext() {
+    const activeWsId = window.gZenWorkspaces?.activeWorkspace || "";
+    if (!wsChatCtxDirty && cachedWsChatCtx && cachedWsChatCtx.wsId === activeWsId) {
+      return cachedWsChatCtx;
+    }
+    const workspaceIcons = [];
+    const seenIcons = new Set();
+    const tabs = [];
+    const seenTabKeys = new Set();
+    const groups = [];
+    const tabToGroup = new WeakMap();
+
+    // Collect Zen folders / tab groups inside active workspace and map their direct
+    // tabs once downward instead of calling tabEl.closest() thousands of times.
+    try {
+      const activeWs = window.gZenWorkspaces?.activeWorkspaceElement || document;
+      const folderEls = activeWs.querySelectorAll("zen-folder, tab-group:not([split-view-group])");
+      for (const folder of folderEls) {
+        const id = folder.id || `grp-${groups.length + 1}`;
+        const name = (
+          folder.label ||
+          folder.getAttribute("label") ||
+          folder.querySelector?.(":scope > .tab-group-label-container .tab-group-label")?.textContent ||
+          ""
+        ).trim();
+        if (!name) {
+          continue;
+        }
+        const rawIcon = (
+          folder.iconURL ||
+          folder.getAttribute("icon") ||
+          folder.querySelector?.(":scope > .tab-group-label-container img")?.getAttribute("src") ||
+          ""
+        ).trim();
+        const icon = rawIcon && (!rawIcon.startsWith("data:") || rawIcon.length <= 256) ? rawIcon : "";
+        const grp = { id, name, icon, tabKeys: [] };
+        groups.push(grp);
+        const container = folder.groupContainer || folder;
+        for (const child of container.children) {
+          if (child.classList?.contains("tabbrowser-tab")) {
+            tabToGroup.set(child, grp);
+          }
+        }
+      }
+    } catch {}
+
+    // Collect open tabs in active workspace + essentials
+    try {
+      const addedEl = new Set();
+      const processTabEl = (tabEl) => {
+        if (!tabEl || addedEl.has(tabEl) || tabEl.hasAttribute("zen-empty-tab")) {
+          return;
+        }
+        addedEl.add(tabEl);
+        const grp = tabToGroup.get(tabEl) || null;
+        const serialized = serializeContextTab(tabEl, grp?.id || "");
+        if (!serialized || seenTabKeys.has(serialized.key)) {
+          return;
+        }
+        seenTabKeys.add(serialized.key);
+        tabs.push(serialized);
+        if (grp) {
+          grp.tabKeys.push(serialized.key);
+        }
+        if (serialized.icon && !seenIcons.has(serialized.icon) && workspaceIcons.length < 6) {
+          seenIcons.add(serialized.icon);
+          workspaceIcons.push(serialized.icon);
+        }
+      };
+
+      for (const t of gBrowser.visibleTabs || []) {
+        processTabEl(t);
+      }
+      const essContainer = window.gZenWorkspaces?.getCurrentEssentialsContainer?.() || document.getElementById("zen-essentials");
+      for (const t of essContainer?.querySelectorAll?.(".tabbrowser-tab[zen-essential]") || []) {
+        processTabEl(t);
+      }
+    } catch {}
+
+    const nonEmptyGroups = groups.filter((g) => g.tabKeys.length > 0);
+
+    // Group tabs by domain for "All open <host> tabs (N)"
+    const domainMap = new Map();
+    for (const t of tabs) {
+      if (!t.host) {
+        continue;
+      }
+      let entry = domainMap.get(t.host);
+      if (!entry) {
+        entry = { host: t.host, icon: t.icon, tabKeys: [] };
+        domainMap.set(t.host, entry);
+      }
+      if (!entry.icon && t.icon) {
+        entry.icon = t.icon;
+      }
+      entry.tabKeys.push(t.key);
+    }
+    const domains = [...domainMap.values()]
+      .filter((d) => d.tabKeys.length >= 2)
+      .sort((a, b) => b.tabKeys.length - a.tabKeys.length || a.host.localeCompare(b.host));
+
+    cachedWsChatCtx = {
+      wsId: activeWsId,
+      workspaceIcons,
+      groups: nonEmptyGroups,
+      tabs,
+      domains,
+    };
+    wsChatCtxDirty = false;
+    return cachedWsChatCtx;
+  }
+
   function collectChatContextForDoc(doc) {
     const browser = doc?.defaultView?.browsingContext?.embedderElement || null;
     const chatTab = browser ? gBrowser.getTabForBrowser(browser) : null;
@@ -43639,112 +43924,16 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     const siblingTab = serializeContextTab(siblingTabEl);
     const siblingTitle = siblingTab?.title || "";
     const siblingUrl = siblingTab?.url || "";
-
-    const workspaceIcons = [];
-    const seenIcons = new Set();
-    const tabs = [];
-    const seenTabKeys = new Set();
-    const groups = [];
-    const groupById = new Map();
-
-    // Collect Zen folders / tab groups inside active workspace
-    try {
-      const activeWs = window.gZenWorkspaces?.activeWorkspaceElement || document;
-      const folderEls = activeWs.querySelectorAll("zen-folder, tab-group:not([split-view-group])");
-      for (const folder of folderEls) {
-        const id = folder.id || `grp-${groups.length + 1}`;
-        const name = (
-          folder.label ||
-          folder.getAttribute("label") ||
-          folder.querySelector?.(":scope > .tab-group-label-container .tab-group-label")?.textContent ||
-          ""
-        ).trim();
-        if (!name) {
-          continue;
-        }
-        const icon = (
-          folder.iconURL ||
-          folder.getAttribute("icon") ||
-          folder.querySelector?.(":scope > .tab-group-label-container img")?.getAttribute("src") ||
-          ""
-        ).trim();
-        const grp = { id, name, icon, tabKeys: [] };
-        groupById.set(folder, grp);
-        groups.push(grp);
-      }
-    } catch {}
-
-    // Collect open tabs in active workspace + essentials
-    try {
-      const candidateTabs = [];
-      const addedEl = new Set();
-      const pushTabEl = (t) => {
-        if (!t || t === chatTab || addedEl.has(t) || t.hasAttribute("zen-empty-tab")) {
-          return;
-        }
-        addedEl.add(t);
-        candidateTabs.push(t);
-      };
-      if (siblingTabEl) {
-        pushTabEl(siblingTabEl);
-      }
-      for (const t of gBrowser.visibleTabs || []) {
-        pushTabEl(t);
-      }
-      const essContainer = window.gZenWorkspaces?.getCurrentEssentialsContainer?.() || document.getElementById("zen-essentials");
-      for (const t of essContainer?.querySelectorAll?.(".tabbrowser-tab[zen-essential]") || []) {
-        pushTabEl(t);
-      }
-
-      for (const tabEl of candidateTabs) {
-        const folderEl = tabEl.closest?.("zen-folder, tab-group:not([split-view-group])") || null;
-        const grp = folderEl ? groupById.get(folderEl) : null;
-        const serialized = serializeContextTab(tabEl, grp?.id || "");
-        if (!serialized || seenTabKeys.has(serialized.key)) {
-          continue;
-        }
-        seenTabKeys.add(serialized.key);
-        tabs.push(serialized);
-        if (grp) {
-          grp.tabKeys.push(serialized.key);
-        }
-        if (serialized.icon && !seenIcons.has(serialized.icon) && workspaceIcons.length < 6) {
-          seenIcons.add(serialized.icon);
-          workspaceIcons.push(serialized.icon);
-        }
-      }
-    } catch {}
-
-    const nonEmptyGroups = groups.filter((g) => g.tabKeys.length > 0);
-
-    // Group tabs by domain for "All open <host> tabs (N)"
-    const domainMap = new Map();
-    for (const t of tabs) {
-      if (!t.host) {
-        continue;
-      }
-      let entry = domainMap.get(t.host);
-      if (!entry) {
-        entry = { host: t.host, icon: t.icon, tabKeys: [] };
-        domainMap.set(t.host, entry);
-      }
-      if (!entry.icon && t.icon) {
-        entry.icon = t.icon;
-      }
-      entry.tabKeys.push(t.key);
-    }
-    const domains = [...domainMap.values()]
-      .filter((d) => d.tabKeys.length >= 2)
-      .sort((a, b) => b.tabKeys.length - a.tabKeys.length || a.host.localeCompare(b.host));
+    const shared = buildWorkspaceChatContext();
 
     return {
       siblingTitle,
       siblingUrl,
       siblingTab,
-      workspaceIcons,
-      groups: nonEmptyGroups,
-      tabs,
-      domains,
+      workspaceIcons: shared.workspaceIcons,
+      groups: shared.groups,
+      tabs: shared.tabs,
+      domains: shared.domains,
     };
   }
 
@@ -43757,10 +43946,20 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     }
   }
 
-  function pushContextToZiaChat(doc) {
+  function pushContextToZiaChat(doc, force = false) {
     try {
+      if (!force && !isChatDocVisible(doc)) {
+        ZIA_CHAT_DIRTY_DOCS.add(doc);
+        return;
+      }
+      ZIA_CHAT_DIRTY_DOCS.delete(doc);
       const ctx = collectChatContextForDoc(doc);
-      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaChat:Context", { detail: JSON.stringify(ctx) }));
+      const json = JSON.stringify(ctx);
+      if (ZIA_CHAT_LAST_CTX_JSON.get(doc) === json) {
+        return;
+      }
+      ZIA_CHAT_LAST_CTX_JSON.set(doc, json);
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaChat:Context", { detail: json }));
     } catch {
       ZIA_CHAT_DOCS.delete(doc);
     }
@@ -43846,7 +44045,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     const flushInitial = () => {
       pushThemeToZiaChat(doc);
       if (!isChatPreloadDoc(doc)) {
-        pushContextToZiaChat(doc);
+        pushContextToZiaChat(doc, true);
       }
       pushStatusToZiaChat(doc);
       pushHistoryToZiaChat(doc);
@@ -45738,7 +45937,7 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
       if (preDoc && isZiaChat(preDoc.documentURI)) {
         attachZiaChatDoc(preDoc);
         pushThemeToZiaChat(preDoc);
-        pushContextToZiaChat(preDoc);
+        pushContextToZiaChat(preDoc, true);
         pushStatusToZiaChat(preDoc);
         pushHistoryToZiaChat(preDoc);
         if (preDoc.documentElement?.dataset?.ziaChatReady === "true") {
@@ -48177,10 +48376,63 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
     };
     gBrowser.addEventListener("DOMContentLoaded", onDocReady, true);
 
+    let contextPushTimer = 0;
+    const scheduleVisibleChatContextPush = (delay = 140) => {
+      if (!ZIA_CHAT_DOCS.size) {
+        return;
+      }
+      if (contextPushTimer) {
+        clearTimeout(contextPushTimer);
+      }
+      contextPushTimer = setTimeout(() => {
+        contextPushTimer = 0;
+        for (const doc of [...ZIA_CHAT_DOCS]) {
+          if (!doc.defaultView || doc.defaultView.closed) {
+            ZIA_CHAT_DOCS.delete(doc);
+            continue;
+          }
+          if (isChatDocVisible(doc)) {
+            pushContextToZiaChat(doc);
+          } else {
+            ZIA_CHAT_DIRTY_DOCS.add(doc);
+          }
+        }
+      }, delay);
+    };
+
     const onContextChange = (event) => {
-      for (const doc of [...ZIA_CHAT_DOCS]) {
-        if (!isChatPreloadDoc(doc)) {
-          pushContextToZiaChat(doc);
+      const type = event?.type || "";
+      if (type === "TabAttrModified") {
+        // Only invalidate when a tab's label changes; ignore high-frequency selection,
+        // busy, progress, sound, and icon attribute churn during tab switches.
+        const changed = event?.detail?.changed;
+        if (Array.isArray(changed) && !changed.includes("label")) {
+          return;
+        }
+        invalidateWsChatContext();
+        scheduleVisibleChatContextPush(200);
+        return;
+      }
+      if (type === "TabOpen" || type === "TabClose" || type === "TabMove" || type === "TabPinned" || type === "TabUnpinned") {
+        invalidateWsChatContext();
+        scheduleVisibleChatContextPush(160);
+      } else if (type === "TabSelect") {
+        // Never walk thousands of tabs synchronously on TabSelect! Only coalesce a
+        // deferred update when a Chat doc is actually visible on screen.
+        let anyVisible = false;
+        for (const doc of [...ZIA_CHAT_DOCS]) {
+          if (!doc.defaultView || doc.defaultView.closed) {
+            ZIA_CHAT_DOCS.delete(doc);
+            continue;
+          }
+          if (isChatDocVisible(doc)) {
+            anyVisible = true;
+          } else {
+            ZIA_CHAT_DIRTY_DOCS.add(doc);
+          }
+        }
+        if (anyVisible) {
+          scheduleVisibleChatContextPush(120);
         }
       }
       const tab = gBrowser.selectedTab;
@@ -48225,10 +48477,18 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         attachZiaChatDoc(doc);
       }
     };
+    const onWsChatChange = () => {
+      invalidateWsChatContext();
+      scheduleVisibleChatContextPush(180);
+    };
     gBrowser.tabContainer.addEventListener("TabSelect", onContextChange);
     gBrowser.tabContainer.addEventListener("TabOpen", onContextChange);
     gBrowser.tabContainer.addEventListener("TabClose", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabMove", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabPinned", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabUnpinned", onContextChange);
     gBrowser.tabContainer.addEventListener("TabAttrModified", onContextChange);
+    window.addEventListener("ZenWorkspaceChanged", onWsChatChange);
 
     const onDocMouseDown = (event) => {
       if (ziaAddPopoverPanel || !ziaAddPopover || ziaAddPopover.hidden) {
@@ -48358,10 +48618,15 @@ function ziaGlow(container, { dark = true, cornerShape = "" } = {}) {
         }
         dropChatPreload();
         gBrowser.removeEventListener("DOMContentLoaded", onDocReady, true);
+        clearTimeout(contextPushTimer);
         gBrowser.tabContainer.removeEventListener("TabSelect", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabOpen", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabClose", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabMove", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabPinned", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabUnpinned", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabAttrModified", onContextChange);
+        window.removeEventListener("ZenWorkspaceChanged", onWsChatChange);
         document.removeEventListener("command", onToolbarSnipCommand, true);
         gBrowser.tabContainer.removeEventListener("click", onTabCloseButtonClick, true);
         document.removeEventListener("Zia:ToggleToolbarSnip", onToolbarSnipToggle);

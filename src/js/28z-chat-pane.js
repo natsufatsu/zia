@@ -386,7 +386,16 @@
     return null;
   }
 
+  const HOST_FAST_RE = /^https?:\/\/(?:www\.)?([^\/:?#]+)/i;
+
   function formatTabHost(urlStr) {
+    if (!urlStr) {
+      return "";
+    }
+    const m = HOST_FAST_RE.exec(urlStr);
+    if (m) {
+      return m[1].toLowerCase();
+    }
     try {
       const u = new URL(urlStr);
       return (u.hostname || "").replace(/^www\./i, "");
@@ -396,14 +405,19 @@
   }
 
   function getTabIconUrl(tab, urlStr) {
+    // Prefer lightweight page-icon: URIs over multi-KB inline data:image/png base64
+    // favicons stored on tabs (4,900+ tabs * base64 = 50MB+ JSON per TabSelect!).
+    if (/^https?:\/\//i.test(urlStr || "")) {
+      return `page-icon:${urlStr}`;
+    }
     const raw =
       tab?.getAttribute?.("image") ||
       tab?.querySelector?.(".tab-icon-image")?.getAttribute?.("src") ||
       "";
-    if (raw) {
+    if (raw && (!raw.startsWith("data:") || raw.length <= 256)) {
       return raw;
     }
-    return /^https?:\/\//i.test(urlStr || "") ? `page-icon:${urlStr}` : "";
+    return "";
   }
 
   function isContextEligibleUrl(urlStr) {
@@ -1062,6 +1076,154 @@
     return spec === ZIA_CHAT_URL || spec.startsWith(`${ZIA_CHAT_URL}?`) || spec.startsWith(`${ZIA_CHAT_URL}#`);
   }
 
+  const ZIA_CHAT_LAST_CTX_JSON = new WeakMap();
+  const ZIA_CHAT_DIRTY_DOCS = new WeakSet();
+  let cachedWsChatCtx = null; // { wsId, groups, tabs, domains, workspaceIcons }
+  let wsChatCtxDirty = true;
+
+  function invalidateWsChatContext() {
+    wsChatCtxDirty = true;
+  }
+
+  function isChatDocVisible(doc) {
+    if (!doc?.defaultView || doc.defaultView.closed || isChatPreloadDoc(doc)) {
+      return false;
+    }
+    const browser = doc.defaultView.browsingContext?.embedderElement || null;
+    if (!browser || !browser.isConnected) {
+      return false;
+    }
+    if (browser === gBrowser?.selectedBrowser) {
+      return true;
+    }
+    const container = browser.closest?.(".browserSidebarContainer");
+    if (!container) {
+      return false;
+    }
+    if (container.classList.contains("deck-selected")) {
+      return true;
+    }
+    if (container.getAttribute("zen-split") === "true" && gBrowser.tabpanels?.getAttribute("zen-split-view") === "true") {
+      const tab = gBrowser.getTabForBrowser(browser);
+      const splitter = window.gZenViewSplitter;
+      const viewData = splitter && splitter.currentView >= 0 ? splitter._data?.[splitter.currentView] : null;
+      return !!(tab && viewData?.tabs?.includes(tab));
+    }
+    return false;
+  }
+
+  function buildWorkspaceChatContext() {
+    const activeWsId = window.gZenWorkspaces?.activeWorkspace || "";
+    if (!wsChatCtxDirty && cachedWsChatCtx && cachedWsChatCtx.wsId === activeWsId) {
+      return cachedWsChatCtx;
+    }
+    const workspaceIcons = [];
+    const seenIcons = new Set();
+    const tabs = [];
+    const seenTabKeys = new Set();
+    const groups = [];
+    const tabToGroup = new WeakMap();
+
+    // Collect Zen folders / tab groups inside active workspace and map their direct
+    // tabs once downward instead of calling tabEl.closest() thousands of times.
+    try {
+      const activeWs = window.gZenWorkspaces?.activeWorkspaceElement || document;
+      const folderEls = activeWs.querySelectorAll("zen-folder, tab-group:not([split-view-group])");
+      for (const folder of folderEls) {
+        const id = folder.id || `grp-${groups.length + 1}`;
+        const name = (
+          folder.label ||
+          folder.getAttribute("label") ||
+          folder.querySelector?.(":scope > .tab-group-label-container .tab-group-label")?.textContent ||
+          ""
+        ).trim();
+        if (!name) {
+          continue;
+        }
+        const rawIcon = (
+          folder.iconURL ||
+          folder.getAttribute("icon") ||
+          folder.querySelector?.(":scope > .tab-group-label-container img")?.getAttribute("src") ||
+          ""
+        ).trim();
+        const icon = rawIcon && (!rawIcon.startsWith("data:") || rawIcon.length <= 256) ? rawIcon : "";
+        const grp = { id, name, icon, tabKeys: [] };
+        groups.push(grp);
+        const container = folder.groupContainer || folder;
+        for (const child of container.children) {
+          if (child.classList?.contains("tabbrowser-tab")) {
+            tabToGroup.set(child, grp);
+          }
+        }
+      }
+    } catch {}
+
+    // Collect open tabs in active workspace + essentials
+    try {
+      const addedEl = new Set();
+      const processTabEl = (tabEl) => {
+        if (!tabEl || addedEl.has(tabEl) || tabEl.hasAttribute("zen-empty-tab")) {
+          return;
+        }
+        addedEl.add(tabEl);
+        const grp = tabToGroup.get(tabEl) || null;
+        const serialized = serializeContextTab(tabEl, grp?.id || "");
+        if (!serialized || seenTabKeys.has(serialized.key)) {
+          return;
+        }
+        seenTabKeys.add(serialized.key);
+        tabs.push(serialized);
+        if (grp) {
+          grp.tabKeys.push(serialized.key);
+        }
+        if (serialized.icon && !seenIcons.has(serialized.icon) && workspaceIcons.length < 6) {
+          seenIcons.add(serialized.icon);
+          workspaceIcons.push(serialized.icon);
+        }
+      };
+
+      for (const t of gBrowser.visibleTabs || []) {
+        processTabEl(t);
+      }
+      const essContainer = window.gZenWorkspaces?.getCurrentEssentialsContainer?.() || document.getElementById("zen-essentials");
+      for (const t of essContainer?.querySelectorAll?.(".tabbrowser-tab[zen-essential]") || []) {
+        processTabEl(t);
+      }
+    } catch {}
+
+    const nonEmptyGroups = groups.filter((g) => g.tabKeys.length > 0);
+
+    // Group tabs by domain for "All open <host> tabs (N)"
+    const domainMap = new Map();
+    for (const t of tabs) {
+      if (!t.host) {
+        continue;
+      }
+      let entry = domainMap.get(t.host);
+      if (!entry) {
+        entry = { host: t.host, icon: t.icon, tabKeys: [] };
+        domainMap.set(t.host, entry);
+      }
+      if (!entry.icon && t.icon) {
+        entry.icon = t.icon;
+      }
+      entry.tabKeys.push(t.key);
+    }
+    const domains = [...domainMap.values()]
+      .filter((d) => d.tabKeys.length >= 2)
+      .sort((a, b) => b.tabKeys.length - a.tabKeys.length || a.host.localeCompare(b.host));
+
+    cachedWsChatCtx = {
+      wsId: activeWsId,
+      workspaceIcons,
+      groups: nonEmptyGroups,
+      tabs,
+      domains,
+    };
+    wsChatCtxDirty = false;
+    return cachedWsChatCtx;
+  }
+
   function collectChatContextForDoc(doc) {
     const browser = doc?.defaultView?.browsingContext?.embedderElement || null;
     const chatTab = browser ? gBrowser.getTabForBrowser(browser) : null;
@@ -1090,112 +1252,16 @@
     const siblingTab = serializeContextTab(siblingTabEl);
     const siblingTitle = siblingTab?.title || "";
     const siblingUrl = siblingTab?.url || "";
-
-    const workspaceIcons = [];
-    const seenIcons = new Set();
-    const tabs = [];
-    const seenTabKeys = new Set();
-    const groups = [];
-    const groupById = new Map();
-
-    // Collect Zen folders / tab groups inside active workspace
-    try {
-      const activeWs = window.gZenWorkspaces?.activeWorkspaceElement || document;
-      const folderEls = activeWs.querySelectorAll("zen-folder, tab-group:not([split-view-group])");
-      for (const folder of folderEls) {
-        const id = folder.id || `grp-${groups.length + 1}`;
-        const name = (
-          folder.label ||
-          folder.getAttribute("label") ||
-          folder.querySelector?.(":scope > .tab-group-label-container .tab-group-label")?.textContent ||
-          ""
-        ).trim();
-        if (!name) {
-          continue;
-        }
-        const icon = (
-          folder.iconURL ||
-          folder.getAttribute("icon") ||
-          folder.querySelector?.(":scope > .tab-group-label-container img")?.getAttribute("src") ||
-          ""
-        ).trim();
-        const grp = { id, name, icon, tabKeys: [] };
-        groupById.set(folder, grp);
-        groups.push(grp);
-      }
-    } catch {}
-
-    // Collect open tabs in active workspace + essentials
-    try {
-      const candidateTabs = [];
-      const addedEl = new Set();
-      const pushTabEl = (t) => {
-        if (!t || t === chatTab || addedEl.has(t) || t.hasAttribute("zen-empty-tab")) {
-          return;
-        }
-        addedEl.add(t);
-        candidateTabs.push(t);
-      };
-      if (siblingTabEl) {
-        pushTabEl(siblingTabEl);
-      }
-      for (const t of gBrowser.visibleTabs || []) {
-        pushTabEl(t);
-      }
-      const essContainer = window.gZenWorkspaces?.getCurrentEssentialsContainer?.() || document.getElementById("zen-essentials");
-      for (const t of essContainer?.querySelectorAll?.(".tabbrowser-tab[zen-essential]") || []) {
-        pushTabEl(t);
-      }
-
-      for (const tabEl of candidateTabs) {
-        const folderEl = tabEl.closest?.("zen-folder, tab-group:not([split-view-group])") || null;
-        const grp = folderEl ? groupById.get(folderEl) : null;
-        const serialized = serializeContextTab(tabEl, grp?.id || "");
-        if (!serialized || seenTabKeys.has(serialized.key)) {
-          continue;
-        }
-        seenTabKeys.add(serialized.key);
-        tabs.push(serialized);
-        if (grp) {
-          grp.tabKeys.push(serialized.key);
-        }
-        if (serialized.icon && !seenIcons.has(serialized.icon) && workspaceIcons.length < 6) {
-          seenIcons.add(serialized.icon);
-          workspaceIcons.push(serialized.icon);
-        }
-      }
-    } catch {}
-
-    const nonEmptyGroups = groups.filter((g) => g.tabKeys.length > 0);
-
-    // Group tabs by domain for "All open <host> tabs (N)"
-    const domainMap = new Map();
-    for (const t of tabs) {
-      if (!t.host) {
-        continue;
-      }
-      let entry = domainMap.get(t.host);
-      if (!entry) {
-        entry = { host: t.host, icon: t.icon, tabKeys: [] };
-        domainMap.set(t.host, entry);
-      }
-      if (!entry.icon && t.icon) {
-        entry.icon = t.icon;
-      }
-      entry.tabKeys.push(t.key);
-    }
-    const domains = [...domainMap.values()]
-      .filter((d) => d.tabKeys.length >= 2)
-      .sort((a, b) => b.tabKeys.length - a.tabKeys.length || a.host.localeCompare(b.host));
+    const shared = buildWorkspaceChatContext();
 
     return {
       siblingTitle,
       siblingUrl,
       siblingTab,
-      workspaceIcons,
-      groups: nonEmptyGroups,
-      tabs,
-      domains,
+      workspaceIcons: shared.workspaceIcons,
+      groups: shared.groups,
+      tabs: shared.tabs,
+      domains: shared.domains,
     };
   }
 
@@ -1208,10 +1274,20 @@
     }
   }
 
-  function pushContextToZiaChat(doc) {
+  function pushContextToZiaChat(doc, force = false) {
     try {
+      if (!force && !isChatDocVisible(doc)) {
+        ZIA_CHAT_DIRTY_DOCS.add(doc);
+        return;
+      }
+      ZIA_CHAT_DIRTY_DOCS.delete(doc);
       const ctx = collectChatContextForDoc(doc);
-      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaChat:Context", { detail: JSON.stringify(ctx) }));
+      const json = JSON.stringify(ctx);
+      if (ZIA_CHAT_LAST_CTX_JSON.get(doc) === json) {
+        return;
+      }
+      ZIA_CHAT_LAST_CTX_JSON.set(doc, json);
+      doc.dispatchEvent(new doc.defaultView.CustomEvent("ZiaChat:Context", { detail: json }));
     } catch {
       ZIA_CHAT_DOCS.delete(doc);
     }
@@ -1297,7 +1373,7 @@
     const flushInitial = () => {
       pushThemeToZiaChat(doc);
       if (!isChatPreloadDoc(doc)) {
-        pushContextToZiaChat(doc);
+        pushContextToZiaChat(doc, true);
       }
       pushStatusToZiaChat(doc);
       pushHistoryToZiaChat(doc);
@@ -3189,7 +3265,7 @@
       if (preDoc && isZiaChat(preDoc.documentURI)) {
         attachZiaChatDoc(preDoc);
         pushThemeToZiaChat(preDoc);
-        pushContextToZiaChat(preDoc);
+        pushContextToZiaChat(preDoc, true);
         pushStatusToZiaChat(preDoc);
         pushHistoryToZiaChat(preDoc);
         if (preDoc.documentElement?.dataset?.ziaChatReady === "true") {
@@ -5628,10 +5704,63 @@
     };
     gBrowser.addEventListener("DOMContentLoaded", onDocReady, true);
 
+    let contextPushTimer = 0;
+    const scheduleVisibleChatContextPush = (delay = 140) => {
+      if (!ZIA_CHAT_DOCS.size) {
+        return;
+      }
+      if (contextPushTimer) {
+        clearTimeout(contextPushTimer);
+      }
+      contextPushTimer = setTimeout(() => {
+        contextPushTimer = 0;
+        for (const doc of [...ZIA_CHAT_DOCS]) {
+          if (!doc.defaultView || doc.defaultView.closed) {
+            ZIA_CHAT_DOCS.delete(doc);
+            continue;
+          }
+          if (isChatDocVisible(doc)) {
+            pushContextToZiaChat(doc);
+          } else {
+            ZIA_CHAT_DIRTY_DOCS.add(doc);
+          }
+        }
+      }, delay);
+    };
+
     const onContextChange = (event) => {
-      for (const doc of [...ZIA_CHAT_DOCS]) {
-        if (!isChatPreloadDoc(doc)) {
-          pushContextToZiaChat(doc);
+      const type = event?.type || "";
+      if (type === "TabAttrModified") {
+        // Only invalidate when a tab's label changes; ignore high-frequency selection,
+        // busy, progress, sound, and icon attribute churn during tab switches.
+        const changed = event?.detail?.changed;
+        if (Array.isArray(changed) && !changed.includes("label")) {
+          return;
+        }
+        invalidateWsChatContext();
+        scheduleVisibleChatContextPush(200);
+        return;
+      }
+      if (type === "TabOpen" || type === "TabClose" || type === "TabMove" || type === "TabPinned" || type === "TabUnpinned") {
+        invalidateWsChatContext();
+        scheduleVisibleChatContextPush(160);
+      } else if (type === "TabSelect") {
+        // Never walk thousands of tabs synchronously on TabSelect! Only coalesce a
+        // deferred update when a Chat doc is actually visible on screen.
+        let anyVisible = false;
+        for (const doc of [...ZIA_CHAT_DOCS]) {
+          if (!doc.defaultView || doc.defaultView.closed) {
+            ZIA_CHAT_DOCS.delete(doc);
+            continue;
+          }
+          if (isChatDocVisible(doc)) {
+            anyVisible = true;
+          } else {
+            ZIA_CHAT_DIRTY_DOCS.add(doc);
+          }
+        }
+        if (anyVisible) {
+          scheduleVisibleChatContextPush(120);
         }
       }
       const tab = gBrowser.selectedTab;
@@ -5676,10 +5805,18 @@
         attachZiaChatDoc(doc);
       }
     };
+    const onWsChatChange = () => {
+      invalidateWsChatContext();
+      scheduleVisibleChatContextPush(180);
+    };
     gBrowser.tabContainer.addEventListener("TabSelect", onContextChange);
     gBrowser.tabContainer.addEventListener("TabOpen", onContextChange);
     gBrowser.tabContainer.addEventListener("TabClose", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabMove", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabPinned", onContextChange);
+    gBrowser.tabContainer.addEventListener("TabUnpinned", onContextChange);
     gBrowser.tabContainer.addEventListener("TabAttrModified", onContextChange);
+    window.addEventListener("ZenWorkspaceChanged", onWsChatChange);
 
     const onDocMouseDown = (event) => {
       if (ziaAddPopoverPanel || !ziaAddPopover || ziaAddPopover.hidden) {
@@ -5809,10 +5946,15 @@
         }
         dropChatPreload();
         gBrowser.removeEventListener("DOMContentLoaded", onDocReady, true);
+        clearTimeout(contextPushTimer);
         gBrowser.tabContainer.removeEventListener("TabSelect", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabOpen", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabClose", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabMove", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabPinned", onContextChange);
+        gBrowser.tabContainer.removeEventListener("TabUnpinned", onContextChange);
         gBrowser.tabContainer.removeEventListener("TabAttrModified", onContextChange);
+        window.removeEventListener("ZenWorkspaceChanged", onWsChatChange);
         document.removeEventListener("command", onToolbarSnipCommand, true);
         gBrowser.tabContainer.removeEventListener("click", onTabCloseButtonClick, true);
         document.removeEventListener("Zia:ToggleToolbarSnip", onToolbarSnipToggle);

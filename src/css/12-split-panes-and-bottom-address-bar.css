@@ -142,7 +142,7 @@
     }
   }
 
-  &[zia-split-bookmarks-light] #PersonalToolbar:not([collapsed="true"]) {
+  & #PersonalToolbar[zia-split-bookmarks-light]:not([collapsed="true"]) {
     border-bottom-color: rgba(0, 0, 0, 0.08) !important;
     color-scheme: light !important;
     color: var(--zia-light-ink, rgb(92, 92, 102)) !important;
@@ -153,13 +153,13 @@
     --zen-toolbar-element-bg-hover: rgba(0, 0, 0, 0.06) !important;
   }
 
-  &[zia-split-bookmarks-transparent] #PersonalToolbar:not([collapsed="true"]) {
+  & #PersonalToolbar[zia-split-bookmarks-transparent]:not([collapsed="true"]) {
     background-color: transparent !important;
     border-bottom-color: transparent !important;
   }
 
-  &[zia-split-bookmarks-inactive] #PersonalToolbar:not([collapsed="true"]):not(:hover) > #PersonalToolbar-target,
-  &[zia-split-bookmarks-inactive] #PersonalToolbar:not([collapsed="true"]):not(:hover) > #personal-bookmarks {
+  & #PersonalToolbar[zia-split-bookmarks-inactive]:not([collapsed="true"]):not(:hover) > #PersonalToolbar-target,
+  & #PersonalToolbar[zia-split-bookmarks-inactive]:not([collapsed="true"]):not(:hover) > #personal-bookmarks {
     opacity: 0.65 !important;
     transition: opacity 140ms ease !important;
   }
